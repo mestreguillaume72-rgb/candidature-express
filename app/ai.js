@@ -37,7 +37,7 @@
 
     function params(complet) {
       var p = { model: modele, max_tokens: options.maxTokens || 16000, messages: messages, output_config: { effort: 'medium' } };
-      if (options.lireUrl) p.tools = [{ type: 'web_fetch_20260209', name: 'web_fetch', max_uses: 3 }];
+      if (options.lireUrl) p.tools = [{ type: 'web_fetch_20260209', name: 'web_fetch', max_uses: 4 }, { type: 'web_search_20260209', name: 'web_search', max_uses: 3 }];
       if (complet) {
         if (schema) p.output_config.format = { type: 'json_schema', schema: schema };
         if (avecSecours) { p.betas = ['server-side-fallback-2026-07-01']; p.fallbacks = 'default'; }

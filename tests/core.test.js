@@ -144,3 +144,40 @@ test('schémas de sortie structurée : tous les champs requis, pas de champ libr
   };
   [Core.SCHEMA_IMPORT, Core.SCHEMA_GENERATION, Core.SCHEMA_LETTRE].forEach(verifier);
 });
+
+test('analyserUrl : reconnaît les sites français et simplifie les liens', () => {
+  const i = Core.analyserUrl('https://fr.indeed.com/jobs?q=vendeur&l=Lyon&vjk=abc123def456');
+  assert.equal(i.site, 'indeed');
+  assert.equal(i.url, 'https://fr.indeed.com/viewjob?jk=abc123def456');
+  const l = Core.analyserUrl('https://www.linkedin.com/jobs/search/?currentJobId=3912345678&keywords=assistante');
+  assert.equal(l.nom, 'LinkedIn');
+  assert.equal(l.url, 'https://www.linkedin.com/jobs/view/3912345678');
+  assert.equal(Core.analyserUrl('https://fr.linkedin.com/jobs/view/assistante-commerciale-at-acme-3912345678?trk=x').url, 'https://www.linkedin.com/jobs/view/3912345678');
+  const ft = Core.analyserUrl('https://candidat.pole-emploi.fr/offres/recherche/detail/185QWXY?at_medium=x');
+  assert.equal(ft.site, 'francetravail');
+  assert.equal(ft.url, 'https://candidat.francetravail.fr/offres/recherche/detail/185QWXY');
+  const hw = Core.analyserUrl('https://www.hellowork.com/fr-fr/emplois/12345.html?utm_source=app&utm_medium=share');
+  assert.equal(hw.site, 'hellowork');
+  assert.equal(hw.url, 'https://www.hellowork.com/fr-fr/emplois/12345.html');
+  assert.equal(Core.analyserUrl('https://emplois.adecco.fr/offre/1').site, 'interim');
+  const autre = Core.analyserUrl('https://carrieres.entreprise-x.fr/poste/42');
+  assert.equal(autre.site, 'autre');
+  assert.equal(autre.nom, 'carrieres.entreprise-x.fr');
+  assert.equal(Core.analyserUrl('pas un lien').valide, false);
+  assert.ok(!Core.analyserUrl('https://fauxindeed.com/x').site.includes('indeed'), 'domaine voisin non confondu');
+});
+
+test('lienDansTexte : lien partagé depuis une appli d’emploi', () => {
+  assert.equal(Core.lienDansTexte('Regarde cette offre : Vendeur H/F https://www.hellowork.com/fr-fr/emplois/1.html'), 'https://www.hellowork.com/fr-fr/emplois/1.html');
+  assert.equal(Core.lienDansTexte('Offre Indeedhttps://fr.indeed.com/viewjob?jk=1a2b'), 'https://fr.indeed.com/viewjob?jk=1a2b');
+  assert.equal(Core.lienDansTexte('aucun lien'), '');
+});
+
+test('prompt URL : lien simplifié et recherche de secours de la même offre', () => {
+  const p = Core.normalizeProfil({ experiences: [{ id: 'e1', poste: 'X' }] }, true);
+  const t = Core.buildGenerationPrompt(p, { url: 'https://fr.indeed.com/jobs?vjk=zz9' }, { peutLireUrl: true });
+  assert.match(t, /Site : Indeed/);
+  assert.match(t, /viewjob\?jk=zz9/);
+  assert.match(t, /web_search/);
+  assert.match(t, /N'utilise jamais une autre offre/);
+});

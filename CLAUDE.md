@@ -1,14 +1,18 @@
 # CLAUDE.md — Règles du projet Candidature Express
 
 ## Contexte
-- Guillaume, débutant, travaille depuis son téléphone (Claude, onglet Code). Utilisation sur
-  **iMac Intel fin 2015, macOS Monterey 12.7.6** (Safari / Chrome). Ne jamais lui demander
-  d'installer Claude Code, Node ou Python sur le Mac.
+- L'utilisateur, débutant, travaille depuis son téléphone (Claude, onglet Code) et utilise
+  l'application sur un iMac ancien (macOS Monterey, Safari / Chrome) et sur téléphone.
+  Ne jamais lui demander d'installer quoi que ce soit (ni Node, ni Python, ni Claude Code).
 - Langue : **français** pour les réponses, la documentation, les commits et l'interface.
 
 ## Architecture
-- Application 100 % locale : on double-clique `Candidature-Express.html` (ouvert en `file://`).
-  Pas de serveur, pas d'étape de construction, scripts classiques (pas de modules ES).
+- Application web **en ligne** (GitHub Pages) : on ouvre un lien, rien à télécharger.
+  Installable (manifest + `sw.js`), partage Android (`share_target` → `?lien=&texte=`).
+  Fonctionne aussi en ouvrant `index.html` en local. Pas de serveur à nous, pas d'étape de
+  construction, scripts classiques (pas de modules ES).
+- Sites d'offres français : `SITES_EMPLOI` et `analyserUrl` dans `core.js` (lien simplifié,
+  conseils). Avec clé API : `web_fetch` puis `web_search` de secours pour retrouver la même offre.
 - `app/core.js` : logique pure (testée par `node --test tests/*.test.js`). `app/ai.js` : IA et lecture
   des fichiers. `app/documents.js` : CV/lettre A4, PDF, Word. `app/ui.js` : interface.
 - Bibliothèques figées dans `app/vendor/` (SDK Anthropic regroupé avec esbuild en IIFE,
@@ -23,11 +27,13 @@
 3. **Aucun secret dans le dépôt** (clé API, vrai CV, données personnelles). `scripts/verifier.sh`
    doit rester vert.
 4. CV limité à **une page A4** ; texte jamais réduit sous ~8,5 pt (au-delà : alerte).
-5. Honnêteté : ne jamais écrire « testé sur Mac / Safari » sans retour de Guillaume.
+5. Honnêteté : ne jamais écrire « testé sur Mac / Safari / téléphone » sans retour de l'utilisateur.
+   Ne jamais affirmer qu'un site d'offres est lisible sans l'avoir constaté.
    Les coûts affichés sont des estimations.
 
 ## Méthode
-- Une étape = une branche `etape-NN-description` ; PR vers `main` seulement si Guillaume la demande.
-- Avant chaque commit : `bash scripts/verifier.sh`.
+- Une étape = une branche `etape-NN-description` ; PR vers `main` seulement si l'utilisateur la demande.
+- Avant chaque commit : `bash scripts/verifier.sh`. Après un changement de fichiers servis,
+  monter la version de cache dans `sw.js` et `VERSION` dans `core.js`.
 - Format de réponse : résumé court, fichiers modifiés, vérifications réellement faites,
   ce qui n'a pas été vérifié, prochaine action simple (téléphone ou Mac).

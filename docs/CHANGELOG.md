@@ -1,5 +1,15 @@
 # Journal des versions
 
+## 0.2.0 — application en ligne (étape 02)
+- Application web à ouvrir par un lien (GitHub Pages) : plus rien à télécharger.
+- Installable sur téléphone et ordinateur ; partage direct depuis les applis d'emploi (Android).
+- Reconnaissance des sites d'offres français (France Travail, Indeed, LinkedIn, Welcome to the
+  Jungle, HelloWork, Apec, Cadremploi, Monster, Meteojob, JobTeaser, leboncoin, Glassdoor,
+  Choisir le service public, agrégateurs, intérim) avec lien simplifié et conseils.
+- Lecture du lien par l'IA, puis recherche de la même offre ailleurs si le site bloque ;
+  sinon, demande claire de coller le texte de l'annonce.
+- Fonctionnement hors ligne de l'interface ; en-tête compact sur téléphone.
+
 ## 0.1.0 — première version (étape 01)
 - Profil complet : identité, photo, accroche, expériences, formations, compétences (métier,
   logiciels, qualités), langues, certifications, projets, centres d'intérêt.

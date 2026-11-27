@@ -92,7 +92,8 @@
     const nav = [['profil', 'Mon profil'], ['candidatures', 'Candidatures'], ['suivi', 'Suivi'], ['reglages', 'Réglages']];
     const aRelancer = D.candidatures.filter(c => Core.relanceAFaire(c)).length;
     app.appendChild(h('header', { class: 'barre' },
-      h('div', { class: 'marque' }, h('span', { class: 'logo' }, 'CE'), 'Candidature Express'),
+      h('div', { class: 'marque' }, h('span', { class: 'logo' }, 'CE'), 'Candidature Express',
+        etat.installation ? bouton('Installer', async () => { const ev = etat.installation; etat.installation = null; ev.prompt(); try { await ev.userChoice; } catch (e) { /* rien */ } rendre(); }, { classe: 'petit-btn installer', id: 'btn-installer' }) : null),
       h('nav', null, nav.map(([v, t]) => {
         const b = h('button', { type: 'button', class: 'onglet-nav' + ((etat.vue === v || (v === 'candidatures' && etat.vue === 'detail')) ? ' actif' : ''), id: 'nav-' + v }, t, v === 'suivi' && aRelancer ? h('span', { class: 'pastille' }, String(aRelancer)) : null);
         b.onclick = () => aller(v);
@@ -302,9 +303,23 @@
     main.appendChild(h('div', { class: 'titre-vue' }, h('h1', null, 'Candidatures'), h('p', null, "Ajoute une ou plusieurs offres. Pour chacune : un CV d'une page adapté et une lettre de motivation, à relire avant envoi.")));
     if (profilVide()) main.appendChild(h('div', { class: 'bandeau' }, 'Ton profil est vide. ', lien('Remplis ton profil', () => aller('profil')), " avant de générer des candidatures."));
     const api = D.reglages.mode === 'api';
-    const form = { urls: '', texte: '', points: '' };
-    const zUrls = h('textarea', { id: 'nouvelles-urls', rows: 3, placeholder: 'https://www.indeed.fr/…\nhttps://candidat.francetravail.fr/…' });
-    zUrls.oninput = () => { form.urls = zUrls.value; };
+    const form = { urls: etat.partage || '', texte: '', points: '' };
+    etat.partage = null;
+    const zUrls = h('textarea', { id: 'nouvelles-urls', rows: 3, placeholder: 'Colle ici le lien copié dans Indeed, France Travail, LinkedIn…\n(un lien par ligne)' });
+    zUrls.value = form.urls;
+    const sitesDetectes = h('div', { id: 'sites-detectes', class: 'sites-detectes' });
+    const detecter = () => {
+      sitesDetectes.textContent = '';
+      Core.extraireUrls(form.urls).forEach(u => {
+        const info = Core.analyserUrl(u);
+        sitesDetectes.appendChild(h('div', { class: 'site-detecte lecture-' + info.lecture },
+          h('b', null, info.nom), ' — ',
+          { bonne: 'lecture automatique en général possible', variable: 'lecture automatique parfois bloquée', difficile: 'souvent bloqué : colle aussi le texte de l\'annonce' }[info.lecture],
+          info.url !== u ? h('div', { class: 'petit' }, 'Lien simplifié vers l\'offre : ' + info.url) : null));
+      });
+    };
+    zUrls.oninput = () => { form.urls = zUrls.value; detecter(); };
+    detecter();
     const zTexte = h('textarea', { id: 'nouveau-texte', rows: 5, placeholder: "Intitulé, entreprise, missions, profil recherché…" });
     zTexte.oninput = () => { form.texte = zTexte.value; };
     const zPoints = h('input', { id: 'nouveaux-points', placeholder: 'ex. mon expérience en relation client, ma maîtrise d\'Excel' });
@@ -314,17 +329,18 @@
       const texte = form.texte.trim();
       if (!urls.length && !texte) { notifier("Ajoute l'adresse d'une offre ou colle son texte.", 'erreur'); return; }
       if (texte && urls.length > 1) { notifier("Le texte collé ne peut aller qu'avec une seule offre. Laisse une seule adresse, ou vide le texte.", 'erreur'); return; }
-      if (!api && !texte) { notifier("Mode sans clé : colle aussi le texte de l'annonce (ChatGPT ne peut pas toujours ouvrir les liens).", 'erreur'); return; }
+      if (!api && !texte) notifier("Mode sans clé : si ChatGPT ou Claude n'arrive pas à ouvrir le lien, colle le texte de l'annonce dans la candidature.");
       const liste = (urls.length ? urls : ['']).map(u => ({ id: Core.uid('cand'), url: u, texteOffre: texte, pointsForts: form.points.trim(), entreprise: '', poste: '', lieu: '', creeLe: Core.todayISO(), statut: 'brouillon', dateEnvoi: '', dateRelance: '', notes: '', resultat: null, erreur: '' }));
       D.candidatures = liste.concat(D.candidatures);
       sauver(true);
       rendre();
       if (profilVide()) return;
       for (const c of liste) { await generer(c); }
-      if (liste.length === 1 && liste[0].resultat) aller('detail', liste[0].id);
+      if (liste.length === 1) aller('detail', liste[0].id);
     }, { classe: 'principal', id: 'btn-creer' });
     main.appendChild(carte('Nouvelle(s) offre(s)',
-      h('label', { class: 'champ large', for: 'nouvelles-urls' }, h('span', null, 'Adresse(s) des offres — une par ligne'), zUrls),
+      h('label', { class: 'champ large', for: 'nouvelles-urls' }, h('span', null, 'Lien(s) des offres — un par ligne'), zUrls),
+      sitesDetectes,
       h('label', { class: 'champ large', for: 'nouveau-texte' }, h('span', null, api ? "Texte de l'annonce (facultatif, pour une seule offre — utile si le site demande une connexion, comme LinkedIn)" : "Texte de l'annonce (obligatoire en mode sans clé)"), zTexte),
       h('label', { class: 'champ large', for: 'nouveaux-points' }, h('span', null, 'Ce que tu veux mettre en avant (facultatif)'), zPoints),
       h('div', { class: 'ligne' }, btn, api ? h('span', { class: 'petit' }, 'Coût estimé : environ ' + Core.estimerCout(D.reglages.modele, 1).toFixed(2).replace('.', ',') + ' $ par offre. Compte 1 à 2 minutes par offre.') : h('span', { class: 'petit' }, 'Une fenêtre te guidera pour le copier-coller.'))));
@@ -333,6 +349,18 @@
     if (!D.candidatures.length) liste.appendChild(h('p', { class: 'vide' }, 'Aucune candidature pour le moment.'));
     D.candidatures.forEach(c => liste.appendChild(carteCandidature(c)));
     main.appendChild(carte('Mes candidatures (' + D.candidatures.length + ')', liste));
+    main.appendChild(aideSites());
+  }
+
+  function aideSites() {
+    const libelle = { bonne: 'Lecture auto en général', variable: 'Lecture auto parfois bloquée', difficile: 'Coller le texte conseillé' };
+    return h('details', { class: 'carte aide-sites', id: 'aide-sites' },
+      h('summary', null, h('b', null, 'Sites d\'offres reconnus et comment copier le lien')),
+      h('p', { class: 'petit' }, "Tous les sites marchent si tu colles le texte de l'annonce. Avec la clé API, l'application essaie de lire le lien, puis de retrouver la même offre ailleurs si le site la bloque. Ces indications sont à confirmer à l'usage."),
+      h('div', { class: 'tableau-scroll' }, h('table', { class: 'suivi' },
+        h('thead', null, h('tr', null, ['Site', 'Lecture du lien', 'Copier le lien'].map(t => h('th', null, t)))),
+        h('tbody', null, Core.SITES_EMPLOI.map(s => h('tr', null, h('td', { 'data-l': 'Site' }, h('b', null, s.nom)), h('td', { 'data-l': 'Lecture' }, h('span', { class: 'statut lecture-' + s.lecture }, libelle[s.lecture])), h('td', { 'data-l': 'Copier' }, s.copier)))))),
+      h('p', { class: 'petit' }, 'Sur téléphone Android, une fois l\'application installée, tu peux aussi utiliser « Partager » dans l\'appli d\'emploi et choisir Candidature Express.'));
   }
 
   function carteCandidature(c) {
@@ -624,6 +652,13 @@
       h('label', { class: 'champ', for: 'couleur' }, h('span', null, 'Couleur du CV'), couleur),
       h('label', { class: 'champ', for: 'delai-relance' }, h('span', null, 'Relance après (jours)'), delai))));
 
+    main.appendChild(carte("Installer l'application (facultatif)",
+      h('p', { class: 'petit' }, "L'application marche directement dans le navigateur. Pour l'avoir comme une appli, avec une icône :"),
+      h('ul', { class: 'etapes' },
+        h('li', null, h('b', null, 'Android (Chrome) : '), "menu ⋮ → « Installer l'application ». Ensuite, dans Indeed, France Travail ou LinkedIn : Partager → Candidature Express."),
+        h('li', null, h('b', null, 'iPhone (Safari) : '), "bouton Partager → « Sur l'écran d'accueil »."),
+        h('li', null, h('b', null, 'Mac (Chrome) : '), "icône d'installation à droite de la barre d'adresse. Safari : menu Fichier → « Ajouter au Dock » (si disponible).")),
+      h('p', { class: 'petit' }, "Chaque appareil garde ses propres données. Pour passer du téléphone au Mac : « Exporter mes données » sur l'un, « Restaurer une sauvegarde » sur l'autre.")));
     const entreeSauvegarde = h('input', { type: 'file', accept: '.json,application/json', id: 'import-sauvegarde' });
     entreeSauvegarde.onchange = async () => {
       const f = entreeSauvegarde.files && entreeSauvegarde.files[0];
@@ -641,6 +676,24 @@
         h('label', { class: 'champ' }, h('span', null, 'Restaurer une sauvegarde'), entreeSauvegarde)),
       h('div', { class: 'ligne' }, bouton('Tout effacer', () => { const cle = D.reglages.cleApi; D = Core.defaultData(); D.reglages.cleApi = cle; sauver(true); notifier('Données effacées.', 'ok'); aller('profil'); }, { classe: 'danger', confirmer: 'Sûr ? Tout sera perdu' }))));
     main.appendChild(h('p', { class: 'petit version' }, 'Candidature Express ' + Core.VERSION));
+  }
+
+  // Lien reçu par « Partager » (Android) ou par ?lien=… dans l'adresse.
+  function lirePartage() {
+    try {
+      const q = new URLSearchParams(location.search);
+      const brut = [q.get('lien'), q.get('texte'), q.get('titre'), q.get('url')].filter(Boolean).join(' ');
+      if (!brut) return;
+      const lien = Core.lienDansTexte(brut);
+      if (lien) { etat.partage = lien; etat.vue = 'candidatures'; }
+      history.replaceState(null, '', location.pathname);
+    } catch (e) { /* adresse illisible : on ignore */ }
+  }
+  lirePartage();
+
+  window.addEventListener('beforeinstallprompt', (ev) => { ev.preventDefault(); etat.installation = ev; rendre(); });
+  if ('serviceWorker' in navigator && (location.protocol === 'https:' || location.hostname === 'localhost')) {
+    window.addEventListener('load', () => { navigator.serviceWorker.register('sw.js').catch(() => { /* hors ligne indisponible */ }); });
   }
 
   root.CEApp = { rendre, donnees: () => D };

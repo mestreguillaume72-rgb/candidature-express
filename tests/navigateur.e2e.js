@@ -6,7 +6,10 @@ const fs = require('fs');
 const assert = require('assert/strict');
 
 const RACINE = path.resolve(__dirname, '..');
-const URL_APP = 'file://' + path.join(RACINE, 'Candidature-Express.html');
+const { spawn } = require('child_process');
+const PORT = 8765;
+const URL_APP = 'http://localhost:' + PORT + '/index.html'; // comme sur GitHub Pages
+const URL_FICHIER = 'file://' + path.join(RACINE, 'index.html');
 const CAPTURES = path.join(__dirname, 'captures');
 fs.mkdirSync(CAPTURES, { recursive: true });
 
@@ -40,8 +43,52 @@ function reponseApi(obj) {
 }
 
 (async () => {
+  const serveur = spawn('python3', ['-m', 'http.server', String(PORT), '--bind', '127.0.0.1'], { cwd: RACINE, stdio: 'ignore' });
+  process.on('exit', () => serveur.kill());
+  await new Promise(r => setTimeout(r, 800));
   const navigateur = await chromium.launch();
-  const ctx = await navigateur.newContext({ viewport: { width: 1280, height: 900 }, acceptDownloads: true });
+
+  // 1) Version en ligne : manifeste, fonctionnement hors ligne, partage depuis une appli d'emploi
+  {
+    const c = await navigateur.newContext({ viewport: { width: 390, height: 844 } });
+    const p = await c.newPage();
+    const errs = [];
+    p.on('pageerror', e => errs.push(e.message));
+    const lienPartage = encodeURIComponent('Offre Vendeur H/F https://fr.indeed.com/jobs?q=vendeur&vjk=abc123');
+    await p.goto(URL_APP + '?titre=Vendeur&texte=' + lienPartage);
+    await p.waitForSelector('#nouvelles-urls');
+    assert.equal(await p.inputValue('#nouvelles-urls'), 'https://fr.indeed.com/jobs?q=vendeur&vjk=abc123');
+    assert.match(await p.textContent('#sites-detectes'), /Indeed/);
+    assert.match(await p.textContent('#sites-detectes'), /viewjob\?jk=abc123/);
+    assert.equal(new URL(p.url()).search, '', 'adresse nettoyée');
+    const manifeste = await p.evaluate(async () => (await fetch('manifest.webmanifest')).json());
+    assert.equal(manifeste.share_target.params.text, 'texte');
+    for (const ic of manifeste.icons) assert.equal((await p.request.get('http://localhost:' + PORT + '/' + ic.src)).status(), 200, ic.src);
+    const actif = await p.evaluate(() => navigator.serviceWorker.ready.then(r => !!r.active));
+    assert.ok(actif, 'service worker actif');
+    await c.setOffline(true);
+    await p.reload();
+    await p.waitForSelector('#nav-profil');
+    await c.setOffline(false);
+    await p.click('#nav-candidatures');
+    await p.click('#aide-sites summary');
+    assert.match(await p.textContent('#aide-sites'), /France Travail/);
+    await p.screenshot({ path: path.join(CAPTURES, '0-partage-telephone.png') });
+    assert.deepEqual(errs, []);
+    await c.close();
+    console.log('• En ligne : partage Android, lien simplifié, hors ligne, aide des sites OK');
+  }
+  // 2) Ouverture directe du fichier (sans serveur) toujours possible
+  {
+    const c = await navigateur.newContext();
+    const p = await c.newPage();
+    await p.goto(URL_FICHIER);
+    await p.waitForSelector('#nav-profil');
+    await c.close();
+    console.log('• Ouverture en fichier local OK');
+  }
+
+  const ctx = await navigateur.newContext({ viewport: { width: 1280, height: 900 }, acceptDownloads: true, serviceWorkers: 'block' });
   await ctx.grantPermissions(['clipboard-read', 'clipboard-write']);
   const page = await ctx.newPage();
   const erreurs = [];
@@ -61,7 +108,7 @@ function reponseApi(obj) {
   const etape = (t) => console.log('• ' + t);
   await page.goto(URL_APP);
   await page.waitForSelector('#nav-profil');
-  etape('Page chargée (fichier local)');
+  etape('Page chargée (comme en ligne)');
   assert.ok(await page.evaluate(() => !!(window.Anthropic && window.pdfjsLib && window.mammoth && window.docx)), 'bibliothèques chargées');
 
   // Réglages : clé API
@@ -111,6 +158,7 @@ function reponseApi(obj) {
   await page.waitForSelector('#indicateur-page.bon, #indicateur-page.mauvais');
   const reqGen = requetes[n0].corps;
   assert.ok(reqGen.tools && reqGen.tools[0].type === 'web_fetch_20260209', "outil de lecture d'URL activé");
+  assert.ok(reqGen.tools[1] && reqGen.tools[1].type === 'web_search_20260209', 'recherche de secours activée');
   assert.match(reqGen.messages[0].content, /exemple-emploi\.fr\/offre\/123/);
   assert.equal(reqGen.model, 'claude-opus-5-5');
   const apercu = await page.textContent('#apercu');
@@ -201,8 +249,9 @@ function reponseApi(obj) {
   await page.fill('#nouveau-texte', 'Offre test erreur');
   prochaine = () => ({ status: 401, contentType: 'application/json', headers: { 'access-control-allow-origin': '*' }, body: JSON.stringify({ type: 'error', error: { type: 'authentication_error', message: 'invalid x-api-key' } }) });
   await page.click('#btn-creer');
-  await page.waitForSelector('.erreur-texte');
-  assert.match(await page.textContent('.erreur-texte'), /Clé API refusée/);
+  await page.waitForSelector('.bandeau.erreur');
+  assert.match(await page.textContent('.bandeau.erreur'), /Clé API refusée/);
+  assert.ok(await page.isVisible('#d-texte'), "la case pour coller l'annonce est proposée");
   etape('Message clé refusée OK');
 
   // Persistance après rechargement
@@ -222,5 +271,6 @@ function reponseApi(obj) {
   assert.deepEqual(erreurs.filter(e => !/401|400|Failed to load resource/.test(e)), [], 'aucune erreur JavaScript');
   etape('Aucune erreur JavaScript');
   await navigateur.close();
+  serveur.kill();
   console.log('\nTOUS LES TESTS NAVIGATEUR SONT PASSÉS');
 })().catch(e => { console.error('ÉCHEC :', e); process.exit(1); });

@@ -5,7 +5,7 @@
 (function (root) {
   'use strict';
 
-  var VERSION = '0.1.0';
+  var VERSION = '0.2.0';
 
   var MODELES = [
     { id: 'claude-opus-5-5', nom: 'Claude Opus 5.5 (meilleure qualité)', entree: 4, sortie: 20 },
@@ -225,7 +225,11 @@
     if (str(cand.texteOffre)) {
       offre = 'Adresse de l\'offre : ' + (str(cand.url) || 'non fournie') + '\nTexte de l\'offre :\n"""\n' + String(cand.texteOffre).slice(0, 40000) + '\n"""';
     } else if (options.peutLireUrl) {
-      offre = "Lis l'offre d'emploi avec l'outil web_fetch à cette adresse : " + str(cand.url) + "\nSi la page est illisible (connexion requise, page vide, offre expirée), mets offreLue = false, explique le problème en une phrase dans erreurOffre, et laisse les autres champs vides.";
+      var info = analyserUrl(cand.url);
+      offre = "Site : " + info.nom + "\nAdresse de l'offre : " + info.url + (info.url !== str(cand.url) ? "\n(adresse d'origine : " + str(cand.url) + ")" : '') +
+        "\n1) Lis l'offre avec l'outil web_fetch à cette adresse." +
+        "\n2) Si la page est illisible (connexion requise, page vide, robot bloqué), cherche LA MÊME offre avec l'outil web_search (même intitulé, même entreprise, même lieu ou même référence) sur un autre site, puis lis-la avec web_fetch." +
+        "\n3) N'utilise jamais une autre offre qui ressemble. Si tu n'es pas certain d'avoir le contenu de cette offre précise, ou si elle est expirée, mets offreLue = false, explique le problème en une phrase dans erreurOffre, et laisse les autres champs vides.";
     } else {
       offre = "Adresse de l'offre : " + str(cand.url) + "\nOuvre cette adresse si tu le peux. Si tu ne peux pas lire l'offre, mets offreLue = false et explique pourquoi dans erreurOffre.";
     }
@@ -460,8 +464,81 @@
     });
   }
 
+  // ---------- Sites d'offres d'emploi en France ----------
+  // lecture : « bonne » = page publique généralement lisible ; « variable » = parfois bloquée ;
+  // « difficile » = souvent bloquée ou réservée aux connectés (coller le texte).
+  // Ce sont des indications, à confirmer à l'usage.
+  var SITES_EMPLOI = [
+    { id: 'francetravail', nom: 'France Travail', domaines: ['francetravail.fr', 'pole-emploi.fr'], lecture: 'bonne', copier: "Ouvre l'offre, bouton « Partager » puis « Copier le lien »." },
+    { id: 'indeed', nom: 'Indeed', domaines: ['indeed.com', 'indeed.fr'], lecture: 'difficile', copier: "Dans l'application : Partager → Copier le lien. Si la lecture échoue, colle le texte de l'annonce." },
+    { id: 'linkedin', nom: 'LinkedIn', domaines: ['linkedin.com', 'lnkd.in'], lecture: 'variable', copier: 'Sur l\'offre : « … » ou Partager → Copier le lien.' },
+    { id: 'wttj', nom: 'Welcome to the Jungle', domaines: ['welcometothejungle.com', 'wttj.co'], lecture: 'variable', copier: 'Bouton Partager de l\'offre → Copier le lien.' },
+    { id: 'hellowork', nom: 'HelloWork', domaines: ['hellowork.com', 'regionsjob.com'], lecture: 'bonne', copier: 'Partager → Copier le lien.' },
+    { id: 'apec', nom: 'Apec', domaines: ['apec.fr'], lecture: 'variable', copier: "Copie l'adresse de la page de l'offre." },
+    { id: 'cadremploi', nom: 'Cadremploi', domaines: ['cadremploi.fr'], lecture: 'bonne', copier: "Copie l'adresse de la page de l'offre." },
+    { id: 'monster', nom: 'Monster', domaines: ['monster.fr', 'monster.com'], lecture: 'variable', copier: "Copie l'adresse de la page de l'offre." },
+    { id: 'meteojob', nom: 'Meteojob', domaines: ['meteojob.com'], lecture: 'bonne', copier: 'Partager → Copier le lien.' },
+    { id: 'jobteaser', nom: 'JobTeaser', domaines: ['jobteaser.com'], lecture: 'difficile', copier: 'Réservé aux connectés : colle le texte de l\'annonce.' },
+    { id: 'leboncoin', nom: 'leboncoin Emploi', domaines: ['leboncoin.fr'], lecture: 'difficile', copier: 'Souvent bloqué : colle le texte de l\'annonce.' },
+    { id: 'glassdoor', nom: 'Glassdoor', domaines: ['glassdoor.fr', 'glassdoor.com'], lecture: 'difficile', copier: 'Souvent bloqué : colle le texte de l\'annonce.' },
+    { id: 'servicepublic', nom: 'Choisir le service public', domaines: ['choisirleservicepublic.gouv.fr', 'place-emploi-public.gouv.fr'], lecture: 'bonne', copier: "Copie l'adresse de la page de l'offre." },
+    { id: 'jobijoba', nom: 'Jobijoba / Jooble / Optioncarrière', domaines: ['jobijoba.com', 'jooble.org', 'optioncarriere.com', 'talent.com', 'keljob.com'], lecture: 'variable', copier: "Ces sites renvoient souvent vers l'offre d'origine : ouvre-la et copie plutôt son adresse." },
+    { id: 'interim', nom: 'Agences d\'intérim (Adecco, Randstad, Manpower…)', domaines: ['adecco.fr', 'randstad.fr', 'manpower.fr', 'startpeople.fr', 'proman-emploi.fr', 'crit-job.com', 'synergie.fr', 'qapa.fr', 'staffme.fr', 'side.co'], lecture: 'variable', copier: "Copie l'adresse de la page de l'offre." }
+  ];
+
+  function domaineDe(u) {
+    var m = /^https?:\/\/([^\/?#:]+)/i.exec(String(u || ''));
+    return m ? m[1].toLowerCase().replace(/^www\./, '') : '';
+  }
+  function parametre(u, nom) {
+    var m = new RegExp('[?&#]' + nom + '=([^&#]+)', 'i').exec(String(u || ''));
+    return m ? decodeURIComponent(m[1]) : '';
+  }
+
+  // Reconnaît le site et, quand c'est possible, transforme un lien de recherche
+  // ou de partage en lien direct vers l'offre (plus facile à lire).
+  function analyserUrl(url) {
+    url = str(url);
+    var dom = domaineDe(url);
+    var site = null;
+    for (var i = 0; i < SITES_EMPLOI.length && !site; i++) {
+      for (var j = 0; j < SITES_EMPLOI[i].domaines.length; j++) {
+        var d = SITES_EMPLOI[i].domaines[j];
+        if (dom === d || dom.slice(-(d.length + 1)) === '.' + d) { site = SITES_EMPLOI[i]; break; }
+      }
+    }
+    var direct = url, m, id;
+    if (site && site.id === 'indeed') {
+      id = parametre(url, 'jk') || parametre(url, 'vjk');
+      if (id) direct = 'https://fr.indeed.com/viewjob?jk=' + id;
+    } else if (site && site.id === 'linkedin') {
+      id = parametre(url, 'currentJobId') || ((m = /\/jobs\/view\/(?:[^\/?#]*-)?(\d{6,})/.exec(url)) ? m[1] : '');
+      if (id) direct = 'https://www.linkedin.com/jobs/view/' + id;
+    } else if (site && site.id === 'francetravail') {
+      m = /\/offres\/recherche\/detail\/([A-Za-z0-9]+)/.exec(url);
+      id = m ? m[1] : parametre(url, 'offre') || parametre(url, 'id');
+      if (id) direct = 'https://candidat.francetravail.fr/offres/recherche/detail/' + id;
+    } else {
+      direct = url.replace(/[?&](utm_[a-z]+|xtor|at_[a-z]+|fbclid|gclid|ref|refId|trackingId|from)=[^&#]*/gi, '').replace(/[?&]$/, '').replace(/\?&/, '?');
+    }
+    return {
+      site: site ? site.id : 'autre',
+      nom: site ? site.nom : (dom || 'Site inconnu'),
+      lecture: site ? site.lecture : 'variable',
+      conseil: site ? site.copier : "Copie l'adresse de la page qui affiche l'offre complète.",
+      url: direct,
+      valide: /^https?:\/\/[^\s]+\.[^\s]+/i.test(url)
+    };
+  }
+
+  // Trouve un lien dans un texte partagé (ex. « Regarde cette offre : https://… »).
+  function lienDansTexte(t) {
+    var u = extraireUrls(String(t || '').replace(/([^\s])(https?:\/\/)/g, '$1 $2'));
+    return u[0] || '';
+  }
+
   var api = {
-    VERSION: VERSION, MODELES: MODELES, STATUTS: STATUTS, NIVEAUX_LANGUE: NIVEAUX_LANGUE, LIMITES: LIMITES,
+    VERSION: VERSION, SITES_EMPLOI: SITES_EMPLOI, analyserUrl: analyserUrl, lienDansTexte: lienDansTexte, MODELES: MODELES, STATUTS: STATUTS, NIVEAUX_LANGUE: NIVEAUX_LANGUE, LIMITES: LIMITES,
     SCHEMA_IMPORT: SCHEMA_IMPORT, SCHEMA_GENERATION: SCHEMA_GENERATION, SCHEMA_LETTRE: SCHEMA_LETTRE,
     uid: uid, emptyProfil: emptyProfil, defaultData: defaultData, migrate: migrate, normalizeProfil: normalizeProfil,
     parseJSONLenient: parseJSONLenient, buildImportPrompt: buildImportPrompt, buildGenerationPrompt: buildGenerationPrompt,
