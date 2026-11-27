@@ -1,0 +1,16 @@
+#!/usr/bin/env bash
+# Vérifications avant chaque commit.
+set -e
+cd "$(dirname "$0")/.."
+echo "== Tests unitaires (logique pure) =="
+node --test tests/*.test.js
+echo "== Syntaxe JavaScript =="
+for f in app/core.js app/ai.js app/documents.js app/ui.js; do node --check "$f"; done
+echo "== Recherche de secrets =="
+if grep -rInE "sk-ant-(api|admin)[0-9]{2}-[A-Za-z0-9_-]{20,}" --exclude-dir=.git --exclude-dir=vendor . ; then
+  echo "ÉCHEC : une clé API semble présente dans le dépôt."; exit 1
+fi
+echo "Aucune clé trouvée."
+echo "== Test navigateur =="
+if node -e "require('playwright')" 2>/dev/null; then node tests/navigateur.e2e.js; else echo "Playwright absent : test navigateur non lancé."; fi
+echo "TOUT EST VERT"

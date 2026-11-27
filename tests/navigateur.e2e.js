@@ -1,0 +1,226 @@
+// Test de bout en bout dans Chromium (Playwright), API Claude simulée.
+// Lancement : node tests/navigateur.e2e.js   (captures dans tests/captures/)
+const { chromium } = require('playwright');
+const path = require('path');
+const fs = require('fs');
+const assert = require('assert/strict');
+
+const RACINE = path.resolve(__dirname, '..');
+const URL_APP = 'file://' + path.join(RACINE, 'Candidature-Express.html');
+const CAPTURES = path.join(__dirname, 'captures');
+fs.mkdirSync(CAPTURES, { recursive: true });
+
+const IMPORT = {
+  identite: { prenom: 'Camille', nom: 'Martin', titre: 'Assistante commerciale', email: 'camille.martin@exemple.fr', telephone: '06 00 00 00 00', adresse: '', ville: 'Lyon', linkedin: '', site: '', permis: 'B', mobilite: '', disponibilite: 'Immédiate' },
+  accroche: "Assistante commerciale rigoureuse, 6 ans d'expérience en relation client.",
+  experiences: [
+    { poste: 'Assistante commerciale', entreprise: 'Rhône Distribution', lieu: 'Lyon', debut: '2021', fin: '', enCours: true, missions: ['Gestion de 120 comptes clients', 'Devis, relances et suivi des commandes', 'Mise à jour du fichier clients sous Excel et Salesforce', 'Organisation de 3 salons professionnels par an'] },
+    { poste: 'Vendeuse conseil', entreprise: 'Maison & Déco', lieu: 'Villeurbanne', debut: '2018', fin: '2021', enCours: false, missions: ['Accueil et conseil client', 'Encaissement', 'Gestion des stocks'] },
+    { poste: 'Serveuse (saisonnier)', entreprise: 'Camping Les Pins', lieu: 'Agde', debut: '2016', fin: '2017', enCours: false, missions: ['Service en salle'] }
+  ],
+  formations: [{ diplome: 'BTS Négociation et Relation Client', etablissement: 'Lycée La Martinière', lieu: 'Lyon', debut: '2016', fin: '2018', details: '' }],
+  competences: [{ nom: 'Négociation', categorie: 'technique' }, { nom: 'Excel', categorie: 'logiciel' }, { nom: 'Salesforce', categorie: 'logiciel' }, { nom: 'Rigueur', categorie: 'savoir-etre' }],
+  langues: [{ langue: 'Anglais', niveau: 'Intermédiaire (B1)' }],
+  certifications: [], projets: [], interets: ['Course à pied', 'Photographie']
+};
+
+function generation(ids) {
+  return {
+    offreLue: true, erreurOffre: '', entreprise: 'ACME Services', poste: 'Chargée de clientèle', lieu: 'Lyon',
+    titreCV: 'Chargée de clientèle', accroche: "Six ans de relation client B2B : je mets ma rigueur au service des clients d'ACME.",
+    experiences: [{ id: ids.e[0], missions: ['Suivi de 120 comptes clients professionnels', 'Traitement des devis et relances'] }, { id: 'INVENTE', missions: ['Directrice'] }, { id: ids.e[1], missions: ['Conseil et accueil de la clientèle'] }],
+    formations: [ids.f[0]], competences: ids.c, langues: ids.l, certifications: [], projets: [], interets: ['Course à pied'],
+    lettre: { objet: 'Candidature au poste de Chargée de clientèle', corps: "Madame, Monsieur,\n\nVotre offre de Chargée de clientèle a retenu toute mon attention.\n\nDepuis 2021, je gère 120 comptes clients chez Rhône Distribution.\n\nJe vous prie d'agréer, Madame, Monsieur, mes salutations distinguées." },
+    motsCles: ['relation client', 'Salesforce'], competencesManquantes: ['SAP'], suggestions: ['Si tu as déjà utilisé SAP, ajoute-le dans tes logiciels.']
+  };
+}
+
+function reponseApi(obj) {
+  return { status: 200, contentType: 'application/json', headers: { 'access-control-allow-origin': '*' }, body: JSON.stringify({ id: 'msg_test', type: 'message', role: 'assistant', model: 'claude-opus-5-5', content: [{ type: 'text', text: JSON.stringify(obj) }], stop_reason: 'end_turn', stop_sequence: null, usage: { input_tokens: 10, output_tokens: 10 } }) };
+}
+
+(async () => {
+  const navigateur = await chromium.launch();
+  const ctx = await navigateur.newContext({ viewport: { width: 1280, height: 900 }, acceptDownloads: true });
+  await ctx.grantPermissions(['clipboard-read', 'clipboard-write']);
+  const page = await ctx.newPage();
+  const erreurs = [];
+  page.on('pageerror', e => erreurs.push(e.message));
+  page.on('console', m => { if (m.type() === 'error') erreurs.push(m.text()); });
+
+  const requetes = [];
+  let prochaine = null; // fonction (corps) => réponse
+  await page.route('https://api.anthropic.com/**', async (route) => {
+    const req = route.request();
+    if (req.method() === 'OPTIONS') return route.fulfill({ status: 200, headers: { 'access-control-allow-origin': '*', 'access-control-allow-headers': '*', 'access-control-allow-methods': 'POST' } });
+    const corps = JSON.parse(req.postData());
+    requetes.push({ corps, entetes: await req.allHeaders() });
+    route.fulfill(prochaine(corps));
+  });
+
+  const etape = (t) => console.log('• ' + t);
+  await page.goto(URL_APP);
+  await page.waitForSelector('#nav-profil');
+  etape('Page chargée (fichier local)');
+  assert.ok(await page.evaluate(() => !!(window.Anthropic && window.pdfjsLib && window.mammoth && window.docx)), 'bibliothèques chargées');
+
+  // Réglages : clé API
+  await page.click('#nav-reglages');
+  await page.fill('#cle-api', 'sk-ant-test-factice');
+  etape('Clé saisie');
+
+  // Import Word en mode API
+  await page.click('#nav-profil');
+  await page.setInputFiles('#import-fichier', path.join(__dirname, 'fixtures/cv-exemple.docx'));
+  prochaine = () => reponseApi(IMPORT);
+  await page.click('#btn-import');
+  await page.waitForFunction(() => document.querySelector('#exp-poste-0') && document.querySelector('#exp-poste-0').value === 'Assistante commerciale');
+  const promptImport = requetes[0].corps.messages[0].content;
+  assert.match(promptImport, /Rhône Distribution/, 'le texte du Word est envoyé');
+  assert.equal(requetes[0].entetes['authorization'], 'Bearer sk-ant-test-factice');
+  assert.equal(requetes[0].entetes['anthropic-dangerous-direct-browser-access'], 'true');
+  assert.equal(requetes[0].corps.output_config.format.type, 'json_schema');
+  etape('Import Word + analyse API OK');
+  await page.screenshot({ path: path.join(CAPTURES, '1-profil.png'), fullPage: false });
+
+  // Import PDF en mode sans clé (copier-coller)
+  await page.click('#nav-reglages');
+  await page.check('#mode-manuel');
+  await page.click('#nav-profil');
+  await page.setInputFiles('#import-fichier', path.join(__dirname, 'fixtures/cv-exemple.pdf'));
+  await page.click('#btn-import');
+  await page.waitForSelector('#manuel-prompt');
+  const promptPdf = await page.inputValue('#manuel-prompt');
+  assert.match(promptPdf, /Rhone Distribution/, 'texte du PDF extrait');
+  await page.fill('#manuel-reponse', 'Voici le résultat :\n```json\n' + JSON.stringify(IMPORT) + '\n```');
+  await page.click('#manuel-valider');
+  await page.waitForSelector('#import-remplacer');
+  await page.click('#import-remplacer');
+  await page.waitForFunction(() => document.querySelector('#exp-entreprise-1') && document.querySelector('#exp-entreprise-1').value === 'Maison & Déco');
+  etape('Import PDF + mode sans clé OK');
+
+  // Retour mode API, nouvelle candidature par URL
+  await page.click('#nav-reglages');
+  await page.check('#mode-api');
+  const ids = await page.evaluate(() => { const p = CEApp.donnees().profil; return { e: p.experiences.map(x => x.id), f: p.formations.map(x => x.id), c: p.competences.map(x => x.id), l: p.langues.map(x => x.id) }; });
+  await page.click('#nav-candidatures');
+  await page.fill('#nouvelles-urls', 'https://www.exemple-emploi.fr/offre/123');
+  const n0 = requetes.length;
+  prochaine = () => reponseApi(generation(ids));
+  await page.click('#btn-creer');
+  await page.waitForSelector('#indicateur-page.bon, #indicateur-page.mauvais');
+  const reqGen = requetes[n0].corps;
+  assert.ok(reqGen.tools && reqGen.tools[0].type === 'web_fetch_20260209', "outil de lecture d'URL activé");
+  assert.match(reqGen.messages[0].content, /exemple-emploi\.fr\/offre\/123/);
+  assert.equal(reqGen.model, 'claude-opus-5-5');
+  const apercu = await page.textContent('#apercu');
+  assert.match(apercu, /Rhône Distribution/);
+  assert.match(apercu, /Suivi de 120 comptes clients professionnels/);
+  assert.doesNotMatch(apercu, /Directrice/, 'expérience inventée ignorée');
+  assert.doesNotMatch(apercu, /Camping/, "expérience non choisie absente");
+  assert.match(await page.textContent('#indicateur-page'), /Tient sur une page/);
+  assert.match(await page.textContent('#suggestions'), /SAP/);
+  etape('Génération CV (URL lue par l\'IA) OK, tient sur une page');
+  await page.screenshot({ path: path.join(CAPTURES, '2-cv.png') });
+
+  // Ajout d'une expérience non choisie puis débordement
+  await page.click('text=+ Ajouter « Serveuse (saisonnier) – Camping Les Pins »');
+  await page.waitForFunction(() => /Camping/.test(document.querySelector('#apercu').textContent));
+  const longues = Array.from({ length: 4 }, (_, i) => 'Mission longue numéro ' + i + ' qui décrit en détail une responsabilité importante dans le poste occupé').join('\n');
+  for (let i = 0; i < 3; i++) await page.fill('#cv-missions-' + i, longues + '\n' + longues + '\n' + longues);
+  await page.waitForFunction(() => document.querySelector('#indicateur-page').classList.contains('mauvais'), null, { timeout: 5000 });
+  etape('Alerte « dépasse une page » OK');
+  for (let i = 0; i < 3; i++) await page.fill('#cv-missions-' + i, 'Mission courte');
+  await page.waitForFunction(() => document.querySelector('#indicateur-page').classList.contains('bon'));
+
+  // Téléchargement Word du CV
+  let dl = page.waitForEvent('download');
+  await page.click('#cv-word');
+  let f = await dl;
+  assert.match(f.suggestedFilename(), /^CV-Camille-Martin-ACME-Services\.docx$/);
+  assert.ok(fs.statSync(await f.path()).size > 3000);
+  etape('Export Word CV OK');
+
+  // Lettre
+  await page.click('#onglet-lettre');
+  await page.waitForSelector('#l-corps');
+  await page.waitForSelector('#apercu .l-corps p');
+  assert.match(await page.textContent('#apercu'), /Depuis 2021, je gère 120 comptes clients/);
+  assert.match(await page.textContent('#apercu'), /ACME Services/);
+  await page.screenshot({ path: path.join(CAPTURES, '3-lettre.png') });
+  prochaine = () => reponseApi({ objet: 'Candidature au poste de Chargée de clientèle', corps: 'Madame, Monsieur,\n\nVersion plus courte.\n\nCordialement.' });
+  await page.click('text=Plus courte');
+  await page.waitForFunction(() => /Version plus courte/.test(document.querySelector('#apercu').textContent));
+  dl = page.waitForEvent('download');
+  await page.click('#l-word');
+  f = await dl;
+  assert.match(f.suggestedFilename(), /^Lettre-.*\.docx$/);
+  etape('Lettre : aperçu, réécriture, export Word OK');
+
+  // Envoi manuel
+  await page.click('#onglet-envoi');
+  assert.ok(await page.isDisabled('#btn-envoye'), 'bouton bloqué avant vérification');
+  for (const t of ["J'ai relu mon CV", "J'ai relu ma lettre", "J'ai enregistré le CV"]) await page.click('text=' + t);
+  assert.ok(!(await page.isDisabled('#btn-envoye')));
+  await page.click('#btn-envoye');
+  await page.waitForSelector('table.suivi');
+  assert.match(await page.textContent('table.suivi'), /Chargée de clientèle — ACME Services/);
+  assert.equal(await page.$eval('.statut-select', s => s.value), 'envoyee');
+  etape('Envoi manuel noté, suivi OK');
+
+  // Relance à faire (date passée)
+  await page.fill('table.suivi input[type=date]', '2020-01-01');
+  await page.waitForSelector('#relances');
+  dl = page.waitForEvent('download');
+  await page.click('#export-csv');
+  f = await dl;
+  const csv = fs.readFileSync(await f.path(), 'utf8');
+  assert.match(csv, /"ACME Services";"Chargée de clientèle";"Lyon";"Envoyée"/);
+  await page.screenshot({ path: path.join(CAPTURES, '4-suivi.png') });
+  etape('Relance + export CSV OK');
+
+  // Repli si une option avancée est refusée (400) + texte collé
+  await page.click('#nav-candidatures');
+  await page.fill('#nouvelles-urls', '');
+  await page.fill('#nouveau-texte', 'Offre : Conseillère clientèle chez BETA, Lyon. Excel exigé.');
+  const n1 = requetes.length;
+  let premier = true;
+  prochaine = (corps) => {
+    if (premier) { premier = false; return { status: 400, contentType: 'application/json', headers: { 'access-control-allow-origin': '*' }, body: JSON.stringify({ type: 'error', error: { type: 'invalid_request_error', message: 'option non prise en charge' } }) }; }
+    return reponseApi(Object.assign(generation(ids), { entreprise: 'BETA' }));
+  };
+  await page.click('#btn-creer');
+  await page.waitForSelector('#indicateur-page');
+  assert.equal(requetes.length - n1, 2, 'une seule nouvelle tentative');
+  assert.ok(!requetes[n1 + 1].corps.output_config.format, 'tentative simplifiée');
+  assert.ok(!requetes[n1].corps.tools, "pas de lecture d'URL quand le texte est collé");
+  etape('Repli 400 + offre collée OK');
+
+  // Erreur de clé
+  await page.click('#nav-candidatures');
+  await page.fill('#nouveau-texte', 'Offre test erreur');
+  prochaine = () => ({ status: 401, contentType: 'application/json', headers: { 'access-control-allow-origin': '*' }, body: JSON.stringify({ type: 'error', error: { type: 'authentication_error', message: 'invalid x-api-key' } }) });
+  await page.click('#btn-creer');
+  await page.waitForSelector('.erreur-texte');
+  assert.match(await page.textContent('.erreur-texte'), /Clé API refusée/);
+  etape('Message clé refusée OK');
+
+  // Persistance après rechargement
+  await page.reload();
+  await page.waitForSelector('#nav-suivi');
+  await page.click('#nav-suivi');
+  assert.match(await page.textContent('table.suivi'), /ACME Services/);
+  etape('Données conservées après rechargement');
+
+  // Affichage étroit
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.click('#nav-profil');
+  const debord = await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth);
+  assert.ok(debord <= 1, 'pas de défilement horizontal (' + debord + ')');
+  await page.screenshot({ path: path.join(CAPTURES, '5-etroit.png') });
+
+  assert.deepEqual(erreurs.filter(e => !/401|400|Failed to load resource/.test(e)), [], 'aucune erreur JavaScript');
+  etape('Aucune erreur JavaScript');
+  await navigateur.close();
+  console.log('\nTOUS LES TESTS NAVIGATEUR SONT PASSÉS');
+})().catch(e => { console.error('ÉCHEC :', e); process.exit(1); });

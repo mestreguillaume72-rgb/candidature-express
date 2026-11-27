@@ -1,0 +1,146 @@
+// Tests de la logique pure : node --test tests/
+const test = require('node:test');
+const assert = require('node:assert/strict');
+const Core = require('../app/core.js');
+
+function profilExemple() {
+  return Core.normalizeProfil({
+    identite: { prenom: 'Camille', nom: 'Martin', titre: 'Assistante commerciale', ville: 'Lyon' },
+    accroche: 'Assistante commerciale avec 6 ans d’expérience.',
+    experiences: [
+      { id: 'e1', poste: 'Assistante commerciale', entreprise: 'Rhône Distribution', debut: '2021', fin: '', enCours: true, missions: ['Gestion de 120 comptes clients', 'Devis et relances', 'Salons professionnels'] },
+      { id: 'e2', poste: 'Vendeuse', entreprise: 'Maison & Déco', debut: '2018', fin: '2021', missions: ['Conseil client', 'Gestion des stocks'] }
+    ],
+    formations: [{ id: 'f1', diplome: 'BTS NRC', etablissement: 'Lycée X', fin: '2018' }],
+    competences: [{ id: 'c1', nom: 'Excel', categorie: 'logiciel' }, { id: 'c2', nom: 'Négociation', categorie: 'technique' }],
+    langues: [{ id: 'l1', langue: 'Anglais', niveau: 'Intermédiaire (B1)' }],
+    interets: ['Course à pied', 'Photographie']
+  }, true);
+}
+
+test('normalizeProfil garde les ids et nettoie les entrées vides', () => {
+  const p = profilExemple();
+  assert.equal(p.experiences.length, 2);
+  assert.equal(p.experiences[0].id, 'e1');
+  const q = Core.normalizeProfil({ experiences: [{}, { poste: 'X' }], competences: ['Excel', { nom: 'Écoute', categorie: 'savoir-être' }] }, false);
+  assert.equal(q.experiences.length, 1);
+  assert.ok(q.experiences[0].id.startsWith('exp_'));
+  assert.equal(q.competences[0].categorie, 'technique');
+  assert.equal(q.competences[1].categorie, 'savoir-etre');
+});
+
+test('parseJSONLenient lit du JSON entouré de texte ou de ```', () => {
+  assert.deepEqual(Core.parseJSONLenient('{"a":1}'), { a: 1 });
+  assert.deepEqual(Core.parseJSONLenient('```json\n{"a":"b}"}\n```'), { a: 'b}' });
+  assert.deepEqual(Core.parseJSONLenient('Voici :\n{"a":{"b":[1,2]}}\nBonne chance !'), { a: { b: [1, 2] } });
+  assert.throws(() => Core.parseJSONLenient('pas de json'), /JSON/);
+  assert.throws(() => Core.parseJSONLenient(''), /vide/);
+});
+
+test('applyGeneration rejette les ids inventés et limite les missions', () => {
+  const p = profilExemple();
+  const r = Core.applyGeneration(p, {
+    offreLue: true, entreprise: 'ACME', poste: 'Chargée de clientèle',
+    titreCV: 'Chargée de clientèle', accroche: 'Accroche.',
+    experiences: [
+      { id: 'e2', missions: ['m1', 'm2', 'm3', 'm4', 'm5', 'm6'] },
+      { id: 'INVENTE', missions: ['Directrice générale'] },
+      { id: 'e2', missions: ['doublon'] },
+      { id: 'e1', missions: [] }
+    ],
+    formations: ['f1', 'f_inconnue'], competences: ['c2', 'c9'], langues: ['l1'],
+    certifications: [], projets: [], interets: ['Photographie', 'Parapente'],
+    lettre: { objet: 'Candidature', corps: 'Madame, Monsieur,' },
+    motsCles: ['relation client'], competencesManquantes: ['SAP'], suggestions: ['Si tu connais SAP, ajoute-le']
+  });
+  assert.deepEqual(r.cv.experiences.map(x => x.id), ['e2', 'e1']);
+  assert.equal(r.cv.experiences[0].missions.length, Core.LIMITES.missions);
+  assert.deepEqual(r.cv.experiences[1].missions, ['Gestion de 120 comptes clients', 'Devis et relances'], 'missions vides → reprises du profil');
+  assert.deepEqual(r.cv.formations, ['f1']);
+  assert.deepEqual(r.cv.competences, ['c2']);
+  assert.deepEqual(r.cv.interets, ['Photographie'], 'un intérêt inventé est retiré');
+  assert.equal(r.entreprise, 'ACME');
+});
+
+test('resolveCV prend postes, employeurs et dates dans le profil', () => {
+  const p = profilExemple();
+  const cv = Core.resolveCV(p, { titre: 'T', accroche: 'A', experiences: [{ id: 'e1', inclus: true, missions: ['Mission réécrite'] }, { id: 'e2', inclus: false, missions: [] }], formations: ['f1'], competences: ['c1'], langues: ['l1'], certifications: [], projets: [], interets: [] });
+  assert.equal(cv.experiences.length, 1, 'expérience décochée retirée');
+  assert.equal(cv.experiences[0].entreprise, 'Rhône Distribution');
+  assert.equal(cv.experiences[0].periode, "2021 – aujourd'hui");
+  assert.deepEqual(cv.experiences[0].missions, ['Mission réécrite']);
+  assert.equal(cv.formations[0].periode, '2018');
+});
+
+test('cvComplet reprend tout le profil', () => {
+  const p = profilExemple();
+  const cv = Core.cvComplet(p);
+  assert.equal(cv.experiences.length, 2);
+  assert.deepEqual(cv.interets, p.interets);
+});
+
+test('prompt de génération : règles d’honnêteté, ids et mode lecture d’URL', () => {
+  const p = profilExemple();
+  const avecTexte = Core.buildGenerationPrompt(p, { url: 'https://x.fr/1', texteOffre: 'Offre ACME' }, { ton: 'formel', longueurLettre: 250 });
+  assert.match(avecTexte, /N'invente AUCUN fait/);
+  assert.match(avecTexte, /"id":"e1"/);
+  assert.match(avecTexte, /Offre ACME/);
+  assert.match(avecTexte, /Environ 250 mots, ton formel/);
+  assert.doesNotMatch(avecTexte, /web_fetch/);
+  const avecUrl = Core.buildGenerationPrompt(p, { url: 'https://x.fr/1', texteOffre: '' }, { peutLireUrl: true });
+  assert.match(avecUrl, /web_fetch/);
+  p.photo = 'data:image/jpeg;base64,AAAA';
+  assert.doesNotMatch(Core.buildGenerationPrompt(p, { texteOffre: 'x' }, {}), /base64/, 'la photo n’est jamais envoyée');
+});
+
+test('dates, relance et suivi', () => {
+  assert.equal(Core.addDays('2026-11-27', 7), '2026-12-04');
+  assert.equal(Core.addDays('2026-12-28', 7), '2027-01-04');
+  assert.equal(Core.dateLongue('2026-03-01'), '1er mars 2026');
+  const c = Core.marquerEnvoyee({ statut: 'prete' }, '2026-11-27', 7);
+  assert.equal(c.statut, 'envoyee');
+  assert.equal(c.dateRelance, '2026-12-04');
+  assert.equal(Core.relanceAFaire(c, '2026-12-03'), false);
+  assert.equal(Core.relanceAFaire(c, '2026-12-04'), true);
+  assert.equal(Core.relanceAFaire(Object.assign({}, c, { statut: 'entretien' }), '2026-12-10'), false);
+});
+
+test('export CSV : séparateur ;, guillemets échappés, formules neutralisées', () => {
+  const csv = Core.toCSV([{ entreprise: 'A "B"', poste: '=HYPERLINK("x")', statut: 'envoyee', creeLe: '2026-11-27', notes: 'ok;ok' }]);
+  assert.ok(csv.startsWith('﻿'));
+  assert.match(csv, /"A ""B"""/);
+  assert.match(csv, /"'=HYPERLINK/);
+  assert.match(csv, /"Envoyée"/);
+  assert.match(csv, /"ok;ok"/);
+});
+
+test('estimation de coût et noms de fichiers', () => {
+  assert.equal(Core.estimerCout('claude-opus-5-5', 100), 8);
+  assert.equal(Core.estimerCout('claude-sonnet-5-5', 100), 4);
+  assert.equal(Core.estimerCout('claude-haiku-5-5', 100), 0.2);
+  assert.equal(Core.nomFichier('CV Camille Martin Société Générale'), 'CV-Camille-Martin-Societe-Generale');
+});
+
+test('extraireUrls : une par ligne, sans doublon ni texte', () => {
+  assert.deepEqual(Core.extraireUrls('https://a.fr/1\n  https://a.fr/1\nbonjour\nhttps://b.com/x).'), ['https://a.fr/1', 'https://b.com/x']);
+});
+
+test('migrate complète une sauvegarde ancienne sans perte', () => {
+  const d = Core.migrate({ profil: { identite: { nom: 'Martin' } }, candidatures: [{ id: 'c1', url: 'https://x' }, null] });
+  assert.equal(d.profil.identite.nom, 'Martin');
+  assert.equal(d.reglages.mode, 'api');
+  assert.equal(d.reglages.delaiRelance, 7);
+  assert.equal(d.candidatures.length, 1);
+  assert.equal(d.candidatures[0].statut, 'brouillon');
+});
+
+test('schémas de sortie structurée : tous les champs requis, pas de champ libre', () => {
+  const verifier = (s) => {
+    if (s.type === 'object') {
+      assert.equal(s.additionalProperties, false);
+      assert.deepEqual(s.required.slice().sort(), Object.keys(s.properties).sort());
+      Object.values(s.properties).forEach(verifier);
+    } else if (s.type === 'array') verifier(s.items);
+  };
+  [Core.SCHEMA_IMPORT, Core.SCHEMA_GENERATION, Core.SCHEMA_LETTRE].forEach(verifier);
+});
