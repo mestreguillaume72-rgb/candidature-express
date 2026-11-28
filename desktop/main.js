@@ -1,0 +1,76 @@
+// Candidature Express — programme pour Mac (macOS 12+) et Windows (10/11).
+'use strict';
+const { app, BrowserWindow, ipcMain, shell, dialog, Menu } = require('electron');
+const path = require('path');
+const fs = require('fs');
+const { lireOffre } = require('./lecteur-offre');
+
+const TEST = process.env.CE_TEST_DOSSIER || ''; // tests automatiques : enregistre sans boîte de dialogue
+let fenetre = null;
+
+function estLienWeb(u) { return typeof u === 'string' && /^https?:\/\//i.test(u); }
+
+function creerFenetre() {
+  fenetre = new BrowserWindow({
+    width: 1280, height: 860, minWidth: 380, minHeight: 500,
+    title: 'Candidature Express',
+    backgroundColor: '#eef2f6',
+    icon: path.join(__dirname, 'web', 'app', 'icones', 'icone-512.png'),
+    webPreferences: { preload: path.join(__dirname, 'preload.js'), contextIsolation: true, nodeIntegration: false, sandbox: true, spellcheck: true }
+  });
+  if (process.platform !== 'darwin') { try { fenetre.webContents.session.setSpellCheckerLanguages(['fr']); } catch (e) { /* dictionnaire absent */ } }
+  // Liens externes (offres, console Anthropic…) : navigateur habituel.
+  fenetre.webContents.setWindowOpenHandler(({ url }) => { if (estLienWeb(url)) shell.openExternal(url); return { action: 'deny' }; });
+  fenetre.webContents.on('will-navigate', (e, url) => { if (!url.startsWith('file://')) { e.preventDefault(); if (estLienWeb(url)) shell.openExternal(url); } });
+  fenetre.loadFile(path.join(__dirname, 'web', 'index.html'));
+}
+
+ipcMain.handle('ce:lire-offre', async (_e, url) => {
+  try { return await lireOffre(url); } catch (e) { return { texte: '', erreur: String(e && e.message || e) }; }
+});
+
+ipcMain.handle('ce:enregistrer-pdf', async (e, nom) => {
+  const nomPropre = String(nom || 'document').replace(/[^A-Za-z0-9._-]+/g, '-').slice(0, 80) + '.pdf';
+  const pdf = await e.sender.printToPDF({ pageSize: 'A4', printBackground: true, margins: { marginType: 'none' }, preferCSSPageSize: true });
+  let chemin;
+  if (TEST) chemin = path.join(TEST, nomPropre);
+  else {
+    const r = await dialog.showSaveDialog(fenetre, { title: 'Enregistrer en PDF', defaultPath: path.join(app.getPath('documents'), nomPropre), filters: [{ name: 'PDF', extensions: ['pdf'] }] });
+    if (r.canceled || !r.filePath) return null;
+    chemin = r.filePath;
+  }
+  fs.writeFileSync(chemin, pdf);
+  if (!TEST) shell.showItemInFolder(chemin);
+  return chemin;
+});
+
+ipcMain.handle('ce:ouvrir-lien', (_e, url) => { if (estLienWeb(url)) shell.openExternal(url); });
+
+// Téléchargements (Word, CSV, sauvegarde) : boîte « Enregistrer sous » dans Documents.
+app.on('session-created', (s) => {
+  s.on('will-download', (_e, item) => {
+    if (TEST) item.setSavePath(path.join(TEST, item.getFilename()));
+    else item.setSaveDialogOptions({ defaultPath: path.join(app.getPath('documents'), item.getFilename()) });
+  });
+});
+
+const verrou = app.requestSingleInstanceLock();
+if (!verrou) app.quit();
+else {
+  app.on('second-instance', () => { if (fenetre) { if (fenetre.isMinimized()) fenetre.restore(); fenetre.focus(); } });
+  app.whenReady().then(() => {
+    if (process.platform === 'darwin') {
+      Menu.setApplicationMenu(Menu.buildFromTemplate([
+        { role: 'appMenu', label: 'Candidature Express' },
+        { role: 'editMenu', label: 'Édition' },
+        { role: 'viewMenu', label: 'Présentation' },
+        { role: 'windowMenu', label: 'Fenêtre' }
+      ]));
+    } else {
+      Menu.setApplicationMenu(null);
+    }
+    creerFenetre();
+    app.on('activate', () => { if (BrowserWindow.getAllWindows().length === 0) creerFenetre(); });
+  });
+  app.on('window-all-closed', () => { if (process.platform !== 'darwin') app.quit(); });
+}

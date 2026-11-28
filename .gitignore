@@ -1,0 +1,4 @@
+tests/captures/
+node_modules/
+.DS_Store
+*.log

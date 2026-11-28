@@ -1,0 +1,34 @@
+# Journal des versions
+
+## 0.3.0 — logiciel Mac et Windows (étape 03)
+- La lettre est toujours rédigée par l’application (offre + profil) ; si elle manque, bouton
+  « Rédiger la lettre ». La modifier reste facultatif.
+- Logiciel installable : Mac (macOS 12 minimum, Intel et Apple Silicon) et Windows 10/11.
+- Le logiciel lit lui-même la page de l'offre (données JobPosting ou texte affiché, y compris
+  sites en JavaScript), aussi en mode sans clé ; repli sur l'IA puis sur le copier-coller.
+- PDF du CV et de la lettre enregistrés directement (A4, une page vérifiée).
+- Installeurs fabriqués automatiquement par GitHub (Mac et Windows) et publiés en Release.
+
+## 0.2.0 — application en ligne (étape 02)
+- Application web à ouvrir par un lien (GitHub Pages) : plus rien à télécharger.
+- Installable sur téléphone et ordinateur ; partage direct depuis les applis d'emploi (Android).
+- Reconnaissance des sites d'offres français (France Travail, Indeed, LinkedIn, Welcome to the
+  Jungle, HelloWork, Apec, Cadremploi, Monster, Meteojob, JobTeaser, leboncoin, Glassdoor,
+  Choisir le service public, agrégateurs, intérim) avec lien simplifié et conseils.
+- Lecture du lien par l'IA, puis recherche de la même offre ailleurs si le site bloque ;
+  sinon, demande claire de coller le texte de l'annonce.
+- Fonctionnement hors ligne de l'interface ; en-tête compact sur téléphone.
+
+## 0.1.0 — première version (étape 01)
+- Profil complet : identité, photo, accroche, expériences, formations, compétences (métier,
+  logiciels, qualités), langues, certifications, projets, centres d'intérêt.
+- Import du CV Word (.docx) ou PDF, analysé par l'IA pour remplir le profil.
+- Deux modes d'IA : clé API Claude (automatique, lecture des adresses d'offres) ou sans clé
+  (copier-coller dans ChatGPT / Claude).
+- Génération par offre : CV d'une page adapté (expériences triées, missions reformulées sans
+  invention), lettre de motivation (ton, longueur, réécriture guidée), mots-clés, compétences
+  manquantes, suggestions.
+- Aperçu A4 avec indicateur « tient sur une page », export PDF (impression) et Word.
+- Envoi manuel avec liste de vérifications, suivi (statuts, relance, notes, export CSV),
+  sauvegarde / restauration.
+- Vérifications : 12 tests unitaires, test navigateur de bout en bout (API simulée).

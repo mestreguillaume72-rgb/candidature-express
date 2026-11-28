@@ -1,0 +1,29 @@
+<!doctype html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Candidature Express</title>
+<meta name="theme-color" content="#13243a">
+<meta name="description" content="CV d'une page et lettre de motivation adaptés à chaque offre d'emploi, avec suivi des candidatures.">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" href="app/icones/icone-192.png">
+<link rel="apple-touch-icon" href="app/icones/apple-touch-icon.png">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<link rel="stylesheet" href="app/style.css">
+</head>
+<body>
+<div id="app"><p style="padding:24px">Chargement… Si ce message reste affiché, recharge la page.</p></div>
+<div id="notifs" aria-live="polite"></div>
+<div id="zone-impression"></div>
+<script src="app/vendor/pdf.min.js"></script>
+<script src="app/vendor/pdf.worker.min.js"></script>
+<script src="app/vendor/mammoth.browser.min.js"></script>
+<script src="app/vendor/docx.min.js"></script>
+<script src="app/vendor/anthropic-sdk.min.js"></script>
+<script src="app/core.js"></script>
+<script src="app/documents.js"></script>
+<script src="app/ai.js"></script>
+<script src="app/ui.js"></script>
+</body>
+</html>

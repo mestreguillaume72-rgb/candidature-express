@@ -1,1 +1,75 @@
-# candidature-express
+# Candidature Express
+
+Application disponible **en ligne** (rien à télécharger) et en **logiciel pour Mac et Windows**. Elle prépare, pour chaque offre d'emploi :
+- un **CV d'une page adapté** à l'offre (les expériences utiles mises en avant, le reste retiré) ;
+- une **lettre de motivation** que tu peux retoucher ou faire réécrire ;
+- les **compétences demandées qui te manquent** et des **suggestions** (à ajouter seulement si c'est vrai) ;
+- un **suivi** des candidatures, avec rappel de relance.
+
+Elle **n'invente rien** : postes, employeurs et dates viennent toujours de ton profil.
+Elle **n'envoie rien à ta place** : tu relis, puis tu postules toi-même.
+
+## Ouvrir l'application
+Adresse (une fois GitHub Pages activé, voir plus bas) :
+**https://mestreguillaume72-rgb.github.io/candidature-express/**
+
+Elle marche dans Safari ou Chrome, sur ordinateur et sur téléphone. Pour l'avoir comme une appli :
+- **Android (Chrome)** : menu ⋮ → « Installer l'application ». Ensuite, dans Indeed, France Travail, LinkedIn… : **Partager → Candidature Express** envoie directement l'offre.
+- **iPhone (Safari)** : Partager → « Sur l'écran d'accueil ».
+- **Mac (Chrome)** : icône d'installation à droite de la barre d'adresse.
+
+Chaque appareil garde ses propres données (dans le navigateur). Pour passer de l'un à l'autre : Réglages → Exporter mes données, puis Restaurer une sauvegarde sur l'autre appareil.
+
+## Logiciel pour Mac et Windows
+- **Mac** : macOS 12 Monterey ou plus récent, Mac Intel (`…-mac-x64.dmg`) ou Mac Apple M1/M2… (`…-mac-arm64.dmg`).
+- **Windows** : Windows 10 ou 11 (`…-windows-installation.exe`).
+
+Téléchargement : page **Releases** du dépôt GitHub (colonne de droite), dernière version.
+- Mac : ouvre le `.dmg`, glisse « Candidature Express » dans Applications. Premier lancement : **clic droit → Ouvrir → Ouvrir** (le logiciel n'est pas signé par Apple, la signature est payante).
+- Windows : lance le `.exe`. Si Windows affiche « Windows a protégé votre ordinateur » : **Informations complémentaires → Exécuter quand même**.
+
+En plus de la version en ligne, le logiciel **ouvre lui-même la page de l'offre** (même les sites qui s'affichent avec JavaScript), y compris en mode sans clé, et **enregistre les PDF directement**.
+Les données du logiciel sont séparées de celles du navigateur : utilise Exporter / Restaurer pour passer de l'un à l'autre.
+
+## Sites d'offres pris en charge
+Il suffit de **copier le lien de l'offre** (bouton Partager → Copier le lien) et de le coller. L'application reconnaît notamment :
+France Travail (ex-Pôle emploi), Indeed, LinkedIn, Welcome to the Jungle, HelloWork (ex-RegionsJob), Apec, Cadremploi, Monster, Meteojob, JobTeaser, leboncoin Emploi, Glassdoor, Choisir le service public, Jobijoba / Jooble / Optioncarrière / Talent.com / Keljob, et les agences d'intérim (Adecco, Randstad, Manpower, Qapa, StaffMe…). Tout autre site marche aussi.
+
+Avec la clé API, l'application lit l'offre elle-même ; si le site la bloque, elle cherche **la même offre** ailleurs. Si elle n'y arrive pas, elle te le dit et te demande de coller le texte de l'annonce. Certains sites (Indeed, LinkedIn, JobTeaser, leboncoin, Glassdoor) bloquent souvent la lecture automatique : ce sont des indications, à confirmer à l'usage.
+
+## Les deux façons d'utiliser l'IA (onglet Réglages)
+| Mode | Coût | Comment ça marche |
+|---|---|---|
+| **Avec clé API Claude** | quelques centimes par candidature (estimation : ≈ 8 $ pour 100 avec Opus 5.5, ≈ 4 $ avec Sonnet 5.5) | Tout est automatique, lecture des liens incluse. |
+| **Sans clé** | gratuit | L'application prépare une demande, tu la colles dans ChatGPT ou Claude, puis tu recolles la réponse. |
+
+### Obtenir une clé API Claude
+1. [console.anthropic.com](https://console.anthropic.com) : crée un compte.
+2. **Billing** : ajoute un petit crédit (ex. 5 $). Quand il est épuisé, rien n'est débité en plus.
+3. **API Keys** : crée une clé, colle-la dans **Réglages**, puis **Tester la clé**.
+
+La clé reste dans ton navigateur. Elle n'est jamais dans les sauvegardes ni dans ce dépôt.
+
+## Utilisation
+1. **Mon profil** : importe ton CV (Word `.docx` ou PDF) ou remplis tout à la main. Mets **toutes** tes expériences.
+2. **Candidatures** : colle un ou plusieurs liens d'offres (un par ligne).
+3. Relis le **CV** (l'indicateur dit s'il tient sur une page) et la **lettre**, puis **Enregistrer en PDF** (fenêtre d'impression → « Enregistrer au format PDF ») ou **Télécharger en Word**.
+4. **Vérifier et envoyer** : coche les vérifications, postule sur le site, puis « J'ai envoyé ma candidature ».
+5. **Suivi** : statut, relance (7 jours par défaut), notes, export Excel.
+
+## Mise en ligne (une seule fois, depuis le téléphone)
+GitHub Pages est gratuit pour un dépôt **public** (pour un dépôt privé, il faut GitHub Pro).
+Le dépôt ne contient aucune donnée personnelle ni clé : tes CV et ta clé restent dans ton navigateur.
+1. github.com → ton dépôt → **Settings** → **General** → tout en bas « Change visibility » → **Public**.
+2. **Settings** → **Pages** → Source : **Deploy from a branch** → branche **main**, dossier **/ (root)** → **Save**.
+3. Attends 1 à 2 minutes, puis ouvre l'adresse indiquée en haut de la page Pages.
+
+## Limites connues
+- Un PDF scanné (image) ne contient pas de texte : utilise la version Word ou remplis à la main.
+- Ancien format Word `.doc` : réenregistre-le en `.docx`.
+- La version Word du CV est plus simple que le PDF et peut dépasser légèrement une page.
+
+## Pour les développeurs
+- HTML + JavaScript sans étape de construction ; bibliothèques dans `app/vendor/` (SDK Anthropic Apache-2.0, pdf.js Apache-2.0, mammoth BSD-2, docx MIT).
+- Vérifications : `bash scripts/verifier.sh` (tests unitaires, contrôle de secrets, test navigateur si Playwright est présent, test du logiciel si Electron est installé dans `desktop/`).
+- Logiciel : `desktop/` (Electron **43**, dernière version compatible macOS 12 — ne pas monter à 44+ sans abandonner Monterey). Fabriqué par GitHub Actions (`.github/workflows/logiciel.yml`) sur macOS et Windows ; publication d'une Release à chaque mise à jour de `main`.

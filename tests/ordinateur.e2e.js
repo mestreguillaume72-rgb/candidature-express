@@ -1,0 +1,109 @@
+// Test du logiciel pour ordinateur (Electron), sous Linux avec écran virtuel.
+// Lancement : cd desktop && npm install && cd .. && xvfb-run -a node tests/ordinateur.e2e.js
+const { _electron: electron } = require('playwright');
+const path = require('path');
+const fs = require('fs');
+const os = require('os');
+const assert = require('assert/strict');
+const { spawn, execFileSync } = require('child_process');
+
+const RACINE = path.resolve(__dirname, '..');
+const BUREAU = path.join(RACINE, 'desktop');
+const PORT = 8766;
+const SITE = 'http://127.0.0.1:' + PORT + '/tests/fixtures/';
+
+(async () => {
+  execFileSync('node', ['preparer.js'], { cwd: BUREAU, stdio: 'ignore' });
+  const serveur = spawn('python3', ['-m', 'http.server', String(PORT), '--bind', '127.0.0.1'], { cwd: RACINE, stdio: 'ignore' });
+  process.on('exit', () => serveur.kill());
+  await new Promise(r => setTimeout(r, 800));
+  const dossier = fs.mkdtempSync(path.join(os.tmpdir(), 'ce-test-'));
+
+  const appli = await electron.launch({
+    executablePath: require(path.join(BUREAU, 'node_modules', 'electron')),
+    args: [BUREAU, '--no-sandbox'],
+    env: Object.assign({}, process.env, { CE_TEST_DOSSIER: dossier, ELECTRON_DISABLE_SECURITY_WARNINGS: '1' })
+  });
+  const page = await appli.firstWindow();
+  const erreurs = [];
+  page.on('pageerror', e => erreurs.push(e.message));
+  await page.waitForSelector('#nav-profil');
+  const etape = (t) => console.log('• ' + t);
+  etape('Logiciel lancé (Electron ' + await appli.evaluate(() => process.versions.electron) + ')');
+  assert.equal(await page.evaluate(() => typeof window.require), 'undefined', 'pas d\'accès Node dans l\'interface');
+
+  // Lecture des offres par le logiciel
+  const a = await page.evaluate((u) => window.CEDesktop.lireOffre(u), SITE + 'offre-jsonld.html');
+  assert.equal(a.source, 'jobposting');
+  assert.match(a.texte, /Intitulé : Chargé de clientèle H\/F/);
+  assert.match(a.texte, /Entreprise : ACME Services/);
+  assert.match(a.texte, /Suivi des commandes sous Salesforce/);
+  etape('Offre lue via ses données structurées (JobPosting)');
+  const b = await page.evaluate((u) => window.CEDesktop.lireOffre(u), SITE + 'offre-javascript.html');
+  assert.match(b.texte, /BETA Transports/);
+  etape('Offre affichée par JavaScript lue');
+  const c = await page.evaluate((u) => window.CEDesktop.lireOffre(u), SITE + 'offre-bloquee.html');
+  assert.equal(c.texte, '');
+  assert.match(c.erreur, /anti-robot|connexion/);
+  const d = await page.evaluate(() => window.CEDesktop.lireOffre('file:///etc/passwd'));
+  assert.equal(d.texte, '');
+  etape('Page bloquée et adresse non web refusées proprement');
+
+  // Profil minimal, mode sans clé
+  await page.evaluate(() => {
+    const D = CEApp.donnees();
+    D.reglages.mode = 'manuel';
+    D.profil.identite.prenom = 'Camille'; D.profil.identite.nom = 'Martin'; D.profil.identite.ville = 'Lyon';
+    D.profil.experiences.push({ id: 'e1', poste: 'Assistante commerciale', entreprise: 'Rhône Distribution', lieu: 'Lyon', debut: '2021', fin: '', enCours: true, missions: ['Gestion de 120 comptes clients'] });
+    D.profil.formations.push({ id: 'f1', diplome: 'BTS NRC', etablissement: 'Lycée X', lieu: 'Lyon', debut: '2016', fin: '2018', details: '' });
+    CEApp.rendre();
+  });
+  await page.click('#nav-candidatures');
+  await page.fill('#nouvelles-urls', SITE + 'offre-jsonld.html');
+  await page.click('#btn-creer');
+  await page.waitForSelector('#manuel-prompt');
+  const prompt = await page.inputValue('#manuel-prompt');
+  assert.match(prompt, /Suivi des commandes sous Salesforce/, "le texte lu par le logiciel est dans la demande");
+  etape('Mode sans clé : l\'offre est lue par le logiciel puis mise dans la demande');
+  await page.fill('#manuel-reponse', JSON.stringify({
+    offreLue: true, erreurOffre: '', entreprise: 'ACME Services', poste: 'Chargé de clientèle', lieu: 'Lyon', titreCV: 'Chargée de clientèle', accroche: 'Six ans de relation client.',
+    experiences: [{ id: 'e1', missions: ['Suivi de 120 comptes clients professionnels'] }], formations: ['f1'], competences: [], langues: [], certifications: [], projets: [], interets: [],
+    lettre: { objet: 'Candidature au poste de Chargé de clientèle', corps: 'Madame, Monsieur,\n\nTexte.\n\nCordialement.' }, motsCles: [], competencesManquantes: [], suggestions: []
+  }));
+  await page.click('#manuel-valider');
+  await page.waitForSelector('#indicateur-page.bon');
+
+  await page.click('#cv-pdf');
+  await page.waitForSelector('.notif.ok');
+  const pdf = path.join(dossier, 'CV-Camille-Martin-ACME-Services.pdf');
+  assert.ok(fs.existsSync(pdf), 'PDF enregistré');
+  const contenu = fs.readFileSync(pdf, 'latin1');
+  assert.ok(contenu.startsWith('%PDF'));
+  assert.equal((contenu.match(/\/Type\s*\/Page[^s]/g) || []).length, 1, 'le PDF fait une seule page');
+  etape('CV enregistré en PDF A4 d\'une page');
+
+  await page.click('#cv-word');
+  const word = path.join(dossier, 'CV-Camille-Martin-ACME-Services.docx');
+  for (let i = 0; i < 50 && !fs.existsSync(word); i++) await new Promise(r => setTimeout(r, 100));
+  assert.ok(fs.existsSync(word), 'Word enregistré');
+  etape('CV enregistré en Word');
+
+  await page.click('#onglet-lettre');
+  await page.waitForSelector('#apercu .l-corps p');
+  await page.click('#l-pdf');
+  for (let i = 0; i < 50 && !fs.existsSync(path.join(dossier, 'Lettre-Camille-Martin-ACME-Services.pdf')); i++) await new Promise(r => setTimeout(r, 100));
+  assert.ok(fs.existsSync(path.join(dossier, 'Lettre-Camille-Martin-ACME-Services.pdf')));
+  etape('Lettre enregistrée en PDF');
+
+  // Lien externe : ne doit pas ouvrir de fenêtre dans le logiciel
+  await page.click('#onglet-cv');
+  await page.click("text=Voir l'offre");
+  await new Promise(r => setTimeout(r, 500));
+  assert.equal(appli.windows().length, 1, 'les liens externes partent dans le navigateur habituel');
+  await page.screenshot({ path: path.join(__dirname, 'captures', '6-ordinateur.png') });
+
+  assert.deepEqual(erreurs, [], 'aucune erreur JavaScript');
+  await appli.close();
+  serveur.kill();
+  console.log('\nTOUS LES TESTS DU LOGICIEL SONT PASSÉS');
+})().catch(e => { console.error('ÉCHEC :', e); process.exit(1); });

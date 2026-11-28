@@ -1,0 +1,234 @@
+/*
+ * Candidature Express — mise en page du CV et de la lettre (aperçu A4, PDF, Word).
+ */
+(function (root) {
+  'use strict';
+  var Core = root.CECore;
+
+  function h(tag, attrs) {
+    var el = document.createElement(tag);
+    if (attrs) Object.keys(attrs).forEach(function (k) {
+      var v = attrs[k];
+      if (v == null || v === false) return;
+      if (k === 'class') el.className = v;
+      else if (k === 'style') el.setAttribute('style', v);
+      else if (k.slice(0, 2) === 'on' && typeof v === 'function') el[k] = v;
+      else if (k === 'value') el.value = v;
+      else if (v === true) el.setAttribute(k, '');
+      else el.setAttribute(k, v);
+    });
+    for (var i = 2; i < arguments.length; i++) ajouter(el, arguments[i]);
+    return el;
+  }
+  function ajouter(el, c) {
+    if (c == null || c === false) return;
+    if (Array.isArray(c)) { c.forEach(function (x) { ajouter(el, x); }); return; }
+    el.appendChild(typeof c === 'object' ? c : document.createTextNode(String(c)));
+  }
+  root.CEDom = { h: h };
+
+  function nomComplet(idt) { return [idt.prenom, idt.nom].filter(Boolean).join(' '); }
+
+  // ---------- CV ----------
+  function pageCV(cv, couleur) {
+    var idt = cv.identite;
+    var contact = [idt.telephone, idt.email, idt.ville || idt.adresse, idt.linkedin, idt.site].filter(Boolean);
+    var infos = [idt.permis ? 'Permis ' + idt.permis.replace(/^permis\s*/i, '') : '', idt.mobilite, idt.disponibilite].filter(Boolean);
+    var parCat = function (c) { return cv.competences.filter(function (x) { return x.categorie === c; }); };
+    var blocComp = function (titre, liste) {
+      return liste.length ? h('div', { class: 'cv-bloc' }, h('h3', null, titre), h('ul', { class: 'cv-puces' }, liste.map(function (x) { return h('li', null, x.nom); }))) : null;
+    };
+    var cote = h('aside', { class: 'cv-cote' },
+      cv.photo ? h('img', { class: 'cv-photo', src: cv.photo, alt: '' }) : null,
+      h('div', { class: 'cv-bloc' }, h('h3', null, 'Contact'), h('ul', { class: 'cv-liste' }, contact.map(function (c) { return h('li', null, c); }))),
+      infos.length ? h('div', { class: 'cv-bloc' }, h('h3', null, 'Informations'), h('ul', { class: 'cv-liste' }, infos.map(function (c) { return h('li', null, c); }))) : null,
+      blocComp('Compétences', parCat('technique')),
+      blocComp('Logiciels', parCat('logiciel')),
+      blocComp('Qualités', parCat('savoir-etre')),
+      cv.langues.length ? h('div', { class: 'cv-bloc' }, h('h3', null, 'Langues'), h('ul', { class: 'cv-liste' }, cv.langues.map(function (l) { return h('li', null, h('b', null, l.langue), l.niveau ? ' – ' + l.niveau : ''); }))) : null,
+      cv.interets.length ? h('div', { class: 'cv-bloc' }, h('h3', null, "Centres d'intérêt"), h('ul', { class: 'cv-liste' }, cv.interets.map(function (c) { return h('li', null, c); }))) : null
+    );
+    var principal = h('main', { class: 'cv-principal' },
+      h('header', { class: 'cv-entete' }, h('h1', null, nomComplet(idt) || 'Prénom Nom'), cv.titre ? h('p', { class: 'cv-titre' }, cv.titre) : null),
+      cv.accroche ? h('p', { class: 'cv-accroche' }, cv.accroche) : null,
+      cv.experiences.length ? h('section', null, h('h2', null, 'Expériences professionnelles'), cv.experiences.map(function (e) {
+        return h('div', { class: 'cv-exp' },
+          h('div', { class: 'cv-exp-tete' }, h('b', null, e.poste), h('span', { class: 'cv-date' }, e.periode)),
+          h('div', { class: 'cv-sous' }, [e.entreprise, e.lieu].filter(Boolean).join(' · ')),
+          e.missions.length ? h('ul', { class: 'cv-puces' }, e.missions.map(function (m) { return h('li', null, m); })) : null);
+      })) : null,
+      cv.formations.length ? h('section', null, h('h2', null, 'Formation'), cv.formations.map(function (f) {
+        return h('div', { class: 'cv-exp' },
+          h('div', { class: 'cv-exp-tete' }, h('b', null, f.diplome), h('span', { class: 'cv-date' }, f.periode)),
+          h('div', { class: 'cv-sous' }, [f.etablissement, f.lieu].filter(Boolean).join(' · ')),
+          f.details ? h('div', { class: 'cv-detail' }, f.details) : null);
+      })) : null,
+      cv.certifications.length ? h('section', null, h('h2', null, 'Certifications'), h('ul', { class: 'cv-puces' }, cv.certifications.map(function (c) {
+        return h('li', null, h('b', null, c.nom), [c.organisme, c.date].filter(Boolean).length ? ' – ' + [c.organisme, c.date].filter(Boolean).join(', ') : '');
+      }))) : null,
+      cv.projets.length ? h('section', null, h('h2', null, 'Projets et engagements'), cv.projets.map(function (p) {
+        return h('div', { class: 'cv-exp' }, h('div', { class: 'cv-exp-tete' }, h('b', null, p.titre), h('span', { class: 'cv-date' }, p.date)), p.description ? h('div', { class: 'cv-detail' }, p.description) : null);
+      })) : null
+    );
+    var contenu = h('div', { class: 'page-contenu cv' }, cote, principal);
+    var page = h('div', { class: 'page', style: '--couleur:' + (couleur || '#1f4e79') }, contenu);
+    return page;
+  }
+
+  // ---------- Lettre ----------
+  function pageLettre(profil, cand, couleur) {
+    var idt = profil.identite;
+    var r = cand.resultat || {};
+    var l = r.lettre || {};
+    var paragraphes = String(l.corps || '').split(/\n\s*\n/).map(function (p) { return p.trim(); }).filter(Boolean);
+    var ville = idt.ville || '';
+    var date = Core.dateLongue(cand.dateLettre || Core.todayISO());
+    var contenu = h('div', { class: 'page-contenu lettre' },
+      h('div', { class: 'l-exp' }, h('b', null, nomComplet(idt)), [idt.adresse, idt.ville !== idt.adresse ? idt.ville : '', idt.telephone, idt.email].filter(Boolean).map(function (x) { return h('div', null, x); })),
+      h('div', { class: 'l-dest' }, h('b', null, r.entreprise || cand.entreprise || ''), (r.lieu || cand.lieu) ? h('div', null, r.lieu || cand.lieu) : null),
+      h('div', { class: 'l-date' }, (ville ? 'À ' + ville + ', le ' : 'Le ') + date),
+      l.objet ? h('div', { class: 'l-objet' }, h('b', null, 'Objet : '), l.objet.replace(/^objet\s*:\s*/i, '')) : null,
+      h('div', { class: 'l-corps' }, paragraphes.map(function (p) { return h('p', null, p); })),
+      h('div', { class: 'l-signature' }, nomComplet(idt))
+    );
+    return h('div', { class: 'page', style: '--couleur:' + (couleur || '#1f4e79') }, contenu);
+  }
+
+  // Réduit la taille du texte jusqu'à ce que tout tienne sur la page. Renvoie true si ça tient.
+  function ajuster(page) {
+    var contenu = page.firstChild;
+    var echelles = [1, 0.96, 0.92, 0.88]; // en dessous de ~8,5 pt le texte devient difficile à lire
+    for (var i = 0; i < echelles.length; i++) {
+      page.style.setProperty('--s', echelles[i]);
+      if (contenu.scrollHeight <= page.clientHeight + 1) { page.dataset.tient = 'oui'; return true; }
+    }
+    page.dataset.tient = 'non';
+    return false;
+  }
+
+  // ---------- Impression / PDF ----------
+  function imprimer(page, nom) {
+    var zone = document.getElementById('zone-impression');
+    if (root.CEDesktop) {
+      // Version ordinateur : PDF A4 enregistré directement, sans fenêtre d'impression.
+      zone.textContent = '';
+      zone.appendChild(page);
+      ajuster(page);
+      document.body.classList.add('impression');
+      return root.CEDesktop.enregistrerPDF(nom || 'document').finally(function () { document.body.classList.remove('impression'); zone.textContent = ''; });
+    }
+    zone.textContent = '';
+    zone.appendChild(page);
+    ajuster(page);
+    document.body.classList.add('impression');
+    var fin = function () { document.body.classList.remove('impression'); zone.textContent = ''; window.removeEventListener('afterprint', fin); };
+    window.addEventListener('afterprint', fin);
+    setTimeout(function () { window.print(); setTimeout(fin, 1000); }, 50);
+  }
+
+  // ---------- Word (.docx) ----------
+  function telecharger(blob, nom) {
+    var url = URL.createObjectURL(blob);
+    var a = h('a', { href: url, download: nom });
+    document.body.appendChild(a);
+    a.click();
+    setTimeout(function () { URL.revokeObjectURL(url); a.remove(); }, 2000);
+  }
+
+  function photoEnOctets(dataUrl) {
+    var b64 = String(dataUrl).split(',')[1] || '';
+    var bin = atob(b64), out = new Uint8Array(bin.length);
+    for (var i = 0; i < bin.length; i++) out[i] = bin.charCodeAt(i);
+    return out;
+  }
+
+  async function wordCV(cv, couleur) {
+    var D = root.docx;
+    if (!D) throw new Error('Le module Word est introuvable (dossier app/vendor).');
+    var c = String(couleur || '#1f4e79').replace('#', '');
+    var P = function (enfants, opts) { return new D.Paragraph(Object.assign({ children: enfants, spacing: { after: 40 } }, opts || {})); };
+    var T = function (t, o) { return new D.TextRun(Object.assign({ text: String(t || ''), size: 19, font: 'Calibri' }, o || {})); };
+    var titre = function (t) { return P([T(t.toUpperCase(), { bold: true, color: c, size: 21 })], { spacing: { before: 140, after: 60 }, border: { bottom: { color: c, style: D.BorderStyle.SINGLE, size: 6, space: 1 } } }); };
+    var puce = function (t) { return P([T(t)], { bullet: { level: 0 }, spacing: { after: 20 } }); };
+    var idt = cv.identite;
+    var enfants = [];
+    var tete = [T(nomComplet(idt), { bold: true, size: 36, color: c })];
+    if (cv.photo) {
+      try { enfants.push(P([new D.ImageRun({ type: cv.photo.indexOf('image/png') > 0 ? 'png' : 'jpg', data: photoEnOctets(cv.photo), transformation: { width: 80, height: 80 } })], { alignment: D.AlignmentType.RIGHT, spacing: { after: 0 } })); } catch (e) { /* photo ignorée */ }
+    }
+    enfants.push(P(tete, { spacing: { after: 20 } }));
+    if (cv.titre) enfants.push(P([T(cv.titre, { size: 24, bold: true })]));
+    enfants.push(P([T([idt.telephone, idt.email, idt.ville || idt.adresse, idt.linkedin, idt.site].filter(Boolean).join('  |  '), { size: 18 })]));
+    var infos = [idt.permis ? 'Permis ' + idt.permis.replace(/^permis\s*/i, '') : '', idt.mobilite, idt.disponibilite].filter(Boolean);
+    if (infos.length) enfants.push(P([T(infos.join('  |  '), { size: 18 })]));
+    if (cv.accroche) enfants.push(P([T(cv.accroche, { italics: true })], { spacing: { before: 100, after: 60 } }));
+    if (cv.experiences.length) {
+      enfants.push(titre('Expériences professionnelles'));
+      cv.experiences.forEach(function (e) {
+        enfants.push(P([T(e.poste, { bold: true }), T(e.periode ? '   ' + e.periode : '', { color: '666666' })], { spacing: { before: 60, after: 0 } }));
+        var sous = [e.entreprise, e.lieu].filter(Boolean).join(' · ');
+        if (sous) enfants.push(P([T(sous, { italics: true })]));
+        e.missions.forEach(function (m) { enfants.push(puce(m)); });
+      });
+    }
+    if (cv.formations.length) {
+      enfants.push(titre('Formation'));
+      cv.formations.forEach(function (f) {
+        enfants.push(P([T(f.diplome, { bold: true }), T(f.periode ? '   ' + f.periode : '', { color: '666666' })], { spacing: { before: 40, after: 0 } }));
+        var sous = [f.etablissement, f.lieu].filter(Boolean).join(' · ');
+        if (sous) enfants.push(P([T(sous, { italics: true })]));
+        if (f.details) enfants.push(P([T(f.details)]));
+      });
+    }
+    var groupe = function (nom, cat) {
+      var l = cv.competences.filter(function (x) { return x.categorie === cat; }).map(function (x) { return x.nom; });
+      if (l.length) enfants.push(P([T(nom + ' : ', { bold: true }), T(l.join(', '))]));
+    };
+    if (cv.competences.length || cv.langues.length) {
+      enfants.push(titre('Compétences'));
+      groupe('Compétences', 'technique');
+      groupe('Logiciels', 'logiciel');
+      groupe('Qualités', 'savoir-etre');
+      if (cv.langues.length) enfants.push(P([T('Langues : ', { bold: true }), T(cv.langues.map(function (l) { return l.langue + (l.niveau ? ' (' + l.niveau + ')' : ''); }).join(', '))]));
+    }
+    if (cv.certifications.length) {
+      enfants.push(titre('Certifications'));
+      cv.certifications.forEach(function (x) { enfants.push(puce([x.nom, x.organisme, x.date].filter(Boolean).join(' – '))); });
+    }
+    if (cv.projets.length) {
+      enfants.push(titre('Projets et engagements'));
+      cv.projets.forEach(function (x) { enfants.push(puce([x.titre, x.description].filter(Boolean).join(' : '))); });
+    }
+    if (cv.interets.length) {
+      enfants.push(titre("Centres d'intérêt"));
+      enfants.push(P([T(cv.interets.join(', '))]));
+    }
+    var doc = new D.Document({
+      creator: 'Candidature Express',
+      sections: [{ properties: { page: { margin: { top: 567, bottom: 567, left: 680, right: 680 } } }, children: enfants }]
+    });
+    return D.Packer.toBlob(doc);
+  }
+
+  async function wordLettre(profil, cand) {
+    var D = root.docx;
+    if (!D) throw new Error('Le module Word est introuvable (dossier app/vendor).');
+    var idt = profil.identite, r = cand.resultat || {}, l = r.lettre || {};
+    var T = function (t, o) { return new D.TextRun(Object.assign({ text: String(t || ''), size: 22, font: 'Calibri' }, o || {})); };
+    var P = function (enfants, opts) { return new D.Paragraph(Object.assign({ children: enfants, spacing: { after: 0 } }, opts || {})); };
+    var enfants = [P([T(nomComplet(idt), { bold: true })])];
+    [idt.adresse, idt.ville !== idt.adresse ? idt.ville : '', idt.telephone, idt.email].filter(Boolean).forEach(function (x) { enfants.push(P([T(x)])); });
+    enfants.push(P([T(r.entreprise || cand.entreprise || '', { bold: true })], { alignment: D.AlignmentType.RIGHT, spacing: { before: 300 } }));
+    if (r.lieu || cand.lieu) enfants.push(P([T(r.lieu || cand.lieu)], { alignment: D.AlignmentType.RIGHT }));
+    enfants.push(P([T((idt.ville ? 'À ' + idt.ville + ', le ' : 'Le ') + Core.dateLongue(cand.dateLettre || Core.todayISO()))], { alignment: D.AlignmentType.RIGHT, spacing: { before: 240, after: 240 } }));
+    if (l.objet) enfants.push(P([T('Objet : ', { bold: true }), T(l.objet.replace(/^objet\s*:\s*/i, ''))], { spacing: { after: 240 } }));
+    String(l.corps || '').split(/\n\s*\n/).map(function (p) { return p.trim(); }).filter(Boolean).forEach(function (p) {
+      enfants.push(P([T(p.replace(/\s*\n\s*/g, ' '))], { spacing: { after: 160 }, alignment: D.AlignmentType.JUSTIFIED }));
+    });
+    enfants.push(P([T(nomComplet(idt))], { alignment: D.AlignmentType.RIGHT, spacing: { before: 240 } }));
+    var doc = new D.Document({ creator: 'Candidature Express', sections: [{ properties: { page: { margin: { top: 1134, bottom: 1134, left: 1134, right: 1134 } } }, children: enfants }] });
+    return D.Packer.toBlob(doc);
+  }
+
+  root.CEDocs = { pageCV: pageCV, pageLettre: pageLettre, ajuster: ajuster, imprimer: imprimer, wordCV: wordCV, wordLettre: wordLettre, telecharger: telecharger };
+})(this);

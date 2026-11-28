@@ -1,0 +1,552 @@
+/*
+ * Candidature Express — logique pure (sans écran, sans réseau).
+ * Utilisable dans le navigateur (window.CECore) et dans Node (tests).
+ */
+(function (root) {
+  'use strict';
+
+  var VERSION = '0.3.0';
+
+  var MODELES = [
+    { id: 'claude-opus-5-5', nom: 'Claude Opus 5.5 (meilleure qualité)', entree: 4, sortie: 20 },
+    { id: 'claude-sonnet-5-5', nom: 'Claude Sonnet 5.5 (très bon, 2x moins cher)', entree: 2, sortie: 10 },
+    { id: 'claude-haiku-5-5', nom: 'Claude Haiku 5.5 (le moins cher, plus simple)', entree: 0.1, sortie: 0.5 }
+  ];
+
+  var STATUTS = [
+    { id: 'brouillon', nom: 'À générer' },
+    { id: 'prete', nom: 'Prête à relire' },
+    { id: 'envoyee', nom: 'Envoyée' },
+    { id: 'relancee', nom: 'Relancée' },
+    { id: 'entretien', nom: 'Entretien' },
+    { id: 'refusee', nom: 'Refusée' },
+    { id: 'acceptee', nom: 'Acceptée' },
+    { id: 'abandonnee', nom: 'Abandonnée' }
+  ];
+
+  var NIVEAUX_LANGUE = ['Langue maternelle', 'Bilingue (C2)', 'Courant (C1)', 'Avancé (B2)', 'Intermédiaire (B1)', 'Notions (A2)', 'Débutant (A1)'];
+
+  var LIMITES = { experiences: 4, missions: 4, formations: 3, competences: 12, interets: 4, certifications: 3, projets: 2 };
+
+  var compteur = 0;
+  function uid(prefixe) {
+    compteur += 1;
+    return (prefixe || 'id') + '_' + Date.now().toString(36) + compteur.toString(36) + Math.random().toString(36).slice(2, 6);
+  }
+
+  function str(v) { return typeof v === 'string' ? v.trim() : (typeof v === 'number' ? String(v) : ''); }
+  function arr(v) { return Array.isArray(v) ? v : []; }
+  function strList(v) { return arr(v).map(str).filter(Boolean); }
+
+  function emptyProfil() {
+    return {
+      identite: { prenom: '', nom: '', titre: '', email: '', telephone: '', adresse: '', ville: '', linkedin: '', site: '', permis: '', mobilite: '', disponibilite: '' },
+      photo: '',
+      accroche: '',
+      experiences: [],
+      formations: [],
+      competences: [],
+      langues: [],
+      certifications: [],
+      projets: [],
+      interets: []
+    };
+  }
+
+  function defaultData() {
+    return {
+      version: 1,
+      reglages: { mode: 'api', cleApi: '', modele: 'claude-opus-5-5', ton: 'professionnel et chaleureux', longueurLettre: 300, couleur: '#1f4e79', delaiRelance: 7 },
+      profil: emptyProfil(),
+      candidatures: []
+    };
+  }
+
+  // Complète des données anciennes ou partielles sans rien perdre.
+  function migrate(data) {
+    var base = defaultData();
+    if (!data || typeof data !== 'object') return base;
+    var out = {
+      version: 1,
+      reglages: Object.assign({}, base.reglages, data.reglages || {}),
+      profil: normalizeProfil(data.profil || {}, true),
+      candidatures: arr(data.candidatures).filter(function (c) { return c && typeof c === 'object'; }).map(function (c) {
+        return Object.assign({ id: uid('cand'), url: '', texteOffre: '', pointsForts: '', entreprise: '', poste: '', lieu: '', creeLe: todayISO(), statut: 'brouillon', dateEnvoi: '', dateRelance: '', notes: '', resultat: null, erreur: '' }, c);
+      })
+    };
+    return out;
+  }
+
+  // Met n'importe quel objet « profil » (import IA, ancienne sauvegarde) au bon format.
+  function normalizeProfil(p, garderIds) {
+    p = p && typeof p === 'object' ? p : {};
+    var e = emptyProfil();
+    var idt = p.identite || {};
+    Object.keys(e.identite).forEach(function (k) { e.identite[k] = str(idt[k]); });
+    e.photo = typeof p.photo === 'string' && p.photo.indexOf('data:image/') === 0 ? p.photo : '';
+    e.accroche = str(p.accroche);
+    var id = function (o, pre) { return garderIds && o && typeof o.id === 'string' && o.id ? o.id : uid(pre); };
+    e.experiences = arr(p.experiences).map(function (x) {
+      x = x || {};
+      return { id: id(x, 'exp'), poste: str(x.poste), entreprise: str(x.entreprise), lieu: str(x.lieu), debut: str(x.debut), fin: str(x.fin), enCours: !!x.enCours, missions: strList(x.missions) };
+    }).filter(function (x) { return x.poste || x.entreprise || x.missions.length; });
+    e.formations = arr(p.formations).map(function (x) {
+      x = x || {};
+      return { id: id(x, 'for'), diplome: str(x.diplome), etablissement: str(x.etablissement), lieu: str(x.lieu), debut: str(x.debut), fin: str(x.fin), details: str(x.details) };
+    }).filter(function (x) { return x.diplome || x.etablissement; });
+    var cats = ['technique', 'logiciel', 'savoir-etre'];
+    e.competences = arr(p.competences).map(function (x) {
+      if (typeof x === 'string') x = { nom: x };
+      x = x || {};
+      var c = str(x.categorie).toLowerCase().replace('ê', 'e');
+      return { id: id(x, 'comp'), nom: str(x.nom), categorie: cats.indexOf(c) >= 0 ? c : 'technique' };
+    }).filter(function (x) { return x.nom; });
+    e.langues = arr(p.langues).map(function (x) {
+      x = x || {};
+      return { id: id(x, 'lang'), langue: str(x.langue), niveau: str(x.niveau) };
+    }).filter(function (x) { return x.langue; });
+    e.certifications = arr(p.certifications).map(function (x) {
+      x = x || {};
+      return { id: id(x, 'cert'), nom: str(x.nom), organisme: str(x.organisme), date: str(x.date) };
+    }).filter(function (x) { return x.nom; });
+    e.projets = arr(p.projets).map(function (x) {
+      x = x || {};
+      return { id: id(x, 'proj'), titre: str(x.titre), description: str(x.description), date: str(x.date) };
+    }).filter(function (x) { return x.titre || x.description; });
+    e.interets = strList(p.interets);
+    return e;
+  }
+
+  // Lit une réponse d'IA qui doit contenir du JSON (même entourée de texte ou de ```).
+  function parseJSONLenient(texte) {
+    if (texte && typeof texte === 'object') return texte;
+    var t = String(texte || '').trim();
+    if (!t) throw new Error('Réponse vide.');
+    t = t.replace(/^```(?:json)?\s*/i, '').replace(/\s*```\s*$/, '');
+    try { return JSON.parse(t); } catch (e) { /* on cherche le premier objet complet */ }
+    var debut = t.indexOf('{');
+    if (debut < 0) throw new Error("La réponse ne contient pas de données lisibles (JSON).");
+    var prof = 0, dansChaine = false, echap = false;
+    for (var i = debut; i < t.length; i++) {
+      var ch = t[i];
+      if (dansChaine) {
+        if (echap) echap = false;
+        else if (ch === '\\') echap = true;
+        else if (ch === '"') dansChaine = false;
+        continue;
+      }
+      if (ch === '"') dansChaine = true;
+      else if (ch === '{') prof++;
+      else if (ch === '}') {
+        prof--;
+        if (prof === 0) {
+          try { return JSON.parse(t.slice(debut, i + 1)); } catch (e2) { break; }
+        }
+      }
+    }
+    throw new Error("La réponse est incomplète ou mal formée. Copie bien toute la réponse.");
+  }
+
+  function profilPourPrompt(profil) {
+    var p = JSON.parse(JSON.stringify(profil));
+    delete p.photo;
+    return p;
+  }
+
+  // ---------- Schémas de réponse (sorties structurées) ----------
+  function obj(props) {
+    return { type: 'object', properties: props, required: Object.keys(props), additionalProperties: false };
+  }
+  var S = { type: 'string' };
+  var SL = { type: 'array', items: S };
+
+  var SCHEMA_IMPORT = obj({
+    identite: obj({ prenom: S, nom: S, titre: S, email: S, telephone: S, adresse: S, ville: S, linkedin: S, site: S, permis: S, mobilite: S, disponibilite: S }),
+    accroche: S,
+    experiences: { type: 'array', items: obj({ poste: S, entreprise: S, lieu: S, debut: S, fin: S, enCours: { type: 'boolean' }, missions: SL }) },
+    formations: { type: 'array', items: obj({ diplome: S, etablissement: S, lieu: S, debut: S, fin: S, details: S }) },
+    competences: { type: 'array', items: obj({ nom: S, categorie: { type: 'string', enum: ['technique', 'logiciel', 'savoir-etre'] } }) },
+    langues: { type: 'array', items: obj({ langue: S, niveau: S }) },
+    certifications: { type: 'array', items: obj({ nom: S, organisme: S, date: S }) },
+    projets: { type: 'array', items: obj({ titre: S, description: S, date: S }) },
+    interets: SL
+  });
+
+  var SCHEMA_GENERATION = obj({
+    offreLue: { type: 'boolean' },
+    erreurOffre: S,
+    entreprise: S,
+    poste: S,
+    lieu: S,
+    titreCV: S,
+    accroche: S,
+    experiences: { type: 'array', items: obj({ id: S, missions: SL }) },
+    formations: SL,
+    competences: SL,
+    langues: SL,
+    certifications: SL,
+    projets: SL,
+    interets: SL,
+    lettre: obj({ objet: S, corps: S }),
+    motsCles: SL,
+    competencesManquantes: SL,
+    suggestions: SL
+  });
+
+  var SCHEMA_LETTRE = obj({ objet: S, corps: S });
+
+  // ---------- Consignes envoyées à l'IA ----------
+  function buildImportPrompt(texteCV) {
+    return [
+      "Tu reçois le texte brut d'un CV (extrait d'un fichier Word ou PDF). Range son contenu dans la structure demandée.",
+      '',
+      'RÈGLES :',
+      "- Recopie fidèlement. N'invente rien, ne corrige pas les faits, n'ajoute aucune compétence.",
+      '- Une information absente = chaîne vide "" (ou liste vide).',
+      '- Dates : garde le format du CV (ex. "03/2021", "2021"). Poste actuel : enCours = true et fin = "".',
+      '- missions : une phrase courte par élément, telles qu\'écrites dans le CV.',
+      '- competences.categorie : "logiciel" pour les outils et logiciels, "savoir-etre" pour les qualités humaines, sinon "technique".',
+      '- titre : le titre ou métier affiché en haut du CV s\'il existe.',
+      '',
+      'Réponds UNIQUEMENT avec un objet JSON de cette forme :',
+      '{"identite":{"prenom":"","nom":"","titre":"","email":"","telephone":"","adresse":"","ville":"","linkedin":"","site":"","permis":"","mobilite":"","disponibilite":""},"accroche":"","experiences":[{"poste":"","entreprise":"","lieu":"","debut":"","fin":"","enCours":false,"missions":[""]}],"formations":[{"diplome":"","etablissement":"","lieu":"","debut":"","fin":"","details":""}],"competences":[{"nom":"","categorie":"technique"}],"langues":[{"langue":"","niveau":""}],"certifications":[{"nom":"","organisme":"","date":""}],"projets":[{"titre":"","description":"","date":""}],"interets":[""]}',
+      '',
+      'TEXTE DU CV :',
+      '"""',
+      String(texteCV || '').slice(0, 60000),
+      '"""'
+    ].join('\n');
+  }
+
+  function buildGenerationPrompt(profil, cand, options) {
+    options = options || {};
+    var mots = Number(options.longueurLettre) || 300;
+    var offre;
+    if (str(cand.texteOffre)) {
+      offre = 'Adresse de l\'offre : ' + (str(cand.url) || 'non fournie') + '\nTexte de l\'offre :\n"""\n' + String(cand.texteOffre).slice(0, 40000) + '\n"""';
+    } else if (options.peutLireUrl) {
+      var info = analyserUrl(cand.url);
+      offre = "Site : " + info.nom + "\nAdresse de l'offre : " + info.url + (info.url !== str(cand.url) ? "\n(adresse d'origine : " + str(cand.url) + ")" : '') +
+        "\n1) Lis l'offre avec l'outil web_fetch à cette adresse." +
+        "\n2) Si la page est illisible (connexion requise, page vide, robot bloqué), cherche LA MÊME offre avec l'outil web_search (même intitulé, même entreprise, même lieu ou même référence) sur un autre site, puis lis-la avec web_fetch." +
+        "\n3) N'utilise jamais une autre offre qui ressemble. Si tu n'es pas certain d'avoir le contenu de cette offre précise, ou si elle est expirée, mets offreLue = false, explique le problème en une phrase dans erreurOffre, et laisse les autres champs vides.";
+    } else {
+      offre = "Adresse de l'offre : " + str(cand.url) + "\nOuvre cette adresse si tu le peux. Si tu ne peux pas lire l'offre, mets offreLue = false et explique pourquoi dans erreurOffre.";
+    }
+    return [
+      "Tu es un conseiller en recrutement français expérimenté. Tu adaptes le CV d'une personne à une offre d'emploi précise et tu rédiges sa lettre de motivation.",
+      '',
+      'RÈGLE N°1 — HONNÊTETÉ ABSOLUE :',
+      "- N'invente AUCUN fait : ni expérience, ni diplôme, ni compétence, ni outil, ni chiffre, ni date, ni employeur.",
+      '- Tu peux reformuler les missions avec le vocabulaire de l\'offre UNIQUEMENT si le sens reste vrai.',
+      '- Ce qui manque au profil va dans competencesManquantes et suggestions, JAMAIS dans le CV ni la lettre.',
+      '',
+      'LE CV DOIT TENIR SUR UNE PAGE A4 :',
+      '- experiences : au maximum ' + LIMITES.experiences + ', les plus pertinentes pour ce poste en premier. Utilise les "id" du profil, tels quels. Écarte les expériences sans rapport si la place manque.',
+      '- missions : au maximum ' + LIMITES.missions + ' par expérience (1 ou 2 pour les moins pertinentes), 130 caractères maximum chacune, en commençant par un verbe d\'action.',
+      '- formations : au maximum ' + LIMITES.formations + ' id. competences : au maximum ' + LIMITES.competences + ' id, les plus utiles pour le poste en premier. langues : tous les id. certifications : au maximum ' + LIMITES.certifications + ' id. projets : au maximum ' + LIMITES.projets + ' id, seulement s\'ils servent ce poste. interets : au maximum ' + LIMITES.interets + ', recopiés du profil.',
+      '- titreCV : intitulé court proche du poste visé, cohérent avec le parcours réel (ex. "Assistante commerciale").',
+      '- accroche : 2 à 3 phrases (300 caractères maximum) qui relient le parcours réel au poste.',
+      '',
+      'LA LETTRE DE MOTIVATION :',
+      '- Environ ' + mots + ' mots, ton ' + (str(options.ton) || 'professionnel') + ', en français soigné, sans formule creuse ni cliché.',
+      '- 3 ou 4 paragraphes : 1) pourquoi cette entreprise et ce poste (éléments précis tirés de l\'offre), 2) ce que la personne apporte, avec des exemples concrets tirés de son profil, 3) motivation et adéquation, 4) conclusion avec proposition d\'entretien.',
+      '- corps : commence par la formule d\'appel ("Madame, Monsieur," si aucun nom de recruteur n\'est donné) et finit par une formule de politesse complète. Paragraphes séparés par une ligne vide. Sans en-tête, sans adresse, sans date, sans signature (l\'application les ajoute).',
+      '- objet : "Candidature au poste de …" (+ référence de l\'offre si elle existe).',
+      str(options.pointsForts) ? '- La personne veut mettre en avant : ' + str(options.pointsForts) : '',
+      '',
+      'AUTRES CHAMPS :',
+      '- entreprise, poste, lieu : tirés de l\'offre ("" si inconnu).',
+      '- motsCles : jusqu\'à 10 mots-clés importants de l\'offre que le CV adapté reprend vraiment.',
+      '- competencesManquantes : compétences ou exigences de l\'offre absentes du profil.',
+      '- suggestions : jusqu\'à 6 conseils concrets, formulés au conditionnel, sur ce que la personne pourrait ajouter à son profil SI c\'est vrai (ex. "Si tu as déjà utilisé SAP, ajoute-le dans tes logiciels").',
+      '- offreLue : true si tu as bien eu le contenu de l\'offre ; erreurOffre : "" sinon une phrase d\'explication.',
+      '',
+      'Réponds UNIQUEMENT avec un objet JSON de cette forme :',
+      '{"offreLue":true,"erreurOffre":"","entreprise":"","poste":"","lieu":"","titreCV":"","accroche":"","experiences":[{"id":"","missions":[""]}],"formations":["id"],"competences":["id"],"langues":["id"],"certifications":["id"],"projets":["id"],"interets":[""],"lettre":{"objet":"","corps":""},"motsCles":[""],"competencesManquantes":[""],"suggestions":[""]}',
+      '',
+      'PROFIL COMPLET DE LA PERSONNE (JSON) :',
+      JSON.stringify(profilPourPrompt(profil)),
+      '',
+      'OFFRE D\'EMPLOI :',
+      offre
+    ].filter(function (l) { return l !== ''; }).join('\n');
+  }
+
+  function buildLettrePrompt(profil, cand, consigne, options) {
+    options = options || {};
+    var r = cand.resultat || {};
+    var l = r.lettre || {};
+    return [
+      str(l.corps) ? 'Tu améliores une lettre de motivation en français selon la consigne de la personne.' : "Tu rédiges une lettre de motivation en français pour cette offre, à partir du profil de la personne : 3 ou 4 paragraphes (pourquoi cette entreprise et ce poste, ce que la personne apporte avec des exemples tirés de son profil, motivation, conclusion avec proposition d'entretien), ton " + (str(options.ton) || 'professionnel') + ".",
+      "RÈGLES : n'invente aucun fait (expérience, chiffre, diplôme, outil). Garde environ " + (Number(options.longueurLettre) || 300) + " mots sauf si la consigne demande autre chose. Le corps commence par la formule d'appel et finit par la formule de politesse, paragraphes séparés par une ligne vide, sans en-tête ni signature.",
+      'CONSIGNE : ' + (str(consigne) || 'Améliore le style et la précision.'),
+      'POSTE : ' + str(r.poste || cand.poste) + ' chez ' + str(r.entreprise || cand.entreprise),
+      'PROFIL (JSON) : ' + JSON.stringify(profilPourPrompt(profil)),
+      cand.texteOffre ? 'OFFRE :\n"""\n' + String(cand.texteOffre).slice(0, 20000) + '\n"""' : '',
+      str(l.corps) ? 'LETTRE ACTUELLE :\nObjet : ' + str(l.objet) + '\n' + str(l.corps) : 'OBJET : "Candidature au poste de …" (+ référence de l\'offre si elle existe).',
+      'Réponds UNIQUEMENT avec un objet JSON : {"objet":"","corps":""}'
+    ].filter(Boolean).join('\n\n');
+  }
+
+  // ---------- Application du résultat de l'IA, avec garde-fous ----------
+  function idsConnus(liste, ids, max) {
+    var connus = {};
+    liste.forEach(function (x) { connus[x.id] = true; });
+    var vus = {};
+    return strList(ids).filter(function (id) {
+      if (!connus[id] || vus[id]) return false;
+      vus[id] = true;
+      return true;
+    }).slice(0, max);
+  }
+
+  function couper(t, n) {
+    t = str(t);
+    return t.length > n ? t.slice(0, n - 1).replace(/\s+\S*$/, '') + '…' : t;
+  }
+
+  function applyGeneration(profil, ia) {
+    ia = ia || {};
+    var connues = {};
+    profil.experiences.forEach(function (x) { connues[x.id] = x; });
+    var vues = {};
+    var exps = arr(ia.experiences).filter(function (x) {
+      if (!x || !connues[x.id] || vues[x.id]) return false;
+      vues[x.id] = true;
+      return true;
+    }).slice(0, LIMITES.experiences).map(function (x) {
+      var m = strList(x.missions).slice(0, LIMITES.missions).map(function (t) { return couper(t, 160); });
+      if (!m.length) m = connues[x.id].missions.slice(0, 2);
+      return { id: x.id, inclus: true, missions: m };
+    });
+    var interetsProfil = profil.interets.map(function (i) { return i.toLowerCase(); });
+    var interets = strList(ia.interets).filter(function (i) { return interetsProfil.indexOf(i.toLowerCase()) >= 0; }).slice(0, LIMITES.interets);
+    return {
+      offreLue: ia.offreLue !== false,
+      erreurOffre: str(ia.erreurOffre),
+      entreprise: str(ia.entreprise),
+      poste: str(ia.poste),
+      lieu: str(ia.lieu),
+      cv: {
+        titre: couper(ia.titreCV, 80) || profil.identite.titre,
+        accroche: couper(ia.accroche, 420) || profil.accroche,
+        experiences: exps,
+        formations: idsConnus(profil.formations, ia.formations, LIMITES.formations),
+        competences: idsConnus(profil.competences, ia.competences, LIMITES.competences),
+        langues: idsConnus(profil.langues, ia.langues, 10),
+        certifications: idsConnus(profil.certifications, ia.certifications, LIMITES.certifications),
+        projets: idsConnus(profil.projets, ia.projets, LIMITES.projets),
+        interets: interets
+      },
+      lettre: { objet: str(ia.lettre && ia.lettre.objet), corps: str(ia.lettre && ia.lettre.corps) },
+      motsCles: strList(ia.motsCles).slice(0, 10),
+      competencesManquantes: strList(ia.competencesManquantes).slice(0, 12),
+      suggestions: strList(ia.suggestions).slice(0, 6),
+      genereLe: todayISO()
+    };
+  }
+
+  // CV vierge (sans IA) : tout le profil, dans l'ordre, pour partir d'une base.
+  function cvComplet(profil) {
+    return {
+      titre: profil.identite.titre,
+      accroche: profil.accroche,
+      experiences: profil.experiences.map(function (x) { return { id: x.id, inclus: true, missions: x.missions.slice() }; }),
+      formations: profil.formations.map(function (x) { return x.id; }),
+      competences: profil.competences.map(function (x) { return x.id; }),
+      langues: profil.langues.map(function (x) { return x.id; }),
+      certifications: profil.certifications.map(function (x) { return x.id; }),
+      projets: profil.projets.map(function (x) { return x.id; }),
+      interets: profil.interets.slice()
+    };
+  }
+
+  // Assemble le CV à afficher : identité, dates, postes et employeurs viennent TOUJOURS du profil.
+  function resolveCV(profil, cv) {
+    cv = cv || cvComplet(profil);
+    var parId = function (liste) { var m = {}; liste.forEach(function (x) { m[x.id] = x; }); return m; };
+    var E = parId(profil.experiences), F = parId(profil.formations), C = parId(profil.competences), L = parId(profil.langues), CE = parId(profil.certifications), P = parId(profil.projets);
+    var pick = function (ids, m) { return arr(ids).map(function (id) { return m[id]; }).filter(Boolean); };
+    return {
+      identite: profil.identite,
+      photo: profil.photo,
+      titre: str(cv.titre),
+      accroche: str(cv.accroche),
+      experiences: arr(cv.experiences).filter(function (x) { return x && x.inclus !== false && E[x.id]; }).map(function (x) {
+        var e = E[x.id];
+        return { id: e.id, poste: e.poste, entreprise: e.entreprise, lieu: e.lieu, periode: periode(e.debut, e.fin, e.enCours), missions: strList(x.missions) };
+      }),
+      formations: pick(cv.formations, F).map(function (f) { return Object.assign({ periode: periode(f.debut, f.fin, false) }, f); }),
+      competences: pick(cv.competences, C),
+      langues: pick(cv.langues, L),
+      certifications: pick(cv.certifications, CE),
+      projets: pick(cv.projets, P),
+      interets: strList(cv.interets)
+    };
+  }
+
+  function periode(debut, fin, enCours) {
+    debut = str(debut); fin = enCours ? "aujourd'hui" : str(fin);
+    if (debut && fin && debut !== fin) return debut + ' – ' + fin;
+    return debut || fin;
+  }
+
+  // ---------- Dates et suivi ----------
+  function pad(n) { return (n < 10 ? '0' : '') + n; }
+  function todayISO(d) {
+    d = d || new Date();
+    return d.getFullYear() + '-' + pad(d.getMonth() + 1) + '-' + pad(d.getDate());
+  }
+  function addDays(iso, n) {
+    var p = String(iso).split('-').map(Number);
+    var d = new Date(p[0], p[1] - 1, p[2] + n);
+    return todayISO(d);
+  }
+  function dateLongue(iso) {
+    var mois = ['janvier', 'février', 'mars', 'avril', 'mai', 'juin', 'juillet', 'août', 'septembre', 'octobre', 'novembre', 'décembre'];
+    var p = String(iso).split('-').map(Number);
+    if (p.length !== 3 || !p[0]) return '';
+    return (p[2] === 1 ? '1er' : p[2]) + ' ' + mois[p[1] - 1] + ' ' + p[0];
+  }
+  function dateCourte(iso) {
+    var p = String(iso || '').split('-');
+    return p.length === 3 ? p[2] + '/' + p[1] + '/' + p[0] : '';
+  }
+  function relanceAFaire(c, aujourdhui) {
+    aujourdhui = aujourdhui || todayISO();
+    return (c.statut === 'envoyee') && !!c.dateRelance && c.dateRelance <= aujourdhui;
+  }
+  function marquerEnvoyee(c, aujourdhui, delaiRelance) {
+    aujourdhui = aujourdhui || todayISO();
+    c.statut = 'envoyee';
+    c.dateEnvoi = aujourdhui;
+    c.dateRelance = addDays(aujourdhui, delaiRelance || 7);
+    return c;
+  }
+  function nomStatut(id) {
+    for (var i = 0; i < STATUTS.length; i++) if (STATUTS[i].id === id) return STATUTS[i].nom;
+    return id;
+  }
+
+  // Export du suivi pour Excel / Numbers (séparateur « ; », BOM UTF-8).
+  function toCSV(candidatures) {
+    var cell = function (v) {
+      v = String(v == null ? '' : v);
+      if (/^[=+\-@]/.test(v)) v = "'" + v; // évite l'exécution de formules dans Excel
+      return '"' + v.replace(/"/g, '""') + '"';
+    };
+    var lignes = [['Entreprise', 'Poste', 'Lieu', 'Statut', 'Créée le', 'Envoyée le', 'Relance prévue', 'Adresse de l\'offre', 'Notes'].map(cell).join(';')];
+    arr(candidatures).forEach(function (c) {
+      lignes.push([c.entreprise, c.poste, c.lieu, nomStatut(c.statut), dateCourte(c.creeLe), dateCourte(c.dateEnvoi), dateCourte(c.dateRelance), c.url, c.notes].map(cell).join(';'));
+    });
+    return '﻿' + lignes.join('\r\n') + '\r\n';
+  }
+
+  // ---------- Coût estimé ----------
+  // Hypothèse : ~5 000 jetons envoyés et ~3 000 reçus (réflexion comprise) par candidature.
+  function estimerCout(modeleId, nombre) {
+    var m = MODELES.filter(function (x) { return x.id === modeleId; })[0] || MODELES[0];
+    var parCand = (5000 * m.entree + 3000 * m.sortie) / 1e6;
+    return Math.round(parCand * (nombre || 1) * 100) / 100;
+  }
+
+  function nomFichier(t) {
+    return (str(t) || 'document').normalize('NFD').replace(/[̀-ͯ]/g, '').replace(/[^A-Za-z0-9]+/g, '-').replace(/^-+|-+$/g, '').slice(0, 50) || 'document';
+  }
+
+  function extraireUrls(texte) {
+    var vus = {};
+    return String(texte || '').split(/\s+/).map(function (u) { return u.trim().replace(/[),.;]+$/, ''); }).filter(function (u) {
+      if (!/^https?:\/\/[^\s]+\.[^\s]+/i.test(u) || vus[u]) return false;
+      vus[u] = true;
+      return true;
+    });
+  }
+
+  // ---------- Sites d'offres d'emploi en France ----------
+  // lecture : « bonne » = page publique généralement lisible ; « variable » = parfois bloquée ;
+  // « difficile » = souvent bloquée ou réservée aux connectés (coller le texte).
+  // Ce sont des indications, à confirmer à l'usage.
+  var SITES_EMPLOI = [
+    { id: 'francetravail', nom: 'France Travail', domaines: ['francetravail.fr', 'pole-emploi.fr'], lecture: 'bonne', copier: "Ouvre l'offre, bouton « Partager » puis « Copier le lien »." },
+    { id: 'indeed', nom: 'Indeed', domaines: ['indeed.com', 'indeed.fr'], lecture: 'difficile', copier: "Dans l'application : Partager → Copier le lien. Si la lecture échoue, colle le texte de l'annonce." },
+    { id: 'linkedin', nom: 'LinkedIn', domaines: ['linkedin.com', 'lnkd.in'], lecture: 'variable', copier: 'Sur l\'offre : « … » ou Partager → Copier le lien.' },
+    { id: 'wttj', nom: 'Welcome to the Jungle', domaines: ['welcometothejungle.com', 'wttj.co'], lecture: 'variable', copier: 'Bouton Partager de l\'offre → Copier le lien.' },
+    { id: 'hellowork', nom: 'HelloWork', domaines: ['hellowork.com', 'regionsjob.com'], lecture: 'bonne', copier: 'Partager → Copier le lien.' },
+    { id: 'apec', nom: 'Apec', domaines: ['apec.fr'], lecture: 'variable', copier: "Copie l'adresse de la page de l'offre." },
+    { id: 'cadremploi', nom: 'Cadremploi', domaines: ['cadremploi.fr'], lecture: 'bonne', copier: "Copie l'adresse de la page de l'offre." },
+    { id: 'monster', nom: 'Monster', domaines: ['monster.fr', 'monster.com'], lecture: 'variable', copier: "Copie l'adresse de la page de l'offre." },
+    { id: 'meteojob', nom: 'Meteojob', domaines: ['meteojob.com'], lecture: 'bonne', copier: 'Partager → Copier le lien.' },
+    { id: 'jobteaser', nom: 'JobTeaser', domaines: ['jobteaser.com'], lecture: 'difficile', copier: 'Réservé aux connectés : colle le texte de l\'annonce.' },
+    { id: 'leboncoin', nom: 'leboncoin Emploi', domaines: ['leboncoin.fr'], lecture: 'difficile', copier: 'Souvent bloqué : colle le texte de l\'annonce.' },
+    { id: 'glassdoor', nom: 'Glassdoor', domaines: ['glassdoor.fr', 'glassdoor.com'], lecture: 'difficile', copier: 'Souvent bloqué : colle le texte de l\'annonce.' },
+    { id: 'servicepublic', nom: 'Choisir le service public', domaines: ['choisirleservicepublic.gouv.fr', 'place-emploi-public.gouv.fr'], lecture: 'bonne', copier: "Copie l'adresse de la page de l'offre." },
+    { id: 'jobijoba', nom: 'Jobijoba / Jooble / Optioncarrière', domaines: ['jobijoba.com', 'jooble.org', 'optioncarriere.com', 'talent.com', 'keljob.com'], lecture: 'variable', copier: "Ces sites renvoient souvent vers l'offre d'origine : ouvre-la et copie plutôt son adresse." },
+    { id: 'interim', nom: 'Agences d\'intérim (Adecco, Randstad, Manpower…)', domaines: ['adecco.fr', 'randstad.fr', 'manpower.fr', 'startpeople.fr', 'proman-emploi.fr', 'crit-job.com', 'synergie.fr', 'qapa.fr', 'staffme.fr', 'side.co'], lecture: 'variable', copier: "Copie l'adresse de la page de l'offre." }
+  ];
+
+  function domaineDe(u) {
+    var m = /^https?:\/\/([^\/?#:]+)/i.exec(String(u || ''));
+    return m ? m[1].toLowerCase().replace(/^www\./, '') : '';
+  }
+  function parametre(u, nom) {
+    var m = new RegExp('[?&#]' + nom + '=([^&#]+)', 'i').exec(String(u || ''));
+    return m ? decodeURIComponent(m[1]) : '';
+  }
+
+  // Reconnaît le site et, quand c'est possible, transforme un lien de recherche
+  // ou de partage en lien direct vers l'offre (plus facile à lire).
+  function analyserUrl(url) {
+    url = str(url);
+    var dom = domaineDe(url);
+    var site = null;
+    for (var i = 0; i < SITES_EMPLOI.length && !site; i++) {
+      for (var j = 0; j < SITES_EMPLOI[i].domaines.length; j++) {
+        var d = SITES_EMPLOI[i].domaines[j];
+        if (dom === d || dom.slice(-(d.length + 1)) === '.' + d) { site = SITES_EMPLOI[i]; break; }
+      }
+    }
+    var direct = url, m, id;
+    if (site && site.id === 'indeed') {
+      id = parametre(url, 'jk') || parametre(url, 'vjk');
+      if (id) direct = 'https://fr.indeed.com/viewjob?jk=' + id;
+    } else if (site && site.id === 'linkedin') {
+      id = parametre(url, 'currentJobId') || ((m = /\/jobs\/view\/(?:[^\/?#]*-)?(\d{6,})/.exec(url)) ? m[1] : '');
+      if (id) direct = 'https://www.linkedin.com/jobs/view/' + id;
+    } else if (site && site.id === 'francetravail') {
+      m = /\/offres\/recherche\/detail\/([A-Za-z0-9]+)/.exec(url);
+      id = m ? m[1] : parametre(url, 'offre') || parametre(url, 'id');
+      if (id) direct = 'https://candidat.francetravail.fr/offres/recherche/detail/' + id;
+    } else {
+      direct = url.replace(/[?&](utm_[a-z]+|xtor|at_[a-z]+|fbclid|gclid|ref|refId|trackingId|from)=[^&#]*/gi, '').replace(/[?&]$/, '').replace(/\?&/, '?');
+    }
+    return {
+      site: site ? site.id : 'autre',
+      nom: site ? site.nom : (dom || 'Site inconnu'),
+      lecture: site ? site.lecture : 'variable',
+      conseil: site ? site.copier : "Copie l'adresse de la page qui affiche l'offre complète.",
+      url: direct,
+      valide: /^https?:\/\/[^\s]+\.[^\s]+/i.test(url)
+    };
+  }
+
+  // Trouve un lien dans un texte partagé (ex. « Regarde cette offre : https://… »).
+  function lienDansTexte(t) {
+    var u = extraireUrls(String(t || '').replace(/([^\s])(https?:\/\/)/g, '$1 $2'));
+    return u[0] || '';
+  }
+
+  var api = {
+    VERSION: VERSION, SITES_EMPLOI: SITES_EMPLOI, analyserUrl: analyserUrl, lienDansTexte: lienDansTexte, MODELES: MODELES, STATUTS: STATUTS, NIVEAUX_LANGUE: NIVEAUX_LANGUE, LIMITES: LIMITES,
+    SCHEMA_IMPORT: SCHEMA_IMPORT, SCHEMA_GENERATION: SCHEMA_GENERATION, SCHEMA_LETTRE: SCHEMA_LETTRE,
+    uid: uid, emptyProfil: emptyProfil, defaultData: defaultData, migrate: migrate, normalizeProfil: normalizeProfil,
+    parseJSONLenient: parseJSONLenient, buildImportPrompt: buildImportPrompt, buildGenerationPrompt: buildGenerationPrompt,
+    buildLettrePrompt: buildLettrePrompt, applyGeneration: applyGeneration, cvComplet: cvComplet, resolveCV: resolveCV,
+    periode: periode, todayISO: todayISO, addDays: addDays, dateLongue: dateLongue, dateCourte: dateCourte,
+    relanceAFaire: relanceAFaire, marquerEnvoyee: marquerEnvoyee, nomStatut: nomStatut, toCSV: toCSV,
+    estimerCout: estimerCout, nomFichier: nomFichier, extraireUrls: extraireUrls
+  };
+  if (typeof module !== 'undefined' && module.exports) module.exports = api;
+  else root.CECore = api;
+})(this);

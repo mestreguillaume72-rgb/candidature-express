@@ -1,0 +1,85 @@
+# Fabrique le logiciel pour Mac (.dmg, Intel et Apple Silicon) et Windows (.exe).
+# Sur la branche main : publie aussi une « Release » avec les fichiers à télécharger.
+name: Logiciel Mac et Windows
+
+on:
+  push:
+    branches: ['main', 'etape-*']
+    paths: ['desktop/**', 'app/**', 'index.html', '.github/workflows/logiciel.yml']
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  fabriquer:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: macos-latest
+            commande: mac
+            nom: mac
+          - os: windows-latest
+            commande: windows
+            nom: windows
+    runs-on: ${{ matrix.os }}
+    defaults:
+      run:
+        working-directory: desktop
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Installer les outils
+        run: npm ci
+      - name: Fabriquer
+        run: npm run ${{ matrix.commande }}
+        env:
+          CSC_IDENTITY_AUTO_DISCOVERY: 'false'
+      - name: Vérifier la signature (Mac)
+        if: matrix.nom == 'mac'
+        run: |
+          for app in dist/mac*/*.app; do
+            echo "== $app"
+            codesign --verify --deep --strict --verbose=2 "$app"
+            /usr/bin/vtool -show-build "$app/Contents/MacOS/Candidature Express" | grep -E "minos|platform" | head -4 || true
+            lipo -archs "$app/Contents/MacOS/Candidature Express"
+          done
+      - uses: actions/upload-artifact@v4
+        with:
+          name: logiciel-${{ matrix.nom }}
+          path: |
+            desktop/dist/*.dmg
+            desktop/dist/*.exe
+          if-no-files-found: error
+
+  publier:
+    if: github.ref == 'refs/heads/main'
+    needs: fabriquer
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          path: fichiers
+          merge-multiple: true
+      - name: Lire la version
+        id: version
+        run: echo "v=$(node -p "require('./desktop/package.json').version")" >> "$GITHUB_OUTPUT"
+      - uses: softprops/action-gh-release@v2
+        with:
+          tag_name: v${{ steps.version.outputs.v }}
+          name: Candidature Express ${{ steps.version.outputs.v }}
+          body: |
+            **Mac** (macOS 12 Monterey ou plus récent) :
+            - Mac Intel : fichier `…-mac-x64.dmg`
+            - Mac Apple (M1, M2…) : fichier `…-mac-arm64.dmg`
+
+            **Windows** (10 ou 11) : fichier `…-windows-installation.exe`
+
+            Premier lancement : le logiciel n'est pas signé par Apple/Microsoft (signature payante).
+            - Mac : clic droit sur l'application → Ouvrir → Ouvrir.
+            - Windows : « Informations complémentaires » → « Exécuter quand même ».
+          files: fichiers/*
