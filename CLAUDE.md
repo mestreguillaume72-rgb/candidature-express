@@ -11,6 +11,11 @@
   Installable (manifest + `sw.js`), partage Android (`share_target` → `?lien=&texte=`).
   Fonctionne aussi en ouvrant `index.html` en local. Pas de serveur à nous, pas d'étape de
   construction, scripts classiques (pas de modules ES).
+- Logiciel Mac/Windows : `desktop/` (Electron **43.x figé** : dernière version compatible
+  macOS 12 ; ne pas passer à 44+). `preparer.js` copie l'appli web dans `desktop/web`.
+  `lecteur-offre.js` lit l'offre dans une fenêtre invisible (JobPosting puis texte), `main.js`
+  enregistre les PDF (`printToPDF`). Pont `window.CEDesktop` (preload, isolé, sandbox).
+  Installeurs fabriqués par `.github/workflows/logiciel.yml` (Release sur `main`).
 - Sites d'offres français : `SITES_EMPLOI` et `analyserUrl` dans `core.js` (lien simplifié,
   conseils). Avec clé API : `web_fetch` puis `web_search` de secours pour retrouver la même offre.
 - `app/core.js` : logique pure (testée par `node --test tests/*.test.js`). `app/ai.js` : IA et lecture

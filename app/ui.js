@@ -275,6 +275,13 @@
     c.erreur = '';
     rendre();
     try {
+      if (root.CEDesktop && c.url && !String(c.texteOffre || '').trim()) {
+        // Version ordinateur : l'application ouvre elle-même la page de l'offre.
+        c.etape = "Lecture de l'offre sur le site…"; rendre();
+        const lu = await root.CEDesktop.lireOffre(Core.analyserUrl(c.url).url);
+        if (lu && lu.texte && lu.texte.length >= 200) { c.texteOffre = lu.texte; c.offreLueParAppli = true; }
+        c.etape = 'Rédaction du CV et de la lettre…'; rendre();
+      }
       const lireUrl = api && !String(c.texteOffre || '').trim() && !!c.url;
       const prompt = Core.buildGenerationPrompt(D.profil, c, { peutLireUrl: lireUrl, ton: D.reglages.ton, longueurLettre: D.reglages.longueurLettre, pointsForts: c.pointsForts });
       const brut = await AI.tache(D.reglages, prompt, Core.SCHEMA_GENERATION, { lireUrl, titre: 'Générer la candidature' + (c.url ? ' : ' + c.url.slice(0, 60) : ''), maxTokens: 20000 });
@@ -293,6 +300,7 @@
     } catch (e) {
       c.erreur = e.message || String(e);
     } finally {
+      delete c.etape;
       delete etat.occupe[c.id];
       sauver(true);
       rendre();
@@ -370,7 +378,7 @@
       h('div', { class: 'cand-info' },
         h('b', null, titre),
         h('div', { class: 'petit' }, h('span', { class: 'statut s-' + c.statut }, Core.nomStatut(c.statut)), ' Créée le ' + Core.dateCourte(c.creeLe), c.lieu ? ' · ' + c.lieu : ''),
-        occupe ? h('div', { class: 'petit occupe' }, 'Génération en cours… (1 à 2 minutes)') : null,
+        occupe ? h('div', { class: 'petit occupe' }, c.etape || 'Génération en cours… (1 à 2 minutes)') : null,
         c.erreur ? h('div', { class: 'petit erreur-texte' }, c.erreur) : null),
       h('div', { class: 'outils' },
         c.resultat ? bouton('Ouvrir', () => aller('detail', c.id), { classe: 'principal' }) : null,
@@ -389,6 +397,7 @@
       h('h1', null, [c.poste, c.entreprise].filter(Boolean).join(' — ') || 'Candidature'),
       h('p', null, h('span', { class: 'statut s-' + c.statut }, Core.nomStatut(c.statut)), ' ', /^https?:\/\//.test(c.url) ? h('a', { href: c.url, target: '_blank', rel: 'noopener' }, "Voir l'offre") : null)));
     if (c.erreur) main.appendChild(h('div', { class: 'bandeau erreur' }, c.erreur));
+    if (etat.occupe[c.id]) main.appendChild(h('div', { class: 'bandeau', id: 'etape-en-cours' }, c.etape || 'Génération en cours… (1 à 2 minutes)'));
 
     if (!r) {
       main.appendChild(carte("Texte de l'offre",
@@ -507,9 +516,9 @@
 
     panneau.appendChild(carte('Télécharger',
       h('div', { class: 'ligne' },
-        bouton('Enregistrer en PDF', () => { Docs.imprimer(Docs.pageCV(Core.resolveCV(D.profil, cv), D.reglages.couleur)); }, { classe: 'principal', id: 'cv-pdf' }),
+        bouton('Enregistrer en PDF', async () => { const ch = await Docs.imprimer(Docs.pageCV(Core.resolveCV(D.profil, cv), D.reglages.couleur), nomDoc(c, 'CV')); if (ch) notifier('PDF enregistré : ' + ch, 'ok'); }, { classe: 'principal', id: 'cv-pdf' }),
         bouton('Télécharger en Word', async () => { Docs.telecharger(await Docs.wordCV(Core.resolveCV(D.profil, cv), D.reglages.couleur), nomDoc(c, 'CV') + '.docx'); }, { id: 'cv-word' })),
-      h('p', { class: 'petit' }, "PDF : dans la fenêtre d'impression, choisis « Enregistrer au format PDF ». Le PDF est la version exacte d'une page ; la version Word est plus simple, pour retoucher.")));
+      h('p', { class: 'petit' }, (root.CEDesktop ? 'Le PDF est enregistré directement (dossier Documents par défaut).' : "PDF : dans la fenêtre d'impression, choisis « Enregistrer au format PDF ».") + " Le PDF est la version exacte d'une page ; la version Word est plus simple, pour retoucher.")));
   }
 
   function panneauLettre(panneau, c, changer) {
@@ -542,7 +551,7 @@
       h('div', { class: 'ligne' }, h('label', { class: 'champ large', for: 'l-consigne' }, h('span', null, 'Ta consigne'), zc), bouton('Réécrire', () => ameliorer(consigne.texte), { id: 'l-reecrire' })),
       etatIA));
     panneau.appendChild(carte('Télécharger', h('div', { class: 'ligne' },
-      bouton('Enregistrer en PDF', () => Docs.imprimer(Docs.pageLettre(D.profil, c, D.reglages.couleur)), { classe: 'principal', id: 'l-pdf' }),
+      bouton('Enregistrer en PDF', async () => { const ch = await Docs.imprimer(Docs.pageLettre(D.profil, c, D.reglages.couleur), nomDoc(c, 'Lettre')); if (ch) notifier('PDF enregistré : ' + ch, 'ok'); }, { classe: 'principal', id: 'l-pdf' }),
       bouton('Télécharger en Word', async () => { Docs.telecharger(await Docs.wordLettre(D.profil, c), nomDoc(c, 'Lettre') + '.docx'); }, { id: 'l-word' }))));
   }
 
@@ -652,7 +661,10 @@
       h('label', { class: 'champ', for: 'couleur' }, h('span', null, 'Couleur du CV'), couleur),
       h('label', { class: 'champ', for: 'delai-relance' }, h('span', null, 'Relance après (jours)'), delai))));
 
-    main.appendChild(carte("Installer l'application (facultatif)",
+    if (root.CEDesktop) main.appendChild(carte('Version ordinateur',
+      h('p', { class: 'petit' }, "Tu utilises le logiciel Candidature Express pour " + (root.CEDesktop.plateforme === 'darwin' ? 'Mac' : 'Windows') + ". Il lit lui-même les pages des offres et enregistre les PDF directement."),
+      h('p', { class: 'petit' }, "Nouvelle version : télécharge-la sur la page « Releases » du dépôt GitHub et installe-la par-dessus. Tes données sont conservées. Pense quand même à exporter une sauvegarde avant.")));
+    if (!root.CEDesktop) main.appendChild(carte("Installer l'application (facultatif)",
       h('p', { class: 'petit' }, "L'application marche directement dans le navigateur. Pour l'avoir comme une appli, avec une icône :"),
       h('ul', { class: 'etapes' },
         h('li', null, h('b', null, 'Android (Chrome) : '), "menu ⋮ → « Installer l'application ». Ensuite, dans Indeed, France Travail ou LinkedIn : Partager → Candidature Express."),

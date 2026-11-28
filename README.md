@@ -1,6 +1,6 @@
 # Candidature Express
 
-Application **en ligne** (rien à télécharger) qui prépare, pour chaque offre d'emploi :
+Application disponible **en ligne** (rien à télécharger) et en **logiciel pour Mac et Windows**. Elle prépare, pour chaque offre d'emploi :
 - un **CV d'une page adapté** à l'offre (les expériences utiles mises en avant, le reste retiré) ;
 - une **lettre de motivation** que tu peux retoucher ou faire réécrire ;
 - les **compétences demandées qui te manquent** et des **suggestions** (à ajouter seulement si c'est vrai) ;
@@ -19,6 +19,17 @@ Elle marche dans Safari ou Chrome, sur ordinateur et sur téléphone. Pour l'avo
 - **Mac (Chrome)** : icône d'installation à droite de la barre d'adresse.
 
 Chaque appareil garde ses propres données (dans le navigateur). Pour passer de l'un à l'autre : Réglages → Exporter mes données, puis Restaurer une sauvegarde sur l'autre appareil.
+
+## Logiciel pour Mac et Windows
+- **Mac** : macOS 12 Monterey ou plus récent, Mac Intel (`…-mac-x64.dmg`) ou Mac Apple M1/M2… (`…-mac-arm64.dmg`).
+- **Windows** : Windows 10 ou 11 (`…-windows-installation.exe`).
+
+Téléchargement : page **Releases** du dépôt GitHub (colonne de droite), dernière version.
+- Mac : ouvre le `.dmg`, glisse « Candidature Express » dans Applications. Premier lancement : **clic droit → Ouvrir → Ouvrir** (le logiciel n'est pas signé par Apple, la signature est payante).
+- Windows : lance le `.exe`. Si Windows affiche « Windows a protégé votre ordinateur » : **Informations complémentaires → Exécuter quand même**.
+
+En plus de la version en ligne, le logiciel **ouvre lui-même la page de l'offre** (même les sites qui s'affichent avec JavaScript), y compris en mode sans clé, et **enregistre les PDF directement**.
+Les données du logiciel sont séparées de celles du navigateur : utilise Exporter / Restaurer pour passer de l'un à l'autre.
 
 ## Sites d'offres pris en charge
 Il suffit de **copier le lien de l'offre** (bouton Partager → Copier le lien) et de le coller. L'application reconnaît notamment :
@@ -60,4 +71,5 @@ Le dépôt ne contient aucune donnée personnelle ni clé : tes CV et ta clé re
 
 ## Pour les développeurs
 - HTML + JavaScript sans étape de construction ; bibliothèques dans `app/vendor/` (SDK Anthropic Apache-2.0, pdf.js Apache-2.0, mammoth BSD-2, docx MIT).
-- Vérifications : `bash scripts/verifier.sh` (tests unitaires, contrôle de secrets, test navigateur si Playwright est présent).
+- Vérifications : `bash scripts/verifier.sh` (tests unitaires, contrôle de secrets, test navigateur si Playwright est présent, test du logiciel si Electron est installé dans `desktop/`).
+- Logiciel : `desktop/` (Electron **43**, dernière version compatible macOS 12 — ne pas monter à 44+ sans abandonner Monterey). Fabriqué par GitHub Actions (`.github/workflows/logiciel.yml`) sur macOS et Windows ; publication d'une Release à chaque mise à jour de `main`.

@@ -1,0 +1,46 @@
+{
+  "name": "candidature-express",
+  "productName": "Candidature Express",
+  "version": "0.3.0",
+  "description": "CV d'une page et lettre de motivation adaptés à chaque offre d'emploi, avec suivi des candidatures.",
+  "main": "main.js",
+  "private": true,
+  "license": "UNLICENSED",
+  "author": "Candidature Express",
+  "scripts": {
+    "preparer": "node preparer.js",
+    "demarrer": "node preparer.js && electron .",
+    "mac": "node preparer.js && electron-builder --mac --x64 --arm64 --publish never",
+    "windows": "node preparer.js && electron-builder --win --x64 --publish never"
+  },
+  "devDependencies": {
+    "electron": "43.8.13",
+    "electron-builder": "26.18.0"
+  },
+  "build": {
+    "appId": "fr.candidature-express.app",
+    "productName": "Candidature Express",
+    "copyright": "Candidature Express",
+    "directories": { "output": "dist", "buildResources": "build" },
+    "files": ["main.js", "preload.js", "lecteur-offre.js", "web/**/*", "package.json"],
+    "artifactName": "Candidature-Express-${version}-${os}-${arch}.${ext}",
+    "mac": {
+      "target": ["dmg"],
+      "category": "public.app-category.productivity",
+      "minimumSystemVersion": "12.0",
+      "identity": "-",
+      "hardenedRuntime": false,
+      "icon": "build/icon.png"
+    },
+    "dmg": { "title": "Candidature Express ${version}" },
+    "win": { "target": ["nsis"], "icon": "build/icon.png" },
+    "nsis": {
+      "oneClick": false,
+      "perMachine": false,
+      "allowToChangeInstallationDirectory": true,
+      "createDesktopShortcut": true,
+      "shortcutName": "Candidature Express",
+      "artifactName": "Candidature-Express-${version}-windows-installation.${ext}"
+    }
+  }
+}

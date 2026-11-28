@@ -107,8 +107,16 @@
   }
 
   // ---------- Impression / PDF ----------
-  function imprimer(page) {
+  function imprimer(page, nom) {
     var zone = document.getElementById('zone-impression');
+    if (root.CEDesktop) {
+      // Version ordinateur : PDF A4 enregistré directement, sans fenêtre d'impression.
+      zone.textContent = '';
+      zone.appendChild(page);
+      ajuster(page);
+      document.body.classList.add('impression');
+      return root.CEDesktop.enregistrerPDF(nom || 'document').finally(function () { document.body.classList.remove('impression'); zone.textContent = ''; });
+    }
     zone.textContent = '';
     zone.appendChild(page);
     ajuster(page);

@@ -1,5 +1,12 @@
 # Journal des versions
 
+## 0.3.0 — logiciel Mac et Windows (étape 03)
+- Logiciel installable : Mac (macOS 12 minimum, Intel et Apple Silicon) et Windows 10/11.
+- Le logiciel lit lui-même la page de l'offre (données JobPosting ou texte affiché, y compris
+  sites en JavaScript), aussi en mode sans clé ; repli sur l'IA puis sur le copier-coller.
+- PDF du CV et de la lettre enregistrés directement (A4, une page vérifiée).
+- Installeurs fabriqués automatiquement par GitHub (Mac et Windows) et publiés en Release.
+
 ## 0.2.0 — application en ligne (étape 02)
 - Application web à ouvrir par un lien (GitHub Pages) : plus rien à télécharger.
 - Installable sur téléphone et ordinateur ; partage direct depuis les applis d'emploi (Android).
