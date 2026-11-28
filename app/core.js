@@ -278,13 +278,13 @@
     var r = cand.resultat || {};
     var l = r.lettre || {};
     return [
-      'Tu améliores une lettre de motivation en français selon la consigne de la personne.',
+      str(l.corps) ? 'Tu améliores une lettre de motivation en français selon la consigne de la personne.' : "Tu rédiges une lettre de motivation en français pour cette offre, à partir du profil de la personne : 3 ou 4 paragraphes (pourquoi cette entreprise et ce poste, ce que la personne apporte avec des exemples tirés de son profil, motivation, conclusion avec proposition d'entretien), ton " + (str(options.ton) || 'professionnel') + ".",
       "RÈGLES : n'invente aucun fait (expérience, chiffre, diplôme, outil). Garde environ " + (Number(options.longueurLettre) || 300) + " mots sauf si la consigne demande autre chose. Le corps commence par la formule d'appel et finit par la formule de politesse, paragraphes séparés par une ligne vide, sans en-tête ni signature.",
       'CONSIGNE : ' + (str(consigne) || 'Améliore le style et la précision.'),
       'POSTE : ' + str(r.poste || cand.poste) + ' chez ' + str(r.entreprise || cand.entreprise),
       'PROFIL (JSON) : ' + JSON.stringify(profilPourPrompt(profil)),
       cand.texteOffre ? 'OFFRE :\n"""\n' + String(cand.texteOffre).slice(0, 20000) + '\n"""' : '',
-      'LETTRE ACTUELLE :\nObjet : ' + str(l.objet) + '\n' + str(l.corps),
+      str(l.corps) ? 'LETTRE ACTUELLE :\nObjet : ' + str(l.objet) + '\n' + str(l.corps) : 'OBJET : "Candidature au poste de …" (+ référence de l\'offre si elle existe).',
       'Réponds UNIQUEMENT avec un objet JSON : {"objet":"","corps":""}'
     ].filter(Boolean).join('\n\n');
   }

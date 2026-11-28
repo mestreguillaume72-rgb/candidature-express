@@ -254,6 +254,21 @@ function reponseApi(obj) {
   assert.ok(await page.isVisible('#d-texte'), "la case pour coller l'annonce est proposée");
   etape('Message clé refusée OK');
 
+  // Sans lettre (CV complet sans IA) : l'application rédige la lettre elle-même
+  await page.click('#nav-candidatures');
+  await page.fill('#nouveau-texte', 'Offre GAMMA : vendeur conseil à Lyon.');
+  prochaine = () => ({ status: 500, contentType: 'application/json', headers: { 'access-control-allow-origin': '*' }, body: JSON.stringify({ type: 'error', error: { type: 'api_error', message: 'panne' } }) });
+  await page.click('#btn-creer');
+  await page.waitForSelector('.bandeau.erreur');
+  await page.click('text=Partir de mon CV complet, sans IA');
+  await page.click('#onglet-lettre');
+  await page.waitForSelector('#l-rediger');
+  prochaine = () => reponseApi({ objet: 'Candidature au poste de vendeur conseil', corps: 'Madame, Monsieur,\n\nLettre rédigée automatiquement.\n\nCordialement.' });
+  await page.click('#l-rediger');
+  await page.waitForFunction(() => /Lettre rédigée automatiquement/.test(document.querySelector('#apercu') ? document.querySelector('#apercu').textContent : ''));
+  assert.match(requetes[requetes.length - 1].corps.messages[0].content, /Tu rédiges une lettre de motivation/);
+  etape('Lettre vide : rédaction automatique OK');
+
   // Persistance après rechargement
   await page.reload();
   await page.waitForSelector('#nav-suivi');
@@ -268,7 +283,7 @@ function reponseApi(obj) {
   assert.ok(debord <= 1, 'pas de défilement horizontal (' + debord + ')');
   await page.screenshot({ path: path.join(CAPTURES, '5-etroit.png') });
 
-  assert.deepEqual(erreurs.filter(e => !/401|400|Failed to load resource/.test(e)), [], 'aucune erreur JavaScript');
+  assert.deepEqual(erreurs.filter(e => !/401|400|500|Failed to load resource/.test(e)), [], 'aucune erreur JavaScript');
   etape('Aucune erreur JavaScript');
   await navigateur.close();
   serveur.kill();

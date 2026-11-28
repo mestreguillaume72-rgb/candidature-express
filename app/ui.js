@@ -527,9 +527,23 @@
     const compte = h('span', { class: 'petit', id: 'nb-mots' });
     const compter = () => { const n = (l.corps.match(/\S+/g) || []).length; compte.textContent = n + ' mots'; };
     compter();
-    panneau.appendChild(carte('Ta lettre',
+    if (!String(l.corps || '').trim()) {
+      const etatGen = h('p', { class: 'petit' });
+      panneau.appendChild(carte('Lettre de motivation',
+        h('p', null, "La lettre n'est pas encore rédigée. L'application l'écrit pour toi à partir de l'offre et de ton profil."),
+        h('div', { class: 'ligne' }, bouton('Rédiger la lettre', async () => {
+          etatGen.textContent = 'Rédaction en cours… (environ 30 secondes)';
+          try {
+            const res = await AI.tache(D.reglages, Core.buildLettrePrompt(D.profil, c, '', { longueurLettre: D.reglages.longueurLettre, ton: D.reglages.ton }), Core.SCHEMA_LETTRE, { titre: 'Rédiger la lettre', maxTokens: 8000 });
+            if (res && typeof res.corps === 'string' && res.corps.trim()) { r.lettre = { objet: String(res.objet || ''), corps: res.corps.trim() }; sauver(true); rendre(); notifier('Lettre rédigée. Relis-la.', 'ok'); }
+            else etatGen.textContent = 'Réponse inutilisable, réessaie.';
+          } catch (e) { etatGen.textContent = e.message; }
+        }, { classe: 'principal', id: 'l-rediger' })), etatGen));
+      return;
+    }
+    panneau.appendChild(carte('Lettre rédigée par l\'application', h('p', { class: 'petit' }, "Écrite à partir de l'offre et de ton profil. Tu n'as rien à écrire : modifie seulement si tu le souhaites, ou utilise « Améliorer avec l'IA » plus bas."),
       champ('Objet', l, 'objet', { id: 'l-objet', large: true, apres: changer }),
-      champ('Texte de la lettre (paragraphes séparés par une ligne vide)', l, 'corps', { zone: true, rows: 18, large: true, id: 'l-corps', apres: () => { compter(); changer(); } }),
+      champ('Texte de la lettre (modifiable)', l, 'corps', { zone: true, rows: 18, large: true, id: 'l-corps', apres: () => { compter(); changer(); } }),
       h('div', { class: 'ligne' }, champ('Date de la lettre', c, 'dateLettre', { type: 'date', apres: changer }), compte)));
     const consigne = { texte: '' };
     const zc = h('input', { id: 'l-consigne', placeholder: 'ex. plus courte, insiste sur mon expérience en logistique' });
@@ -538,7 +552,7 @@
     const ameliorer = async (texte) => {
       etatIA.textContent = 'Réécriture en cours… (environ 30 secondes)';
       try {
-        const res = await AI.tache(D.reglages, Core.buildLettrePrompt(D.profil, c, texte, { longueurLettre: D.reglages.longueurLettre }), Core.SCHEMA_LETTRE, { titre: 'Améliorer la lettre', maxTokens: 8000 });
+        const res = await AI.tache(D.reglages, Core.buildLettrePrompt(D.profil, c, texte, { longueurLettre: D.reglages.longueurLettre, ton: D.reglages.ton }), Core.SCHEMA_LETTRE, { titre: 'Améliorer la lettre', maxTokens: 8000 });
         if (res && typeof res.corps === 'string' && res.corps.trim()) {
           r.lettre = { objet: String(res.objet || l.objet), corps: res.corps.trim() };
           sauver(true); rendre();

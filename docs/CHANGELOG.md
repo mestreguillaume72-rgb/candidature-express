@@ -1,6 +1,8 @@
 # Journal des versions
 
 ## 0.3.0 — logiciel Mac et Windows (étape 03)
+- La lettre est toujours rédigée par l’application (offre + profil) ; si elle manque, bouton
+  « Rédiger la lettre ». La modifier reste facultatif.
 - Logiciel installable : Mac (macOS 12 minimum, Intel et Apple Silicon) et Windows 10/11.
 - Le logiciel lit lui-même la page de l'offre (données JobPosting ou texte affiché, y compris
   sites en JavaScript), aussi en mode sans clé ; repli sur l'IA puis sur le copier-coller.

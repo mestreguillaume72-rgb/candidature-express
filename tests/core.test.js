@@ -181,3 +181,14 @@ test('prompt URL : lien simplifié et recherche de secours de la même offre', (
   assert.match(t, /web_search/);
   assert.match(t, /N'utilise jamais une autre offre/);
 });
+
+test('lettre vide : la consigne demande de RÉDIGER la lettre (pas de l’améliorer)', () => {
+  const p = Core.normalizeProfil({ experiences: [{ id: 'e1', poste: 'Vendeuse' }] }, true);
+  const vide = Core.buildLettrePrompt(p, { texteOffre: 'Offre X', resultat: { lettre: { objet: '', corps: '' } } }, '', { ton: 'formel' });
+  assert.match(vide, /Tu rédiges une lettre de motivation/);
+  assert.match(vide, /ton formel/);
+  assert.doesNotMatch(vide, /LETTRE ACTUELLE/);
+  const pleine = Core.buildLettrePrompt(p, { resultat: { lettre: { objet: 'O', corps: 'Madame,' } } }, 'Plus courte', {});
+  assert.match(pleine, /Tu améliores/);
+  assert.match(pleine, /LETTRE ACTUELLE/);
+});
