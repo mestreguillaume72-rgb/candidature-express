@@ -1,5 +1,13 @@
 # Journal des versions
 
+## 0.7.0 — au choix : Claude, ChatGPT, Mistral, Gemini ou ton IA (étape 05)
+- Réglages : choix du fournisseur d'IA. Claude (le plus complet : lit les liens et cherche des
+  offres sur le web), ChatGPT (OpenAI), Mistral, Gemini, ou « Autre IA compatible OpenAI »
+  (Ollama, LM Studio, vLLM, OpenRouter… ou ta propre IA, sur l'ordinateur ou en ligne, clé
+  facultative). Liste des modèles chargée depuis le fournisseur, modèle choisi automatiquement.
+- Avec une autre IA que Claude : l'offre est lue par le logiciel ; sur le web, message clair
+  pour coller le texte de l'annonce.
+
 ## 0.6.1 — copier-coller, sites ajoutés, référence des offres (étape 05)
 - Logiciel : copier-coller réparé (menu Édition explicite, Cmd/Ctrl+C/V, clic droit Couper /
   Copier / Coller / Tout sélectionner, corrections d'orthographe) ; boutons « Coller » à côté

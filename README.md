@@ -70,6 +70,9 @@ France Travail (ex-Pôle emploi), Indeed, LinkedIn, Welcome to the Jungle, Hello
 
 Avec la clé API, l'application lit l'offre elle-même ; si le site la bloque, elle cherche **la même offre** ailleurs. Si elle n'y arrive pas, elle te le dit et te demande de coller le texte de l'annonce. Certains sites (Indeed, LinkedIn, JobTeaser, leboncoin, Glassdoor) bloquent souvent la lecture automatique : ce sont des indications, à confirmer à l'usage.
 
+## Quelle IA ? (onglet Réglages)
+Au choix : **Claude** (recommandé, le plus complet), **ChatGPT**, **Mistral**, **Gemini**, ou **ta propre IA** si elle accepte le format OpenAI (Ollama, LM Studio, vLLM, OpenRouter…), installée sur ton ordinateur ou en ligne. Les coûts dépendent du fournisseur.
+
 ## Les deux façons d'utiliser l'IA (onglet Réglages)
 | Mode | Coût | Comment ça marche |
 |---|---|---|

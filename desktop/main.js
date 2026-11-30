@@ -64,11 +64,14 @@ ipcMain.handle('ce:coller', () => clipboard.readText());
 ipcMain.handle('ce:ouvrir-lien', (_e, url) => { if (estLienWeb(url)) shell.openExternal(url); });
 
 // Appels aux API officielles d'offres (liste fermée d'adresses autorisées).
-const HOTES_API = ['api.adzuna.com', 'entreprise.francetravail.fr', 'api.francetravail.io'];
+const HOTES_API = ['api.adzuna.com', 'entreprise.francetravail.fr', 'api.francetravail.io', 'api.openai.com', 'api.mistral.ai', 'generativelanguage.googleapis.com'];
 ipcMain.handle('ce:http', async (_e, req) => {
   try {
     const u = new URL(String(req && req.url || ''));
-    if (u.protocol !== 'https:' || !HOTES_API.includes(u.hostname)) return { status: 0, body: '', erreur: 'Adresse non autorisée.' };
+    // IA perso compatible OpenAI : seulement les adresses …/models et …/chat/completions,
+    // en https, ou en http sur l'ordinateur lui-même / le réseau local.
+    const iaPerso = /\/(models|chat\/completions)$/.test(u.pathname) && (u.protocol === 'https:' || (u.protocol === 'http:' && /^(localhost|127\.0\.0\.1|\[::1\]|10\.\d+\.\d+\.\d+|192\.168\.\d+\.\d+|172\.(1[6-9]|2\d|3[01])\.\d+\.\d+|[a-z0-9-]+\.local)$/i.test(u.hostname)));
+    if (!iaPerso && (u.protocol !== 'https:' || !HOTES_API.includes(u.hostname))) return { status: 0, body: '', erreur: 'Adresse non autorisée.' };
     const methode = req.method === 'POST' ? 'POST' : 'GET';
     const entetes = {};
     for (const [k, v] of Object.entries(req.headers || {})) if (/^(authorization|accept|content-type)$/i.test(k)) entetes[k] = String(v);

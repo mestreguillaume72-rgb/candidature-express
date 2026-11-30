@@ -130,9 +130,41 @@ const SITE = 'http://127.0.0.1:' + PORT + '/tests/fixtures/';
   assert.equal(await appli.evaluate(({ clipboard }) => clipboard.readText()), "texte copié par l'application");
   etape('Copier-coller : menu Édition, Cmd/Ctrl+V, bouton « Coller », copie OK ; site ajouté');
 
+  // IA perso (compatible OpenAI) installée sur l'ordinateur, sans clé
+  const http = require('http');
+  const recues = [];
+  const iaLocale = http.createServer((req, res) => {
+    let corps = '';
+    req.on('data', d => { corps += d; });
+    req.on('end', () => {
+      recues.push({ url: req.url, auth: req.headers.authorization || '', corps });
+      res.setHeader('Content-Type', 'application/json');
+      if (req.url === '/v1/models') return res.end(JSON.stringify({ data: [{ id: 'mon-ia-perso' }] }));
+      const gen = { offreLue: true, erreurOffre: '', reference: '', entreprise: 'IA PERSO SA', poste: 'Assistante', lieu: 'Lyon', titreCV: 'Assistante', accroche: 'Accroche.', experiences: [{ id: 'e1', missions: ['Mission'] }], formations: ['f1'], competences: [], langues: [], certifications: [], projets: [], interets: [], lettre: { objet: 'Candidature', corps: 'Madame, Monsieur,\n\nTexte de mon IA.\n\nCordialement.' }, motsCles: [], competencesManquantes: [], suggestions: [] };
+      res.end(JSON.stringify({ choices: [{ finish_reason: 'stop', message: { content: JSON.stringify(gen) } }] }));
+    });
+  });
+  await new Promise(r => iaLocale.listen(8767, '127.0.0.1', r));
+  await page.click('#nav-reglages');
+  await page.check('#mode-api');
+  await page.selectOption('#fournisseur', 'autre');
+  await page.fill('#base-autre', 'http://127.0.0.1:8767/v1');
+  await page.click('#charger-modeles');
+  await page.waitForFunction(() => /Choisi : mon-ia-perso/.test(document.querySelector('#etat-autre').textContent));
+  await page.click('#nav-candidatures');
+  await page.fill('#nouvelles-urls', '');
+  await page.fill('#nouveau-texte', 'Offre IA PERSO : assistante à Lyon.');
+  await page.click('#btn-creer');
+  await page.waitForFunction(() => CEApp.donnees().candidatures.some(c => c.entreprise === 'IA PERSO SA' && c.resultat), null, { timeout: 30000 });
+  const appel = recues.find(r => r.url === '/v1/chat/completions');
+  assert.ok(appel && JSON.parse(appel.corps).model === 'mon-ia-perso', 'mon IA a été appelée');
+  assert.equal(appel.auth, '', 'pas de clé envoyée quand il n\'y en a pas');
+  iaLocale.close();
+  etape('IA perso sur l\'ordinateur (compatible OpenAI, sans clé) : modèles chargés, CV et lettre générés');
+
   // Lien externe : ne doit pas ouvrir de fenêtre dans le logiciel
   await page.click('#nav-candidatures');
-  await page.click('#liste-cand >> text=Ouvrir');
+  await page.locator('#liste-cand .cand', { hasText: 'ACME' }).locator('text=Ouvrir').click();
   await page.click("text=Voir l'offre");
   await new Promise(r => setTimeout(r, 500));
   assert.equal(appli.windows().length, 1, 'les liens externes partent dans le navigateur habituel');

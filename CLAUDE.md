@@ -27,6 +27,10 @@
 - Import CV : `lireFichiers` / `analyserCV` dans `ai.js` (PDF texte, PDF scanné → images,
   photos → images ; avec clé : images envoyées à Claude ; sans clé : OCR Tesseract local,
   `app/vendor/ocr/`, français `best_int`). `completerProfil` dans `core.js`.
+- IA au choix : `FOURNISSEURS` dans `ai.js` (Claude via SDK ; ChatGPT/Mistral/Gemini/IA perso via
+  l'interface compatible OpenAI `appelerAutre`, JSON `response_format`). Les liens d'offres et la
+  recherche web ne marchent qu'avec Claude. Dans le logiciel, `ce:http` accepte aussi …/models et
+  …/chat/completions en https ou en http local (IA perso).
 - `app/core.js` : logique pure (testée par `node --test tests/*.test.js`). `app/ai.js` : IA et lecture
   des fichiers. `app/documents.js` : CV/lettre A4, PDF, Word. `app/ui.js` : interface.
 - Bibliothèques figées dans `app/vendor/` (SDK Anthropic regroupé avec esbuild en IIFE,

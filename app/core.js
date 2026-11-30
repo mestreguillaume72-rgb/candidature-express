@@ -5,7 +5,7 @@
 (function (root) {
   'use strict';
 
-  var VERSION = '0.6.1';
+  var VERSION = '0.7.0';
 
   var MODELES = [
     { id: 'claude-opus-5-5', nom: 'Claude Opus 5.5 (meilleure qualité)', entree: 4, sortie: 20 },
@@ -56,7 +56,7 @@
   function defaultData() {
     return {
       version: 1,
-      reglages: { mode: 'api', cleApi: '', modele: 'claude-opus-5-5', ton: 'professionnel et chaleureux', longueurLettre: 300, couleur: '#1f4e79', delaiRelance: 7 },
+      reglages: { mode: 'api', cleApi: '', modele: 'claude-opus-5-5', ton: 'professionnel et chaleureux', longueurLettre: 300, couleur: '#1f4e79', delaiRelance: 7, fournisseur: 'claude', autreCle: '', autreModele: '', autreBase: '' },
       profil: emptyProfil(),
       candidatures: []
     };

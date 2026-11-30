@@ -380,6 +380,50 @@ function reponseApi(obj) {
   assert.match(await page.textContent('#veille-bilan'), /— 0 nouvelle/);
   etape('Candidature depuis une offre + 2e passage sans doublon OK');
 
+  // Autre IA : ChatGPT (OpenAI) avec liste des modèles, JSON, et garde-fou sur les liens
+  const appelsOpenAI = [];
+  await page.route('https://api.openai.com/**', async (route) => {
+    const req = route.request();
+    const h = { 'access-control-allow-origin': '*', 'access-control-allow-headers': '*' };
+    if (req.method() === 'OPTIONS') return route.fulfill({ status: 200, headers: h });
+    appelsOpenAI.push({ url: req.url(), corps: req.postData() ? JSON.parse(req.postData()) : null, entetes: await req.allHeaders() });
+    if (/\/models$/.test(req.url())) return route.fulfill({ status: 200, contentType: 'application/json', headers: h, body: JSON.stringify({ data: [{ id: 'gpt-6.2-sol' }, { id: 'gpt-6.2-sol-mini' }, { id: 'text-embedding-4' }, { id: 'gpt-image-2' }] }) });
+    route.fulfill({ status: 200, contentType: 'application/json', headers: h, body: JSON.stringify({ choices: [{ finish_reason: 'stop', message: { role: 'assistant', content: JSON.stringify(Object.assign(generation(ids), { entreprise: 'ZETA', reference: 'ZT-2026-7' })) } }] }) });
+  });
+  await page.click('#nav-reglages');
+  await page.check('#mode-api');
+  await page.selectOption('#fournisseur', 'openai');
+  await page.fill('#cle-autre', 'sk-openai-factice');
+  await page.click('#charger-modeles');
+  await page.waitForFunction(() => /Choisi : gpt-6\.2-sol$/.test(document.querySelector('#etat-autre').textContent));
+  assert.deepEqual(await page.$$eval('#modele-autre option', os => os.map(o => o.value)), ['gpt-6.2-sol', 'gpt-6.2-sol-mini'], 'modèles non textuels écartés');
+  await page.click('#nav-candidatures');
+  await page.fill('#nouvelles-urls', '');
+  await page.fill('#nouveau-texte', 'Offre ZETA : assistante commerciale à Lyon. Référence ZT-2026-7.');
+  await page.click('#btn-creer');
+  await page.waitForSelector('#indicateur-page');
+  const appelChat = appelsOpenAI.find(a => /chat\/completions/.test(a.url));
+  assert.equal(appelChat.corps.model, 'gpt-6.2-sol');
+  assert.deepEqual(appelChat.corps.response_format, { type: 'json_object' });
+  assert.equal(appelChat.entetes.authorization, 'Bearer sk-openai-factice');
+  assert.match(appelChat.corps.messages[0].content, /Offre ZETA/);
+  const candZeta = await page.evaluate(() => CEApp.donnees().candidatures.find(c => c.entreprise === 'ZETA'));
+  assert.match(candZeta.resultat.lettre.objet, /^Réponse à l'annonce n° ZT-2026-7 concernant le poste de /);
+  await page.click('#onglet-lettre');
+  await page.fill('#l-objet', 'Objet modifié à la main');
+  await page.fill('#l-corps', 'Madame, Monsieur,\n\nLettre modifiée à la main.\n\nCordialement.');
+  await page.waitForFunction(() => /Lettre modifiée à la main/.test(document.querySelector('#apercu').textContent));
+  assert.equal(await page.evaluate(() => CEApp.donnees().candidatures.find(c => c.entreprise === 'ZETA').resultat.lettre.objet), 'Objet modifié à la main');
+  await page.click('#nav-candidatures');
+  await page.fill('#nouveau-texte', '');
+  await page.fill('#nouvelles-urls', 'https://fr.indeed.com/viewjob?jk=zzzz9999yyyy');
+  await page.click('#btn-creer');
+  await page.waitForSelector('.bandeau.erreur');
+  assert.match(await page.textContent('.bandeau.erreur'), /ne peut pas ouvrir les liens.*colle le texte/);
+  etape('ChatGPT : liste des modèles, génération JSON, objet avec référence, lettre modifiable, garde-fou liens OK');
+  await page.click('#nav-reglages');
+  await page.selectOption('#fournisseur', 'claude');
+
   // Persistance après rechargement
   await page.reload();
   await page.waitForSelector('#nav-suivi');

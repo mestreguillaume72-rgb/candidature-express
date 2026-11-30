@@ -139,7 +139,7 @@
         b.onclick = () => aller(v);
         return b;
       }))));
-    if (D.reglages.mode === 'api' && !D.reglages.cleApi) {
+    if (D.reglages.mode === 'api' && !AI.cleIA(D.reglages)) {
       app.appendChild(h('div', { class: 'bandeau' }, 'Aucune clé API : ajoute-la dans ', lien('Réglages', () => aller('reglages')), ', ou choisis le mode « sans clé » (copier-coller dans ChatGPT ou Claude).'));
     }
     const main = h('main', { class: 'contenu' });
@@ -373,7 +373,10 @@
         if (lu && lu.texte && lu.texte.length >= 200) { c.texteOffre = lu.texte; c.offreLueParAppli = true; }
         c.etape = 'Rédaction du CV et de la lettre…'; rendre();
       }
-      const lireUrl = api && !String(c.texteOffre || '').trim() && !!c.url;
+      if (api && !AI.estClaude(D.reglages) && c.url && !String(c.texteOffre || '').trim()) {
+        throw new Error(AI.FOURNISSEURS[AI.fournisseur(D.reglages)].nom + " ne peut pas ouvrir les liens d'offres" + (root.CEDesktop ? ' et la page n\'a pas pu être lue (site bloqué ?)' : '') + " : colle le texte de l'annonce dans la candidature, puis relance.");
+      }
+      const lireUrl = api && AI.estClaude(D.reglages) && !String(c.texteOffre || '').trim() && !!c.url;
       const prompt = Core.buildGenerationPrompt(D.profil, c, { peutLireUrl: lireUrl, ton: D.reglages.ton, longueurLettre: D.reglages.longueurLettre, pointsForts: c.pointsForts });
       const brut = await AI.tache(D.reglages, prompt, Core.SCHEMA_GENERATION, { lireUrl, titre: 'Générer la candidature' + (c.url ? ' : ' + c.url.slice(0, 60) : ''), maxTokens: 20000 });
       const res = Core.applyGeneration(D.profil, brut, c);
@@ -729,9 +732,10 @@
   }
 
   function moyensVeille() {
-    const desktop = !!root.CEDesktop, cle = D.reglages.mode === 'api' && !!D.reglages.cleApi;
+    const desktop = !!root.CEDesktop, cle = AI.cleIA(D.reglages), claude = cle && AI.estClaude(D.reglages);
     const adzuna = !!(D.reglages.adzunaId && D.reglages.adzunaCle), ft = !!(D.reglages.ftId && D.reglages.ftSecret);
-    return { desktop, cle, adzuna, ft, ia: cle && (!desktop || D.veille.ia), possible: desktop || cle || adzuna || ft };
+    // La recherche d'offres par l'IA demande la recherche web de Claude ; les notes marchent avec toutes les IA.
+    return { desktop, cle, claude, adzuna, ft, ia: claude && (!desktop || D.veille.ia), possible: desktop || claude || adzuna || ft };
   }
 
   function texteOffrePourCandidature(o) {
@@ -913,7 +917,7 @@
       const c = caseACocher("Ouvrir le logiciel au démarrage de l'ordinateur (pour la recherche du jour)", demarrage, 'valeur', () => root.CEDesktop.demarrageAuto(demarrage.valeur).catch(() => {}));
       root.CEDesktop.demarrageAuto().then(v => { demarrage.valeur = !!v; const el = c.querySelector('input'); if (el) el.checked = !!v; }).catch(() => {});
       options.push(c);
-      if (m.cle) options.push(caseACocher("Compléter avec une recherche par l'IA (clé API, quelques centimes)", veille, 'ia'));
+      if (m.claude) options.push(caseACocher("Compléter avec une recherche par l'IA (clé API Claude, quelques centimes)", veille, 'ia'));
     }
     if (m.cle) options.push(caseACocher("Noter les offres avec l'IA (plus précis, quelques centimes par jour)", veille, 'iaNotes'));
     const sources = [m.desktop ? 'sites lus par le logiciel ✓ (Indeed, LinkedIn, France Travail, HelloWork… + tes sites)' : 'sites (lus par le logiciel uniquement)', m.adzuna ? 'Adzuna ✓' : 'Adzuna (clé à ajouter)', m.ft ? 'France Travail API ✓' : 'France Travail API (accès à demander)', m.cle ? 'IA ✓' : 'IA (clé API)'];
@@ -1064,9 +1068,41 @@
       return h('label', { class: 'case bloc', for: 'mode-' + val }, el, ' ', h('b', null, texte), h('div', { class: 'petit' }, detail));
     };
     main.appendChild(carte("Comment l'IA travaille",
-      radio('api', 'Avec ma clé API Claude (automatique)', "Tout se fait en un clic, et l'application lit elle-même les adresses des offres. Payant à l'usage, quelques centimes par candidature."),
+      radio('api', 'Avec ma clé API (automatique) — Claude, ChatGPT, Mistral, Gemini…', "Tout se fait en un clic. Avec Claude, l'application lit aussi elle-même les adresses des offres. Payant à l'usage chez le fournisseur choisi, quelques centimes par candidature."),
       radio('manuel', 'Sans clé (copier-coller)', "Gratuit : l'application prépare la demande, tu la colles dans ChatGPT ou Claude, puis tu recolles la réponse.")));
     if (R.mode === 'api') {
+      const selF = h('select', { id: 'fournisseur' });
+      Object.keys(AI.FOURNISSEURS).forEach(k => selF.appendChild(h('option', { value: k }, AI.FOURNISSEURS[k].nom)));
+      selF.value = AI.fournisseur(R);
+      selF.onchange = () => { R.fournisseur = selF.value; R.autreModele = ''; sauver(true); rendre(); };
+      main.appendChild(carte('Quelle IA utiliser ?', h('label', { class: 'champ large', for: 'fournisseur' }, h('span', null, 'Fournisseur'), selF),
+        h('p', { class: 'petit' }, "Claude est le plus complet : il lit aussi les liens des offres et cherche des offres sur le web. Avec les autres IA, l'application lit les offres elle-même dans le logiciel pour ordinateur ; sur la version web, colle le texte de l'annonce.")));
+    }
+    if (R.mode === 'api' && AI.fournisseur(R) !== 'claude') {
+      const F = AI.FOURNISSEURS[AI.fournisseur(R)];
+      const cleA = h('input', { type: 'password', id: 'cle-autre', autocomplete: 'off', placeholder: 'Ta clé API' });
+      cleA.value = R.autreCle || '';
+      cleA.oninput = () => { R.autreCle = cleA.value.trim(); sauver(); };
+      const etatA = h('span', { class: 'petit', id: 'etat-autre' });
+      const selM = h('select', { id: 'modele-autre' });
+      const remplir = (ids) => { selM.textContent = ''; (ids.length ? ids : [R.autreModele || '']).forEach(id => selM.appendChild(h('option', { value: id }, id || '(choisi automatiquement)'))); selM.value = R.autreModele || ''; };
+      remplir(R.autreModele ? [R.autreModele] : []);
+      selM.onchange = () => { R.autreModele = selM.value; sauver(true); };
+      main.appendChild(carte('Clé API ' + F.nom,
+        F.console ? h('ol', { class: 'etapes' }, h('li', null, 'Crée une clé sur ', h('a', { href: F.console, target: '_blank', rel: 'noopener' }, F.console.replace(/^https:\/\//, '')), ' (avec un petit crédit si le fournisseur le demande).'), h('li', null, 'Colle-la ici, puis « Charger la liste des modèles ».')) : h('div', null, h('p', { class: 'petit' }, "Pour brancher ton IA à toi : elle doit accepter les requêtes au format OpenAI (adresses …/v1/models et …/v1/chat/completions). C'est le cas d'Ollama, LM Studio, vLLM, LocalAI, OpenRouter et de la plupart des serveurs d'IA."),
+          h('ul', { class: 'etapes' }, h('li', null, 'Sur ton ordinateur (logiciel) : par exemple http://localhost:11434/v1 pour Ollama, http://localhost:1234/v1 pour LM Studio.'), h('li', null, "En ligne : l'adresse https://…/v1 de ton service."), h('li', null, 'Clé : seulement si ton IA en demande une.'))),
+        AI.fournisseur(R) === 'autre' ? champ("Adresse de ton IA (URL de base)", R, 'autreBase', { id: 'base-autre', large: true, placeholder: 'http://localhost:11434/v1 ou https://…/v1' }) : null,
+        h('div', { class: 'ligne' }, h('label', { class: 'champ large', for: 'cle-autre' }, h('span', { class: 'titre-champ' }, AI.fournisseur(R) === 'autre' ? 'Clé (facultative)' : 'Ta clé', boutonColler(cleA)), cleA),
+          bouton('Charger la liste des modèles', async () => {
+            etatA.textContent = 'Chargement…';
+            try { const ids = await AI.listerModeles(R); if (!R.autreModele) R.autreModele = AI.modeleParDefaut(AI.fournisseur(R), ids); sauver(true); remplir(ids); etatA.textContent = '✓ ' + ids.length + ' modèles. Choisi : ' + R.autreModele; }
+            catch (e) { etatA.textContent = e.message; }
+          }, { id: 'charger-modeles' }),
+          bouton('Tester', async () => { etatA.textContent = 'Test en cours…'; try { await AI.testerCle(R); sauver(true); etatA.textContent = '✓ Fonctionne (modèle ' + R.autreModele + ').'; } catch (e) { etatA.textContent = e.message; } }, { id: 'tester-autre' }), etatA),
+        h('label', { class: 'champ large', for: 'modele-autre' }, h('span', null, 'Modèle'), selM),
+        h('p', { class: 'petit' }, "La clé reste uniquement sur cet appareil. Coût : selon le tarif du fournisseur (non estimé ici).")));
+    }
+    if (R.mode === 'api' && AI.fournisseur(R) === 'claude') {
       const cle = h('input', { type: 'password', id: 'cle-api', autocomplete: 'off', placeholder: 'sk-ant-…' });
       cle.value = R.cleApi;
       cle.oninput = () => { R.cleApi = cle.value.trim(); sauver(); };
@@ -1138,7 +1174,7 @@
       try {
         const data = Core.migrate(JSON.parse(await f.text()));
         data.reglages.cleApi = D.reglages.cleApi; // les clés ne sont jamais dans les sauvegardes
-        data.reglages.adzunaCle = D.reglages.adzunaCle; data.reglages.ftSecret = D.reglages.ftSecret;
+        data.reglages.adzunaCle = D.reglages.adzunaCle; data.reglages.ftSecret = D.reglages.ftSecret; data.reglages.autreCle = D.reglages.autreCle;
         data.veille = V.migrerVeille(data.veille);
         D = data; sauver(true); notifier('Sauvegarde restaurée.', 'ok'); rendre();
       } catch (e) { notifier("Ce fichier n'est pas une sauvegarde valide.", 'erreur'); }
@@ -1146,7 +1182,7 @@
     main.appendChild(carte('Sauvegarde',
       h('p', { class: 'petit' }, "Tes données sont dans ce navigateur. Exporte régulièrement une sauvegarde (elle ne contient pas ta clé API), par exemple avant de vider l'historique ou de changer d'ordinateur."),
       h('div', { class: 'ligne' },
-        bouton('Exporter mes données', () => { const copie = JSON.parse(JSON.stringify(D)); copie.reglages.cleApi = ''; copie.reglages.adzunaCle = ''; copie.reglages.ftSecret = ''; Docs.telecharger(new Blob([JSON.stringify(copie, null, 2)], { type: 'application/json' }), 'candidature-express-sauvegarde-' + Core.todayISO() + '.json'); }, { id: 'export-json' }),
+        bouton('Exporter mes données', () => { const copie = JSON.parse(JSON.stringify(D)); copie.reglages.cleApi = ''; copie.reglages.adzunaCle = ''; copie.reglages.ftSecret = ''; copie.reglages.autreCle = ''; Docs.telecharger(new Blob([JSON.stringify(copie, null, 2)], { type: 'application/json' }), 'candidature-express-sauvegarde-' + Core.todayISO() + '.json'); }, { id: 'export-json' }),
         h('label', { class: 'champ' }, h('span', null, 'Restaurer une sauvegarde'), entreeSauvegarde)),
       h('div', { class: 'ligne' }, bouton('Tout effacer', () => { const cle = D.reglages.cleApi; D = Core.defaultData(); D.veille = V.defautVeille(); D.reglages.cleApi = cle; sauver(true); notifier('Données effacées.', 'ok'); aller('profil'); }, { classe: 'danger', confirmer: 'Sûr ? Tout sera perdu' }))));
     main.appendChild(h('p', { class: 'petit version' }, 'Candidature Express ' + Core.VERSION));
