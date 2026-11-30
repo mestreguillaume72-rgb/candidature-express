@@ -32,18 +32,37 @@ En plus de la version en ligne, le logiciel **ouvre lui-même la page de l'offre
 Les données du logiciel sont séparées de celles du navigateur : utilise Exporter / Restaurer pour passer de l'un à l'autre.
 
 ## Nouvelles offres (veille quotidienne)
-Onglet **Nouvelles offres** : enregistre une ou plusieurs recherches (poste, ville, rayon, contrat, période, mots à exclure, sites). Tu peux aussi coller l'adresse d'une recherche faite sur n'importe quel site, avec tous ses filtres.
-- **Chercher maintenant**, ou **automatiquement une fois par jour**.
-- Seules les **nouvelles** offres sont montrées (jamais deux fois la même, même via un autre lien).
-- Pour chaque offre : **Préparer la candidature** (CV + lettre générés), **Vue** ou **Ignorer**.
+Onglet **Nouvelles offres**. Trois façons de chercher, combinables :
+1. **Selon mes filtres** : un formulaire avec plusieurs intitulés et une grande liste de filtres.
+2. **Selon mes recherches** : colle l'adresse d'une recherche faite sur n'importe quel site, avec tous ses filtres.
+3. **Selon mon profil** : une recherche créée à partir de ton CV (postes, ville, mobilité), que tu ajustes.
 
-| Version | Comment la recherche se fait |
+**Filtres** :
+- Poste : intitulés, mots obligatoires et mots exclus, niveau cadre ou non, expérience maximum.
+- Lieu : ville, département, rayon, villes exclues, télétravail, permis.
+- Contrat : CDI, CDD, intérim, alternance, stage, saisonnier, indépendant ; durée minimum d'un CDD ; temps plein ou partiel ; horaires exclus (nuit, week-end, 3×8, grands déplacements).
+- Salaire : minimum par mois, an ou heure ; option pour cacher les offres sans salaire.
+- Entreprise : exclure les agences d'intérim et les cabinets, liste noire, favorites.
+- Annonce : date de publication, annonces sans description, accessibilité aux travailleurs handicapés.
+
+**Pour éviter les annonces inutiles** :
+- une **note de pertinence** de 0 à 100 par rapport à ton CV, gratuite, ou plus fine avec l'IA ;
+- un seuil réglable, qui sépare les onglets « Pertinentes » et « Peu pertinentes » ;
+- les doublons regroupés, même entre sites différents ;
+- un signal « Déjà postulé dans cette entreprise » ;
+- « Ignorer » avec une raison, puis des **filtres proposés** (jamais ajoutés sans ton accord) ;
+- un **résumé du jour** et une notification.
+
+**Sources** :
+
+| Source | Fonctionnement |
 |---|---|
-| Logiciel Mac / Windows | Le logiciel ouvre lui-même les pages de résultats des sites (même sans clé). Option : ouverture au démarrage de l'ordinateur pour la recherche du jour, notification des nouvelles offres. |
-| Web avec clé API | L'IA cherche les offres publiées sur les sites choisis, à l'ouverture de l'application (une fois par jour). |
-| Web sans clé | Bouton « Ouvrir sur les sites » : toutes tes recherches s'ouvrent en un clic. |
+| Adzuna (API officielle) | Clé gratuite sur developer.adzuna.com, à coller dans Réglages. |
+| France Travail (API officielle) | Accès à demander sur francetravail.io (d'après des informations récentes, l'accès se fait sur demande). |
+| Sites (Indeed, LinkedIn, HelloWork…) | Lus par le logiciel pour ordinateur. Ni Indeed ni LinkedIn n'ont d'API publique de recherche d'offres. Sur le web : bouton « Ouvrir sur les sites ». |
+| IA (clé API Claude) | Recherche limitée aux sites choisis, et note fine des offres en option. |
 
-Certains sites peuvent bloquer la lecture automatique, et les adresses de recherche marquées « à confirmer » doivent être vérifiées une fois : à confirmer à l'usage.
+**Automatique** : le logiciel peut s'ouvrir au démarrage de l'ordinateur et chercher une fois par jour. La version web cherche quand tu l'ouvres.
 
 ## Sites d'offres pris en charge
 Il suffit de **copier le lien de l'offre** (bouton Partager → Copier le lien) et de le coller. L'application reconnaît notamment :

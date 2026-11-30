@@ -21,6 +21,9 @@
 - Veille des offres : `app/veille.js` (logique pure : adresses de recherche, `estLienOffre`,
   `cleOffre`, `fusionnerOffres`, `rechercheDue`), vue « Nouvelles offres » dans `ui.js`,
   `chercherOffres` dans `desktop/lecteur-offre.js`. Adresses « à confirmer » = non vérifiées.
+  Filtres `raisonsExclusion`, note `notePertinence`, doublons `empreinteOffre`, apprentissage
+  `suggestionsFiltres`. API Adzuna / France Travail : `app/sources.js` (dans le logiciel, appels
+  via `ce:http` limité à une liste d'hôtes). Indeed et LinkedIn n'ont pas d'API publique.
 - `app/core.js` : logique pure (testée par `node --test tests/*.test.js`). `app/ai.js` : IA et lecture
   des fichiers. `app/documents.js` : CV/lettre A4, PDF, Word. `app/ui.js` : interface.
 - Bibliothèques figées dans `app/vendor/` (SDK Anthropic regroupé avec esbuild en IIFE,

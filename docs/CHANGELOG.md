@@ -1,5 +1,15 @@
 # Journal des versions
 
+## 0.5.0 — filtres complets, pertinence et sources officielles (étape 04, suite)
+- Plusieurs intitulés par recherche, mots obligatoires, grande liste de filtres (lieu, télétravail,
+  permis, contrats, durée de CDD, temps de travail, horaires, salaire, expérience, niveau, intérim,
+  cabinets, liste noire, favoris, description, handicap).
+- Recherche selon le profil (créée depuis le CV).
+- Note de pertinence 0-100 (gratuite, ou par l'IA avec explication), seuil, tri.
+- Doublons entre sites regroupés, « déjà postulé », ignorer avec raison et filtres proposés,
+  résumé du jour.
+- Sources officielles : Adzuna (clé gratuite) et France Travail (accès sur demande).
+
 ## 0.4.0 — veille des nouvelles offres (étape 04)
 - Onglet « Nouvelles offres » : recherches enregistrées (mots-clés, ville, rayon, département,
   contrat, période, mots exclus, sites, adresses de recherche collées).

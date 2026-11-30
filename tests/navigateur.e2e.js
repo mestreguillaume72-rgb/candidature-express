@@ -269,12 +269,23 @@ function reponseApi(obj) {
   assert.match(requetes[requetes.length - 1].corps.messages[0].content, /Tu rédiges une lettre de motivation/);
   etape('Lettre vide : rédaction automatique OK');
 
-  // Veille des nouvelles offres (version web : recherche par l'IA)
+  // Veille des nouvelles offres (version web : Adzuna + IA, filtres, note, apprentissage)
+  await page.click('#nav-reglages');
+  await page.fill('#adzuna-id', 'ID-TEST');
+  await page.fill('#adzuna-cle', 'CLE-TEST');
+  const appelsAdzuna = [];
+  await page.route('https://api.adzuna.com/**', (route) => {
+    appelsAdzuna.push(route.request().url());
+    route.fulfill({ status: 200, contentType: 'application/json', headers: { 'access-control-allow-origin': '*' }, body: JSON.stringify({ results: [
+      { redirect_url: 'https://www.adzuna.fr/land/ad/1111111111', title: 'Chargé de clientèle H/F', company: { display_name: 'OMEGA' }, location: { display_name: 'Lyon, Rhône' }, description: 'Relation client, Salesforce et Excel au quotidien. '.repeat(6), contract_type: 'permanent', salary_min: 26000, created: '2026-11-30T08:00:00Z' },
+      { redirect_url: 'https://www.adzuna.fr/land/ad/2222222222', title: 'Conseiller clientèle', company: { display_name: 'PETITSALAIRE' }, location: { display_name: 'Lyon' }, description: 'Accueil. '.repeat(30), salary_min: 15000, created: '2026-11-30T08:00:00Z' }
+    ] }) });
+  });
   await page.click('#nav-veille');
   await page.click('#ajout-recherche');
-  await page.fill('#r0-mots', 'chargé de clientèle');
-  await page.fill('#r0-lieu', 'Lyon');
+  await page.fill('#r0-intitules', 'chargé de clientèle\nconseiller clientèle');
   await page.fill('#r0-exclure', 'alternance');
+  await page.fill('#r0-salaire', '1800');
   prochaine = () => reponseApi({ offres: [
     { titre: 'Chargé de clientèle H/F', entreprise: 'OMEGA', lieu: 'Lyon', url: 'https://fr.indeed.com/viewjob?jk=abcdef123456', date: '' },
     { titre: 'Même offre, autre lien', entreprise: 'OMEGA', lieu: 'Lyon', url: 'https://fr.indeed.com/rc/clk?jk=abcdef123456', date: '' },
@@ -285,28 +296,46 @@ function reponseApi(obj) {
   const nv = requetes.length;
   await page.click('#veille-lancer');
   await page.waitForSelector('#veille-bilan');
+  assert.equal(appelsAdzuna.length, 2, 'une requête Adzuna par intitulé');
+  assert.match(appelsAdzuna[0], /app_id=ID-TEST&app_key=CLE-TEST.*what=charg%C3%A9%20de%20client%C3%A8le.*salary_min=21600/);
   const reqVeille = requetes[nv].corps;
-  const outilRecherche = reqVeille.tools.find(t => t.type === 'web_search_20260209');
-  assert.ok(outilRecherche.allowed_domains.includes('indeed.fr'), 'recherche limitée aux sites choisis');
-  assert.match(reqVeille.messages[0].content, /chargé de clientèle/);
-  assert.equal(await page.locator('#liste-offres .offre-trouvee').count(), 2, 'doublon, page de recherche et mot exclu écartés');
-  assert.equal(await page.textContent('#pastille-veille'), '2');
+  assert.ok(reqVeille.tools.find(t => t.type === 'web_search_20260209').allowed_domains.includes('indeed.fr'), 'recherche IA limitée aux sites choisis');
+  await page.click('#filtre-toutes');
+  const titres = await page.locator('#liste-offres .offre-trouvee b').allTextContents();
+  assert.deepEqual(titres.sort(), ['Chargé de clientèle H/F', 'Conseiller clientèle'], 'salaire trop bas, alternance, page de recherche et doublons écartés : ' + titres.join(' | '));
+  assert.match(await page.textContent('#liste-offres'), /Aussi sur Indeed/, 'même offre trouvée sur Adzuna et Indeed regroupée');
+  assert.match(await page.textContent('#veille-bilan'), /écartée/);
+  assert.match(await page.textContent('#resume-jour'), /Aujourd'hui : \d offre\(s\) pertinente\(s\)/);
+  const notes = await page.locator('#liste-offres .note-offre').allTextContents();
+  assert.ok(notes.every(n => /^\d+$/.test(n)), 'chaque offre a une note');
+  await page.click('#filtre-pertinentes');
   await page.screenshot({ path: path.join(CAPTURES, '7-veille.png') });
-  await page.locator('#liste-offres .offre-trouvee').nth(1).locator('text=Ignorer').click();
-  assert.equal(await page.locator('#liste-offres .offre-trouvee').count(), 1);
+  etape('Veille : Adzuna + IA, filtres (salaire, exclusion), doublons entre sites, note, résumé OK');
+
+  // Ignorer avec raison → filtre proposé
+  await page.click('#filtre-toutes');
+  const sigma = page.locator('#liste-offres .offre-trouvee', { hasText: 'SIGMA' });
+  await sigma.locator('text=Ignorer').click();
+  await sigma.locator('text=Entreprise').click();
+  await page.waitForSelector('#filtres-proposes');
+  assert.match(await page.textContent('#filtres-proposes'), /SIGMA/);
+  await page.click('#filtres-proposes >> text=Oui');
+  assert.equal(await page.inputValue('#veille-noire'), 'SIGMA');
+  etape('Ignorer avec raison → filtre proposé et ajouté OK');
+
   prochaine = () => reponseApi(Object.assign(generation(ids), { entreprise: 'OMEGA' }));
   await page.click('#liste-offres >> text=Préparer la candidature');
   await page.waitForSelector('#indicateur-page');
   assert.match(await page.textContent('h1'), /OMEGA/);
+  const derniere = requetes[requetes.length - 1].corps.messages[0].content;
+  assert.match(derniere, /Salesforce et Excel au quotidien/, "la description venue d'Adzuna sert directement à la candidature");
+  // Relancer : rien de nouveau
   await page.click('#nav-veille');
-  assert.match(await page.textContent('#filtre-ignoree'), /Ignorées \(1\)/);
-  // relancer : rien de nouveau
-  const nv2 = requetes.length;
+  prochaine = () => reponseApi({ offres: [] });
   await page.click('#veille-lancer');
-  await page.waitForFunction((n) => !document.querySelector('#veille-progression'), nv2);
-  await page.waitForSelector('#veille-bilan');
-  assert.match(await page.textContent('#veille-bilan'), /0 nouvelle/);
-  etape('Veille web (IA) : sites choisis, doublons et exclusions écartés, candidature créée OK');
+  await page.waitForFunction(() => !document.querySelector('#veille-progression') && document.querySelector('#veille-bilan'));
+  assert.match(await page.textContent('#veille-bilan'), /— 0 nouvelle/);
+  etape('Candidature depuis une offre + 2e passage sans doublon OK');
 
   // Persistance après rechargement
   await page.reload();

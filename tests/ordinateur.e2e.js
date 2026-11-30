@@ -98,11 +98,12 @@ const SITE = 'http://127.0.0.1:' + PORT + '/tests/fixtures/';
   // Veille : le logiciel lit lui-même une page de résultats (sans clé)
   await page.click('#nav-veille');
   await page.click('#ajout-recherche');
-  await page.fill('#r0-mots', '');
+  await page.fill('#r0-intitules', '');
   await page.fill('#r0-perso', SITE + 'resultats.html');
   await page.fill('#r0-exclure', 'alternance');
   await page.click('#veille-lancer');
   await page.waitForSelector('#veille-bilan', { timeout: 90000 });
+  await page.click('#filtre-toutes');
   const titres = await page.locator('#liste-offres .offre-trouvee b').allTextContents();
   assert.deepEqual(titres.sort(), ['Assistant commercial H/F', 'Assistante ADV H/F', 'Chargé de clientèle B2B'].sort(), 'offres lues, alternance exclue, liens de navigation ignorés');
   await page.click('#veille-lancer');

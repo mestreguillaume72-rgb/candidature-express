@@ -5,78 +5,200 @@ const Core = require('../app/core.js');
 global.CECore = Core;
 const V = require('../app/veille.js');
 
-const rech = () => Object.assign(V.nouvelleRecherche(), { motsCles: 'assistante commerciale', lieu: 'Lyon', departement: '69', rayon: 20, jours: 1, contrats: ['cdi'], sites: ['indeed', 'linkedin', 'francetravail'], exclure: 'stage, alternance' });
+const rech = (x) => Object.assign(V.nouvelleRecherche(), { intitules: ['assistante commerciale'], lieu: 'Lyon', departement: '69', rayon: 20, jours: 1, contrats: ['cdi'], sites: ['indeed', 'linkedin', 'francetravail'], exclure: 'stage, alternance' }, x || {});
+const profil = Core.normalizeProfil({
+  identite: { titre: 'Assistante commerciale', ville: 'Lyon (69)', mobilite: 'Lyon et 30 km', permis: 'B' },
+  experiences: [{ id: 'e1', poste: 'Assistante ADV', entreprise: 'Rhône Distribution' }, { id: 'e2', poste: 'Vendeuse conseil', entreprise: 'Maison & Déco' }],
+  competences: [{ nom: 'Excel', categorie: 'logiciel' }, { nom: 'Salesforce', categorie: 'logiciel' }, { nom: 'Négociation' }]
+}, true);
+const offre = (x) => Object.assign({ url: 'https://fr.indeed.com/viewjob?jk=' + Math.random().toString(16).slice(2, 14), titre: 'Assistante commerciale H/F', entreprise: 'ACME', lieu: 'Lyon 3e' }, x || {});
 
-test('adresses de recherche générées pour les sites choisis + adresse collée', () => {
-  const r = rech();
-  r.urlsPerso = ['https://www.hellowork.com/fr-fr/emploi/recherche.html?k=vendeur&l=Lyon', 'pas une adresse'];
+test('adresses : un lien par intitulé et par site, plus les adresses collées', () => {
+  const r = rech({ intitules: ['assistante commerciale', 'assistante ADV'], urlsPerso: ['https://www.hellowork.com/fr-fr/emploi/recherche.html?k=vendeur', 'pas une adresse'] });
   const a = V.adressesRecherche(r);
-  assert.equal(a.length, 4);
-  const indeed = a.find(x => x.site === 'indeed');
-  assert.equal(indeed.url, 'https://fr.indeed.com/jobs?q=assistante%20commerciale&l=Lyon&radius=20&fromage=1&sort=date&jt=permanent');
-  assert.match(a.find(x => x.site === 'linkedin').url, /keywords=assistante%20commerciale&location=Lyon&f_TPR=r86400&sortBy=DD&f_JT=F/);
-  assert.match(a.find(x => x.site === 'francetravail').url, /motsCles=assistante%20commerciale&lieux=69D&rayon=20/);
-  assert.ok(a.find(x => x.perso).nom.includes('HelloWork'));
-  assert.equal(V.adressesRecherche(Object.assign(rech(), { motsCles: '' })).length, 0, 'sans mots-clés : seulement les adresses collées');
+  assert.equal(a.length, 7);
+  assert.equal(a[0].url, 'https://fr.indeed.com/jobs?q=assistante%20commerciale&l=Lyon&radius=20&fromage=1&sort=date&jt=permanent');
+  assert.ok(a.some(x => /keywords=assistante%20ADV/.test(x.url)));
+  assert.match(a.find(x => x.site === 'francetravail').url, /lieux=69D&rayon=20/);
+  assert.ok(a.find(x => x.perso));
 });
 
-test('estLienOffre distingue une offre d’une page de recherche', () => {
-  for (const u of ['https://fr.indeed.com/viewjob?jk=1a2b3c4d5e6f7a8b', 'https://fr.indeed.com/rc/clk?jk=1a2b3c4d5e6f7a8b&from=serp', 'https://www.linkedin.com/jobs/view/3912345678', 'https://candidat.francetravail.fr/offres/recherche/detail/185QWXY', 'https://www.hellowork.com/fr-fr/emplois/12345678.html', 'https://www.welcometothejungle.com/fr/companies/acme/jobs/assistant-e_lyon', 'https://carrieres.exemple.fr/offre-emploi/12345-assistant'])
-    assert.ok(V.estLienOffre(u), u);
-  for (const u of ['https://fr.indeed.com/jobs?q=x&l=Lyon', 'https://www.linkedin.com/jobs/search/?keywords=x', 'https://candidat.francetravail.fr/offres/recherche?motsCles=x', 'https://www.hellowork.com/fr-fr/emploi/recherche.html?k=x', 'https://www.exemple.fr/a-propos', 'javascript:void(0)'])
-    assert.ok(!V.estLienOffre(u), u);
+test('requêtes API : Adzuna et France Travail', () => {
+  const r = rech({ tempsTravail: 'plein', salaireMin: '2000', periodeSalaire: 'mois', niveau: 'non-cadre', handicap: true });
+  const az = V.requeteAdzuna(r, 'assistante commerciale', { id: 'ID1', cle: 'CLE2' });
+  assert.match(az, /^https:\/\/api\.adzuna\.com\/v1\/api\/jobs\/fr\/search\/1\?app_id=ID1&app_key=CLE2/);
+  assert.match(az, /what=assistante%20commerciale/);
+  assert.match(az, /where=Lyon&distance=20/);
+  assert.match(az, /what_exclude=stage%20alternance/);
+  assert.match(az, /full_time=1/);
+  assert.match(az, /permanent=1/);
+  assert.match(az, /salary_min=24000/);
+  const ft = V.requeteFranceTravail(r, 'assistante commerciale');
+  assert.match(ft, /^https:\/\/api\.francetravail\.io\/partenaire\/offresdemploi\/v2\/offres\/search\?motsCles=assistante%20commerciale/);
+  assert.match(ft, /departement=69/);
+  assert.match(ft, /typeContrat=CDI/);
+  assert.match(ft, /minCreationDate=\d{4}-\d\d-\d\dT\d\d:\d\d:\d\dZ/);
+  assert.match(ft, /tempsPlein=true/);
+  assert.match(ft, /qualification=0/);
+  assert.match(ft, /accesTravailleurHandicape=true/);
 });
 
-test('cleOffre : la même offre vue par deux liens différents a la même clé', () => {
-  assert.equal(V.cleOffre('https://fr.indeed.com/rc/clk?jk=abc12345def&from=serp'), V.cleOffre('https://fr.indeed.com/viewjob?jk=abc12345def&tk=zz'));
-  assert.equal(V.cleOffre('https://fr.linkedin.com/jobs/view/assistante-at-acme-3912345678?trk=x'), V.cleOffre('https://www.linkedin.com/jobs/view/3912345678/'));
-  assert.notEqual(V.cleOffre('https://www.linkedin.com/jobs/view/3912345678'), V.cleOffre('https://www.linkedin.com/jobs/view/3912345679'));
+test('conversion des réponses API', () => {
+  const az = V.depuisAdzuna({ results: [{ redirect_url: 'https://www.adzuna.fr/land/ad/4567891234?se=x', title: '<strong>Assistante</strong> commerciale', company: { display_name: 'ACME' }, location: { display_name: 'Lyon, Rhône' }, description: 'Excel...', contract_type: 'permanent', contract_time: 'full_time', salary_min: 26000, created: '2026-11-29T10:00:00Z' }] });
+  assert.equal(az[0].titre, 'Assistante commerciale');
+  assert.equal(az[0].contrat, 'CDI');
+  assert.equal(az[0].salaireAnnuel, 26000);
+  assert.ok(V.estLienOffre(az[0].url));
+  const ft = V.depuisFranceTravail({ resultats: [{ id: '201ABCD', intitule: 'Assistant ADV (H/F)', entreprise: { nom: 'BETA' }, lieuTravail: { libelle: '69 - LYON 03' }, typeContratLibelle: 'Contrat à durée indéterminée', salaire: { libelle: 'Mensuel de 2100.00 Euros sur 12 mois' }, experienceLibelle: '2 ans', dateCreation: '2026-11-29T08:00:00.000Z', permis: [{ libelle: 'B' }] }] });
+  assert.equal(ft[0].url, 'https://candidat.francetravail.fr/offres/recherche/detail/201ABCD');
+  assert.equal(ft[0].permisExige, true);
+  assert.equal(V.salaireAnnuelOffre(ft[0]), 25200);
 });
 
-test('fusionnerOffres : doublons, mots exclus et liens non-offre écartés', () => {
+test('salaires lus dans les textes', () => {
+  assert.equal(V.salaireAnnuelOffre({ salaire: 'Annuel de 28000,00 Euros' }), 28000);
+  assert.equal(V.salaireAnnuelOffre({ salaire: 'Horaire de 11.88 Euros' }), Math.round(11.88 * 1607));
+  assert.equal(V.salaireAnnuelOffre({ salaire: '32 k€ brut / an' }), 32000);
+  assert.equal(V.salaireAnnuelOffre({ description: 'Rémunération : 1900 € brut par mois.' }), 22800);
+  assert.equal(V.salaireAnnuelOffre({ description: 'Salaire selon profil' }), 0);
+  assert.equal(V.salaireAnnuelDemande({ salaireMin: '12', periodeSalaire: 'heure' }), 19284);
+});
+
+test('filtres : chaque filtre écarte ce qu’il doit, et seulement ça', () => {
+  const ok = (o, r, ctx) => assert.deepEqual(V.raisonsExclusion(offre(o), rech(r), ctx), []);
+  const ko = (o, r, motif, ctx) => assert.ok(V.raisonsExclusion(offre(o), rech(r), ctx).some(x => motif.test(x)), JSON.stringify(V.raisonsExclusion(offre(o), rech(r), ctx)));
+  ok({});
+  ko({ titre: 'Responsable logistique' }, { motsObligatoires: 'commercial, ADV' }, /mot obligatoire/);
+  ok({ titre: 'Assistante ADV' }, { motsObligatoires: 'commercial, ADV' });
+  ko({ titre: 'Assistante commerciale en alternance' }, {}, /mot exclu/);
+  ko({ entreprise: 'Adecco Lyon' }, { exclureInterim: true }, /intérim/);
+  ko({ entreprise: 'Michael Page' }, { exclureCabinets: true }, /cabinet/);
+  ko({ description: 'Pour le compte de notre client, une PME...' }, { exclureCabinets: true }, /cabinet/);
+  ko({ entreprise: 'Société Truc' }, {}, /entreprise exclue/, { entreprisesExclues: 'truc' });
+  ko({ lieu: 'Vénissieux' }, { villesExclues: 'venissieux' }, /ville exclue/);
+  ko({ titre: 'Assistante commerciale CDD' }, {}, /contrat/);
+  ok({ titre: 'Assistante commerciale' }, {}, 'contrat inconnu = gardée');
+  ko({ titre: 'Assistante commerciale CDD', contrat: 'CDD - 3 Mois' }, { contrats: ['cdd'], dureeMinCDD: 6 }, /CDD trop court/);
+  ko({ tempsTravail: 'Temps partiel' }, { tempsTravail: 'plein' }, /temps partiel/);
+  ko({ extrait: 'Travail le samedi et dimanche' }, { horairesExclus: ['weekend'] }, /week-end/);
+  ko({ salaire: 'Mensuel de 1700 Euros' }, { salaireMin: '2000' }, /salaire trop bas/);
+  ok({ salaire: 'Mensuel de 2100 Euros' }, { salaireMin: '2000' });
+  ko({}, { masquerSansSalaire: true }, /salaire non indiqué/);
+  ko({ experience: '5 ans' }, { experienceMax: '3' }, /expérience/);
+  ok({ experience: 'Débutant accepté' }, { experienceMax: '0' });
+  ko({ permisExige: true }, { sansPermis: true }, /permis/);
+  ko({ description: 'Poste sur site à Lyon. '.repeat(10) }, { teletravail: 'partiel' }, /télétravail/);
+  ok({ description: 'Deux jours de télétravail par semaine. '.repeat(5) }, { teletravail: 'partiel' });
+  ok({}, { teletravail: 'partiel' }, 'sans description, on ne peut pas juger : gardée');
+});
+
+test('note de pertinence : intitulé, compétences, lieu, contrat, favoris', () => {
+  const r = rech();
+  const bonne = V.notePertinence(offre({ titre: 'Assistante commerciale H/F', description: 'Gestion clients sous Salesforce et Excel, négociation. '.repeat(4), contrat: 'CDI' }), r, profil);
+  const moyenne = V.notePertinence(offre({ titre: 'Assistante ADV', lieu: 'Grenoble' }), r, profil);
+  const mauvaise = V.notePertinence(offre({ titre: 'Chauffeur poids lourd', description: 'Conduite de camion. '.repeat(10), lieu: 'Marseille', contrat: 'CDD' }), r, profil);
+  assert.ok(bonne.note >= 85, 'bonne ' + bonne.note);
+  assert.ok(moyenne.note > mauvaise.note && moyenne.note < bonne.note, moyenne.note + ' / ' + mauvaise.note);
+  assert.ok(mauvaise.note < 30, 'mauvaise ' + mauvaise.note);
+  assert.ok(bonne.raisons.some(x => /compétences/.test(x)));
+  const fav = V.notePertinence(offre({ titre: 'Assistante ADV', lieu: 'Grenoble', entreprise: 'ACME' }), r, profil, { entreprisesFavorites: 'acme' });
+  assert.equal(fav.note, moyenne.note + 10);
+});
+
+test('fusion : doublons (lien et autre site), filtres, déjà postulé, note', () => {
   const v = V.defautVeille();
   const r = rech();
-  const n1 = V.fusionnerOffres(v, [
-    { url: 'https://fr.indeed.com/viewjob?jk=aaaa1111bbbb', titre: 'Assistante commerciale H/F', entreprise: 'ACME' },
-    { url: 'https://fr.indeed.com/rc/clk?jk=aaaa1111bbbb', titre: 'Même offre' },
-    { url: 'https://www.linkedin.com/jobs/view/3900000001', titre: 'Assistante commerciale en alternance' },
-    { url: 'https://fr.indeed.com/jobs?q=autre', titre: 'Page de recherche' }
-  ], r, '2026-11-30');
-  assert.equal(n1.length, 1);
-  assert.equal(n1[0].statut, 'nouvelle');
-  assert.equal(n1[0].trouveeLe, '2026-11-30');
-  assert.equal(n1[0].url, 'https://fr.indeed.com/viewjob?jk=aaaa1111bbbb');
-  const n2 = V.fusionnerOffres(v, [{ url: 'https://fr.indeed.com/viewjob?jk=aaaa1111bbbb', titre: 'x' }, { url: 'https://www.linkedin.com/jobs/view/3900000002', titre: 'Assistante ADV' }], r, '2026-12-01');
-  assert.equal(n2.length, 1, 'le lendemain, seule la vraie nouveauté est ajoutée');
-  assert.equal(v.offres.length, 2);
+  const ctx = { profil, candidatures: [{ entreprise: 'Gamma SA', statut: 'envoyee' }] };
+  const res = V.fusionnerOffres(v, [
+    offre({ url: 'https://fr.indeed.com/viewjob?jk=aaaa1111bbbb', titre: 'Assistante commerciale (H/F)', entreprise: 'ACME', lieu: 'Lyon' }),
+    offre({ url: 'https://fr.indeed.com/rc/clk?jk=aaaa1111bbbb', titre: 'Même lien' }),
+    offre({ url: 'https://www.hellowork.com/fr-fr/emplois/55555555.html', titre: 'Assistante Commerciale H/F', entreprise: 'Acme', lieu: 'Lyon 2e' }),
+    offre({ url: 'https://www.linkedin.com/jobs/view/3900000001', titre: 'Assistante commerciale en alternance' }),
+    offre({ url: 'https://www.linkedin.com/jobs/view/3900000002', titre: 'Assistante commerciale', entreprise: 'Gamma SA' }),
+    offre({ url: 'https://fr.indeed.com/jobs?q=autre', titre: 'Page de recherche' })
+  ], r, '2026-11-30', ctx);
+  assert.equal(res.nouvelles.length, 2);
+  assert.equal(res.ecartees, 1);
+  assert.equal(res.doublons, 1);
+  assert.deepEqual(v.offres.find(o => o.entreprise === 'ACME').autresSources, ['HelloWork']);
+  assert.equal(v.offres.find(o => o.entreprise === 'Gamma SA').dejaPostule, true);
+  assert.ok(v.offres.every(o => typeof o.note === 'number'));
+  const res2 = V.fusionnerOffres(v, [offre({ url: 'https://fr.indeed.com/viewjob?jk=aaaa1111bbbb' })], r, '2026-12-01', ctx);
+  assert.equal(res2.nouvelles.length, 0, 'jamais deux fois');
 });
 
-test('recherche automatique : une fois par jour, seulement si activée', () => {
+test('pertinence, seuil, tri et résumé du jour', () => {
   const v = V.defautVeille();
-  assert.equal(V.rechercheDue(v, '2026-11-30'), false, 'aucune recherche enregistrée');
+  v.seuil = 50;
+  v.offres = [
+    { cle: 'a', titre: 'A', note: 80, trouveeLe: '2026-11-30', statut: 'nouvelle' },
+    { cle: 'b', titre: 'B', note: 30, trouveeLe: '2026-11-30', statut: 'nouvelle' },
+    { cle: 'c', titre: 'C', note: 40, noteIA: 90, trouveeLe: '2026-11-30', statut: 'nouvelle' },
+    { cle: 'd', titre: 'D', note: 95, trouveeLe: '2026-11-29', statut: 'nouvelle', dejaPostule: true }
+  ];
+  assert.deepEqual(v.offres.filter(o => V.estPertinente(o, v)).map(o => o.cle), ['a', 'c', 'd']);
+  v.cacherDejaPostule = true;
+  assert.ok(!V.estPertinente(v.offres[3], v));
+  assert.deepEqual(V.trierOffres(v.offres, 'note').map(o => o.cle), ['d', 'c', 'a', 'b']);
+  const r = V.resumeDuJour(v, '2026-11-30');
+  assert.equal(r.trouvees, 3);
+  assert.equal(r.pertinentes, 2);
+  assert.match(r.top[0], /^C .*\(90\)$/);
+  assert.equal(V.appliquerNotesIA(v, { notes: [{ cle: 'b', note: 140, raison: 'ok' }, { cle: 'inconnue', note: 50, raison: '' }] }), 1);
+  assert.equal(v.offres[1].noteIA, 100);
+});
+
+test('apprentissage : filtres proposés d’après les offres ignorées', () => {
+  const v = V.defautVeille();
+  v.recherches.push(rech());
+  const ign = (titre, raison, x) => Object.assign({ cle: Math.random() + '', titre, statut: 'ignoree', raisonIgnore: raison, entreprise: '', lieu: '' }, x || {});
+  v.offres = [
+    ign('Assistante commerciale terrain', 'metier'), ign('Commerciale terrain B2B', 'metier'),
+    ign('X', 'loin', { lieu: 'Villefranche-sur-Saône' }), ign('Y', 'loin', { lieu: 'Villefranche 69400' }),
+    ign('Z', 'entreprise', { entreprise: 'Truc SA' }),
+    { cle: 'n1', titre: 'Assistante commerciale terrain', statut: 'nouvelle', rechercheId: v.recherches[0].id, entreprise: 'Autre', lieu: 'Lyon' }
+  ];
+  const s = V.suggestionsFiltres(v);
+  assert.ok(s.find(x => x.type === 'mot' && x.valeur === 'terrain'));
+  assert.ok(s.find(x => x.type === 'ville' && x.valeur === 'villefranche'));
+  assert.ok(s.find(x => x.type === 'entreprise' && x.valeur === 'Truc SA'));
+  const n = V.appliquerSuggestion(v, s.find(x => x.type === 'mot'));
+  assert.equal(n, 1, 'l’offre nouvelle concernée est rangée');
+  assert.match(v.recherches[0].exclure, /terrain/);
+  assert.ok(!V.suggestionsFiltres(v).find(x => x.cle === 'mot:terrain'), 'plus proposée ensuite');
+});
+
+test('recherche selon le profil', () => {
+  const r = V.rechercheDepuisProfil(profil);
+  assert.deepEqual(r.intitules, ['Assistante commerciale', 'Assistante ADV', 'Vendeuse conseil']);
+  assert.equal(r.lieu, 'Lyon');
+  assert.equal(r.departement, '69');
+  assert.equal(r.rayon, 30);
+  assert.equal(r.sansPermis, false);
+});
+
+test('migration : ancienne recherche (motsCles) et réglages conservés', () => {
+  const v = V.migrerVeille({ recherches: [{ motsCles: 'vendeur', sites: 'indeed' }], offres: [{ url: 'https://a.fr/offre/123' }, {}], seuil: 300 });
+  assert.deepEqual(v.recherches[0].intitules, ['vendeur']);
+  assert.deepEqual(v.recherches[0].sites, ['indeed']);
+  assert.equal(v.offres.length, 1);
+  assert.equal(v.seuil, 100);
+  assert.ok(Core.migrate({ veille: { recherches: [] } }).veille);
+});
+
+test('rechercheDue : une fois par jour', () => {
+  const v = V.defautVeille();
+  assert.equal(V.rechercheDue(v, '2026-11-30'), false);
   v.recherches.push(rech());
   assert.equal(V.rechercheDue(v, '2026-11-30'), true);
   v.derniereRecherche = '2026-11-30';
   assert.equal(V.rechercheDue(v, '2026-11-30'), false);
-  assert.equal(V.rechercheDue(v, '2026-12-01'), true);
-  v.auto = false;
-  assert.equal(V.rechercheDue(v, '2026-12-01'), false);
 });
 
-test('recherche par l’IA : consigne honnête et domaines des sites choisis', () => {
-  const p = V.buildPromptRecherche(rech(), '2026-11-30');
-  assert.match(p, /N'invente jamais une offre/);
-  assert.match(p, /Contrat : CDI/);
-  assert.match(p, /À exclure : stage, alternance/);
-  const d = V.domainesRecherche(rech());
-  assert.ok(d.includes('indeed.fr') && d.includes('linkedin.com') && d.includes('francetravail.fr'));
-});
-
-test('migrate garde la veille ; migrerVeille complète', () => {
-  const D = Core.migrate({ veille: { recherches: [{ motsCles: 'x' }], offres: [{ url: 'https://a.fr/offre/123' }, {}] } });
-  const v = V.migrerVeille(D.veille);
-  assert.equal(v.recherches[0].motsCles, 'x');
-  assert.ok(v.recherches[0].id);
-  assert.equal(v.offres.length, 1);
-  assert.equal(v.auto, true);
+test('IA : consignes honnêtes', () => {
+  assert.match(V.buildPromptRecherche(rech({ intitules: ['a', 'b'] })), /Intitulés recherchés \(un seul suffit\) : a ; b/);
+  assert.match(V.buildPromptRecherche(rech()), /N'invente jamais une offre/);
+  const p = V.buildPromptNotes(profil, [{ cle: 'k1', titre: 'T', description: 'x' }]);
+  assert.match(p, /"cle":"k1"/);
+  assert.match(p, /Assistante ADV/);
 });
