@@ -1,5 +1,14 @@
 # Journal des versions
 
+## 1.2.0 — annonce en capture d'écran (étape 08)
+- Nouvelle offre : zone « Capture(s) d'écran de l'annonce » (choisir, glisser-déposer ou
+  coller avec Cmd+V / Ctrl+V, jusqu'à 6 captures, PDF accepté). L'application lit le texte
+  de l'annonce puis génère le CV et la lettre comme d'habitude.
+- Avec une IA branchée : l'IA recopie fidèlement l'annonce (sans rien inventer) ; si l'image
+  ne montre pas une annonce, message clair. Si l'IA ne sait pas lire les images (ex. IA perso),
+  ou en mode sans clé : reconnaissance du texte sur l'appareil, sans Internet.
+- Dans une candidature existante : bouton « Lire la capture et ajouter son texte ».
+
 ## 1.1.0 — toutes les pages, recherche sans intitulé, lecture des offres (étape 08)
 - Recherche : toutes les pages de résultats sont lues, une par une, jusqu'à la dernière
   (arrêt automatique quand une page n'apporte plus d'offre nouvelle, est vide ou bloquée).

@@ -5,7 +5,7 @@
 (function (root) {
   'use strict';
 
-  var VERSION = '1.1.0';
+  var VERSION = '1.2.0';
 
   var MODELES = [
     { id: 'claude-opus-5-5', nom: 'Claude Opus 5.5 (meilleure qualité)', entree: 4, sortie: 20 },
@@ -261,6 +261,27 @@
   var SCHEMA_LETTRE = obj({ objet: S, corps: S });
 
   // ---------- Consignes envoyées à l'IA ----------
+  // ---------- Capture d'écran d'une annonce ----------
+  var SCHEMA_TRANSCRIPTION = obj({ estOffre: { type: 'boolean' }, texte: S, raison: S });
+  function buildTranscriptionOffrePrompt(nbImages) {
+    return [
+      "Les " + (nbImages > 1 ? nbImages + ' images ci-dessus sont des captures d\'écran' : "image ci-dessus est une capture d'écran") + " d'une annonce d'offre d'emploi (téléphone ou ordinateur).",
+      "Recopie FIDÈLEMENT tout le texte de l'annonce, dans l'ordre de lecture, en suivant les captures dans l'ordre : intitulé du poste, entreprise, lieu, numéro ou référence de l'offre, site où elle est publiée, date, type de contrat, durée, horaires, salaire, missions, profil recherché, compétences, avantages, comment postuler.",
+      "RÈGLES : n'invente rien, ne résume pas, ne corrige pas les chiffres. Ignore les menus, publicités, boutons (« Postuler », « Se connecter »…) et les autres offres suggérées. Un mot illisible : écris [illisible]. Si une même partie apparaît sur deux captures (défilement), ne la recopie qu'une fois.",
+      "estOffre = false si les images ne montrent pas d'annonce d'emploi lisible (raison : pourquoi, en une phrase). Sinon raison = \"\".",
+      'Réponds UNIQUEMENT avec un objet JSON : {"estOffre":true,"texte":"…","raison":""}'
+    ].join('\n');
+  }
+  // Ajoute le texte lu sur une capture au texte déjà collé (sans le recopier deux fois).
+  function fusionnerTexteOffre(existant, ajout) {
+    existant = String(existant || '').trim(); ajout = String(ajout || '').trim();
+    if (!ajout) return existant;
+    if (!existant) return ajout;
+    var norme = function (t) { return t.toLowerCase().replace(/\s+/g, ' '); };
+    if (norme(existant).indexOf(norme(ajout)) >= 0) return existant;
+    return existant + '\n\n— Texte lu sur la capture d\'écran —\n' + ajout;
+  }
+
   function buildImportPrompt(texteCV) {
     return [
       "Tu reçois le texte brut d'un CV (extrait d'un fichier Word ou PDF). Range son contenu dans la structure demandée.",
@@ -787,6 +808,7 @@
 
   var api = {
     VERSION: VERSION, SITES_EMPLOI: SITES_EMPLOI, analyserUrl: analyserUrl, lienDansTexte: lienDansTexte, MODELES: MODELES, STATUTS: STATUTS, NIVEAUX_LANGUE: NIVEAUX_LANGUE, LIMITES: LIMITES,
+    SCHEMA_TRANSCRIPTION: SCHEMA_TRANSCRIPTION, buildTranscriptionOffrePrompt: buildTranscriptionOffrePrompt, fusionnerTexteOffre: fusionnerTexteOffre,
     SCHEMA_IMPORT: SCHEMA_IMPORT, SCHEMA_GENERATION: SCHEMA_GENERATION, SCHEMA_LETTRE: SCHEMA_LETTRE,
     uid: uid, emptyProfil: emptyProfil, completerProfil: completerProfil, completude: completude, defaultData: defaultData, migrate: migrate, normalizeProfil: normalizeProfil,
     parseJSONLenient: parseJSONLenient, buildImportPrompt: buildImportPrompt, buildGenerationPrompt: buildGenerationPrompt,

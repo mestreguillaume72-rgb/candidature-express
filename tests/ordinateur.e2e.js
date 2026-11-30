@@ -91,6 +91,7 @@ const SITE = 'http://127.0.0.1:' + PORT + '/tests/fixtures/';
   await page.click('#manuel-valider');
   await page.waitForSelector('#indicateur-page.bon');
 
+
   await page.click('#cv-pdf');
   await page.waitForSelector('.notif.ok');
   const pdf = path.join(dossier, 'CV-Camille-Martin-ACME-Services.pdf');
@@ -216,6 +217,19 @@ const SITE = 'http://127.0.0.1:' + PORT + '/tests/fixtures/';
   await new Promise(r => setTimeout(r, 500));
   assert.equal(appli.windows().length, 1, 'les liens externes partent dans le navigateur habituel');
   await page.screenshot({ path: path.join(__dirname, 'captures', '6-ordinateur.png') });
+
+  // Annonce en capture d'écran, sans clé : texte reconnu dans le logiciel (fichiers locaux, sans Internet)
+  await page.evaluate(() => { CEApp.donnees().reglages.mode = 'manuel'; CEApp.rendre(); });
+  await page.click('#nav-candidatures');
+  await page.setInputFiles('#nouvelles-captures-fichier', path.join(__dirname, 'fixtures/capture-annonce.png'));
+  await page.click('#btn-creer');
+  await page.waitForSelector('#manuel-prompt', { timeout: 120000 });
+  const promptCap = await page.inputValue('#manuel-prompt');
+  assert.match(promptCap, /GAMMA/i, 'texte de la capture reconnu dans le logiciel');
+  assert.match(promptCap, /CACES/i);
+  await page.click('.modal button:has-text("Annuler")');
+  await page.waitForSelector('#manuel-prompt', { state: 'detached' });
+  etape("Annonce en capture d'écran : texte reconnu dans le logiciel (sans clé, sans Internet)");
 
   assert.deepEqual(erreurs, [], 'aucune erreur JavaScript');
   await appli.close();

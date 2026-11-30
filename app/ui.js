@@ -587,11 +587,83 @@
   // ---------- Vue : candidatures ----------
   function profilVide() { return !D.profil.experiences.length && !D.profil.formations.length; }
 
+  // Met à jour le texte d'avancement sans redessiner toute la page.
+  function majEtape(c, t) {
+    c.etape = t;
+    document.querySelectorAll('[data-etape]').forEach(el => { if (el.getAttribute('data-etape') === c.id) el.textContent = t; });
+  }
+
+  // Capture(s) d'écran de l'annonce → texte de l'annonce de la candidature.
+  async function lireCapturesPour(c, fichiers) {
+    if (etat.occupe[c.id] || !fichiers.length) return false;
+    etat.occupe[c.id] = true;
+    c.erreur = '';
+    c.etape = "Lecture de la capture d'écran…";
+    rendre();
+    try {
+      const res = await AI.lireCapturesOffre(D.reglages, fichiers, (t) => majEtape(c, t));
+      c.texteOffre = Core.fusionnerTexteOffre(c.texteOffre, res.texte);
+      c.offreDepuisCapture = true;
+      return true;
+    } catch (e) {
+      c.erreur = e.message || String(e);
+      return false;
+    } finally {
+      delete c.etape;
+      delete etat.occupe[c.id];
+      sauver(true);
+      rendre();
+    }
+  }
+
+  // Zone « capture(s) d'écran de l'annonce » : choisir, glisser-déposer ou coller (Cmd/Ctrl+V).
+  function zoneCaptures(id, cibleCollage) {
+    let fichiers = [];
+    const entree = h('input', { type: 'file', id: id + '-fichier', multiple: true, accept: 'image/*,.jpg,.jpeg,.png,.webp,.pdf,application/pdf,.docx,.txt' });
+    const apercus = h('div', { class: 'captures-apercus', id: id + '-apercus' });
+    const zone = h('label', { class: 'depot depot-compact', for: id + '-fichier', id },
+      h('div', { class: 'depot-icone', 'aria-hidden': 'true' }, '⧉'),
+      h('div', null, h('b', null, "Capture(s) d'écran de l'annonce")),
+      h('div', { class: 'petit' }, "Choisis, glisse ou colle (Cmd+V / Ctrl+V) une ou plusieurs captures : l'application lit le texte et fait le reste. PDF accepté aussi."),
+      entree);
+    const dessiner = () => {
+      apercus.textContent = '';
+      fichiers.forEach((f, i) => {
+        const vignette = h('div', { class: 'capture-vignette' });
+        if (/^image\//.test(f.type)) { const img = h('img', { alt: f.name || 'capture' }); const u = URL.createObjectURL(f); img.onload = () => URL.revokeObjectURL(u); img.src = u; vignette.appendChild(img); }
+        else vignette.appendChild(h('span', { class: 'petit' }, f.name || 'fichier'));
+        vignette.appendChild(croix(() => { fichiers.splice(i, 1); dessiner(); }, 'Retirer cette capture'));
+        apercus.appendChild(vignette);
+      });
+      zone.classList.toggle('rempli', fichiers.length > 0);
+    };
+    const ajouter = (liste) => {
+      Array.from(liste || []).forEach(f => { if (fichiers.length < 6) fichiers.push(f); });
+      if ((liste || []).length && fichiers.length >= 6) notifier('6 captures au plus par annonce.', '');
+      dessiner();
+    };
+    entree.onchange = () => { ajouter(entree.files); entree.value = ''; };
+    zone.addEventListener('dragover', (e) => { e.preventDefault(); zone.classList.add('survol'); });
+    zone.addEventListener('dragleave', () => zone.classList.remove('survol'));
+    zone.addEventListener('drop', (e) => { e.preventDefault(); zone.classList.remove('survol'); ajouter(e.dataTransfer && e.dataTransfer.files); });
+    const surCollage = (e) => {
+      const items = Array.from((e.clipboardData && e.clipboardData.items) || []).filter(it => it.kind === 'file' && /^image\//.test(it.type));
+      if (!items.length) return;
+      e.preventDefault();
+      ajouter(items.map((it, i) => { const f = it.getAsFile(); try { return new File([f], 'capture-collee-' + (fichiers.length + i + 1) + '.png', { type: f.type || 'image/png' }); } catch (err) { return f; } }).filter(Boolean));
+      notifier("Capture collée : elle sera lue à la création.", 'ok');
+    };
+    zone.tabIndex = 0;
+    zone.addEventListener('paste', surCollage);
+    (cibleCollage || []).forEach(el => el && el.addEventListener('paste', surCollage));
+    return { element: h('div', { class: 'champ large' }, zone, apercus), fichiers: () => fichiers.slice(), vider: () => { fichiers = []; dessiner(); } };
+  }
+
   async function generer(c) {
     if (etat.occupe[c.id]) return;
     if (profilVide()) throw new Error("Ton profil est vide : remplis-le d'abord (onglet Mon profil).");
     const api = D.reglages.mode === 'api';
-    if (!api && !String(c.texteOffre || '').trim() && !c.url) throw new Error("Colle le texte de l'annonce.");
+    if (!api && !String(c.texteOffre || '').trim() && !c.url) throw new Error("Colle le texte de l'annonce ou ajoute une capture d'écran.");
     etat.occupe[c.id] = true;
     c.erreur = '';
     rendre();
@@ -617,7 +689,7 @@
       const brut = await AI.tache(D.reglages, prompt, Core.SCHEMA_GENERATION, { lireUrl, titre: 'Générer la candidature' + (c.url ? ' : ' + c.url.slice(0, 60) : ''), maxTokens: 20000 });
       const res = Core.applyGeneration(D.profil, brut, c);
       if (!res.offreLue) {
-        c.erreur = (res.erreurOffre || "L'offre n'a pas pu être lue.") + " Ouvre l'offre, copie son texte et colle-le dans la candidature, puis relance.";
+        c.erreur = (res.erreurOffre || "L'offre n'a pas pu être lue.") + " Ouvre l'offre, copie son texte (ou fais une capture d'écran) et ajoute-le à la candidature, puis relance.";
         c.statut = 'brouillon';
       } else {
         if (!res.cv.experiences.length && D.profil.experiences.length) res.cv = Object.assign(Core.cvComplet(D.profil), { titre: res.cv.titre, accroche: res.cv.accroche });
@@ -660,18 +732,22 @@
     detecter();
     const zTexte = h('textarea', { id: 'nouveau-texte', rows: 5, placeholder: "Intitulé, entreprise, missions, profil recherché…" });
     zTexte.oninput = () => { form.texte = zTexte.value; };
+    const captures = zoneCaptures('nouvelles-captures', [zTexte, zUrls]);
     const zPoints = h('input', { id: 'nouveaux-points', placeholder: 'ex. mon expérience en relation client, ma maîtrise d\'Excel' });
     zPoints.oninput = () => { form.points = zPoints.value; };
     const btn = bouton(api ? 'Créer et générer' : 'Créer la candidature', async () => {
       const urls = Core.extraireUrls(form.urls);
       const texte = form.texte.trim();
-      if (!urls.length && !texte) { notifier("Ajoute l'adresse d'une offre ou colle son texte.", 'erreur'); return; }
-      if (texte && urls.length > 1) { notifier("Le texte collé ne peut aller qu'avec une seule offre. Laisse une seule adresse, ou vide le texte.", 'erreur'); return; }
-      if (!api && !texte) notifier("Mode sans clé : si ChatGPT ou Claude n'arrive pas à ouvrir le lien, colle le texte de l'annonce dans la candidature.");
+      const caps = captures.fichiers();
+      if (!urls.length && !texte && !caps.length) { notifier("Ajoute l'adresse d'une offre, colle son texte ou ajoute une capture d'écran.", 'erreur'); return; }
+      if ((texte || caps.length) && urls.length > 1) { notifier("Le texte collé ou la capture ne peuvent aller qu'avec une seule offre. Laisse une seule adresse.", 'erreur'); return; }
+      if (!api && !texte && !caps.length) notifier("Mode sans clé : si ChatGPT ou Claude n'arrive pas à ouvrir le lien, colle le texte de l'annonce dans la candidature.");
       const liste = (urls.length ? urls : ['']).map(u => ({ id: Core.uid('cand'), url: u, texteOffre: texte, pointsForts: form.points.trim(), entreprise: '', poste: '', lieu: '', creeLe: Core.todayISO(), statut: 'brouillon', dateEnvoi: '', dateRelance: '', notes: '', resultat: null, erreur: '' }));
       D.candidatures = liste.concat(D.candidatures);
+      captures.vider();
       sauver(true);
       rendre();
+      if (caps.length && !(await lireCapturesPour(liste[0], caps))) { aller('detail', liste[0].id); return; }
       if (profilVide()) return;
       for (const c of liste) { await generer(c); }
       if (liste.length === 1) aller('detail', liste[0].id);
@@ -679,6 +755,7 @@
     main.appendChild(carte('Nouvelle(s) offre(s)',
       h('label', { class: 'champ large', for: 'nouvelles-urls' }, h('span', { class: 'titre-champ' }, 'Lien(s) des offres — un par ligne', boutonColler(zUrls)), zUrls),
       sitesDetectes,
+      captures.element,
       h('label', { class: 'champ large', for: 'nouveau-texte' }, h('span', null, api ? "Texte de l'annonce (facultatif, pour une seule offre — utile si le site demande une connexion, comme LinkedIn)" : "Texte de l'annonce (obligatoire en mode sans clé)"), zTexte),
       h('label', { class: 'champ large', for: 'nouveaux-points' }, h('span', null, 'Ce que tu veux mettre en avant (facultatif)'), zPoints),
       h('div', { class: 'ligne' }, btn, api ? h('span', { class: 'petit' }, 'Coût estimé : environ ' + Core.estimerCout(D.reglages.modele, 1).toFixed(2).replace('.', ',') + ' $ par offre. Compte 1 à 2 minutes par offre.') : h('span', { class: 'petit' }, 'Une fenêtre te guidera pour le copier-coller.'))));
@@ -716,7 +793,7 @@
       h('div', { class: 'cand-info' },
         h('b', null, titre),
         h('div', { class: 'petit' }, h('span', { class: 'statut s-' + c.statut }, Core.nomStatut(c.statut)), ' Créée le ' + Core.dateCourte(c.creeLe), c.lieu ? ' · ' + c.lieu : '', ' · ', infoReference(c)),
-        occupe ? h('div', { class: 'petit occupe' }, c.etape || 'Génération en cours… (1 à 2 minutes)') : null,
+        occupe ? h('div', { class: 'petit occupe', 'data-etape': c.id }, c.etape || 'Génération en cours… (1 à 2 minutes)') : null,
         c.erreur ? h('div', { class: 'petit erreur-texte' }, c.erreur) : null),
       h('div', { class: 'outils' },
         c.resultat ? bouton('Ouvrir', () => aller('detail', c.id), { classe: 'principal' }) : null,
@@ -735,12 +812,19 @@
       h('h1', null, [c.poste, c.entreprise].filter(Boolean).join(' — ') || 'Candidature'),
       h('p', null, h('span', { class: 'statut s-' + c.statut }, Core.nomStatut(c.statut)), ' ', infoReference(c), ' ', /^https?:\/\//.test(c.url) ? h('a', { href: c.url, target: '_blank', rel: 'noopener' }, "Voir l'offre") : null)));
     if (c.erreur) main.appendChild(h('div', { class: 'bandeau erreur' }, c.erreur));
-    if (etat.occupe[c.id]) main.appendChild(h('div', { class: 'bandeau', id: 'etape-en-cours' }, c.etape || 'Génération en cours… (1 à 2 minutes)'));
+    if (etat.occupe[c.id]) main.appendChild(h('div', { class: 'bandeau', id: 'etape-en-cours', 'data-etape': c.id }, c.etape || 'Génération en cours… (1 à 2 minutes)'));
 
     if (!r) {
       main.appendChild(carte("Texte de l'offre",
         champ('Adresse', c, 'url', { id: 'd-url' }),
         champ("Texte de l'annonce", c, 'texteOffre', { zone: true, rows: 8, large: true, id: 'd-texte' }),
+        (() => {
+          const z = zoneCaptures('d-captures');
+          return h('div', null, z.element, h('div', { class: 'ligne' }, bouton("Lire la capture et ajouter son texte", async () => {
+            if (!z.fichiers().length) { notifier("Choisis ou colle d'abord une capture d'écran.", 'erreur'); return; }
+            if (await lireCapturesPour(c, z.fichiers())) notifier("Texte de la capture ajouté à l'annonce : vérifie-le, puis génère.", 'ok');
+          }, { id: 'd-lire-captures' })));
+        })(),
         champ('À mettre en avant (facultatif)', c, 'pointsForts', { large: true }),
         h('div', { class: 'ligne' },
           etat.occupe[c.id] ? h('span', { class: 'occupe' }, 'Génération en cours…') : bouton('Générer le CV et la lettre', () => generer(c), { classe: 'principal', id: 'd-generer' }),
