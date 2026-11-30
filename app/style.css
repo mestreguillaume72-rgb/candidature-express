@@ -314,3 +314,20 @@ input[type=range] { padding: 0; }
 }
 #notifs { bottom: 84px; }
 .action-ia > .petit { white-space: nowrap; }
+
+/* ---------- Croix « supprimer », listes modifiables, annuler ---------- */
+.btn-croix { flex: none; width: 30px; height: 30px; border-radius: 50%; border: 1px solid var(--ligne-forte); background: #fff; color: #8a1c1c; font-size: 19px; line-height: 1; font-weight: 600; display: inline-grid; place-items: center; cursor: pointer; padding: 0; transition: background .15s, border-color .15s; }
+.btn-croix:hover { background: var(--erreur-pale); border-color: #e7a3a0; }
+.btn-croix:focus-visible { outline: none; box-shadow: 0 0 0 3px rgba(198,40,40,.25); }
+.saisie-croix { display: flex; gap: 6px; align-items: center; }
+.saisie-croix > input, .saisie-croix > textarea { flex: 1; }
+.liste-editable { margin-bottom: 8px; }
+.liste-editable.large { grid-column: 1 / -1; }
+.champ-titre { font-size: 13px; font-weight: 600; color: #334155; margin-bottom: 6px; }
+.lignes-editables { display: grid; gap: 6px; margin-bottom: 6px; }
+.ligne-editable { display: flex; gap: 6px; align-items: center; }
+.ligne-editable > input { flex: 1; }
+.ligne-editable.ajout > input { border-style: dashed; background: #fbfcfe; }
+.notif { display: flex; align-items: center; gap: 12px; justify-content: space-between; }
+.notif-action { flex: none; background: rgba(255,255,255,.18); color: #fff; border: 1px solid rgba(255,255,255,.5); border-radius: 8px; padding: 4px 10px; font: inherit; font-weight: 700; cursor: pointer; }
+.notif-action:hover { background: rgba(255,255,255,.3); }

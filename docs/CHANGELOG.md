@@ -1,5 +1,13 @@
 # Journal des versions
 
+## 0.8.1 — supprimer et ajouter partout (étape 06, suite)
+- Croix × pour supprimer sur chaque élément : expériences, missions (une par une), formations,
+  compétences, langues, certifications, projets, centres d'intérêt, champs d'identité et
+  accroche, candidatures (liste et suivi), recherches, sites surveillés.
+- Plus de confirmation à chaque fois : suppression immédiate avec bouton « Annuler » pendant
+  8 secondes.
+- « + Ajouter » sous chaque liste (missions, compétences, intérêts) ; Entrée pour ajouter vite.
+
 ## 0.8.0 — assistant et corrections automatiques (étape 06)
 - Assistant intégré (bulle « Assistant ») : discussion avec Claude ou l'IA choisie, qui connaît
   le profil et la candidature ouverte (offre, CV adapté, lettre) ; modifications proposées

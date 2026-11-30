@@ -54,11 +54,66 @@
   window.addEventListener('beforeunload', () => sauver(true));
 
   // ---------- Petits outils d'interface ----------
-  function notifier(msg, type) {
+  function notifier(msg, type, action) {
     const zone = document.getElementById('notifs');
-    const n = h('div', { class: 'notif ' + (type || ''), role: 'status' }, msg);
+    const n = h('div', { class: 'notif ' + (type || ''), role: 'status' }, h('span', null, msg));
+    if (action) {
+      const b = h('button', { type: 'button', class: 'notif-action' }, action.texte);
+      b.onclick = () => { n.remove(); action.faire(); };
+      n.appendChild(b);
+    }
     zone.appendChild(n);
-    setTimeout(() => n.remove(), type === 'erreur' ? 9000 : 4000);
+    setTimeout(() => n.remove(), action ? 8000 : type === 'erreur' ? 9000 : 4000);
+  }
+
+  // Suppression immédiate, avec « Annuler » pendant quelques secondes.
+  function supprimer(description, action) {
+    const avant = JSON.stringify(D);
+    action();
+    sauver(true);
+    rendre();
+    notifier(description + ' supprimé(e).', '', { texte: 'Annuler', faire: () => { D = JSON.parse(avant); D.veille = V.migrerVeille(D.veille); sauver(true); rendre(); notifier('Suppression annulée.', 'ok'); } });
+  }
+  // Petite croix « supprimer ».
+  function croix(action, titre, id) {
+    const b = h('button', { type: 'button', class: 'btn-croix', title: titre || 'Supprimer', 'aria-label': titre || 'Supprimer', id: id || null }, '×');
+    b.onclick = (e) => { e.preventDefault(); e.stopPropagation(); action(); };
+    return b;
+  }
+  // Liste de petits éléments (missions, compétences, intérêts…) : chacun modifiable, avec une croix, et un champ pour ajouter.
+  function listeEditable(label, tableau, opts) {
+    opts = opts || {};
+    const base = opts.id || ('le-' + Math.random().toString(36).slice(2, 7));
+    const conteneur = h('div', { class: 'liste-editable' + (opts.large === false ? '' : ' large'), id: base });
+    const dessiner = (focusFin) => {
+      conteneur.textContent = '';
+      conteneur.appendChild(h('div', { class: 'champ-titre' }, label));
+      const lignes = h('div', { class: 'lignes-editables' });
+      tableau().forEach((valeur, i) => {
+        const inp = h('input', { id: base + '-' + i, value: valeur, 'aria-label': label + ' ' + (i + 1) });
+        inp.addEventListener('input', () => { opts.modifier(i, inp.value); sauver(); });
+        inp.addEventListener('change', () => { if (!inp.value.trim()) { opts.supprimer(i); sauver(); dessiner(); } });
+        lignes.appendChild(h('div', { class: 'ligne-editable' }, inp, croix(() => { const ancien = tableau()[i]; opts.supprimer(i); sauver(true); dessiner(); notifier('« ' + String(ancien).slice(0, 40) + ' » supprimé.', '', { texte: 'Annuler', faire: () => { opts.ajouter(ancien, i); sauver(true); dessiner(); } }); }, 'Supprimer « ' + valeur + ' »', base + '-x-' + i)));
+      });
+      conteneur.appendChild(lignes);
+      const nouveau = h('input', { id: base + '-nouveau', placeholder: opts.placeholder || 'Ajouter…' });
+      const ajouter = () => { const v = nouveau.value.trim(); if (!v) { nouveau.focus(); return; } opts.ajouter(v); sauver(true); dessiner(true); };
+      nouveau.addEventListener('keydown', (e) => { if (e.key === 'Enter') { e.preventDefault(); ajouter(); } });
+      const bAjout = h('button', { type: 'button', class: 'btn petit-btn', id: base + '-ajouter' }, '+ Ajouter');
+      bAjout.onclick = ajouter;
+      conteneur.appendChild(h('div', { class: 'ligne-editable ajout' }, nouveau, bAjout));
+      if (focusFin) setTimeout(() => { const el = document.getElementById(base + '-nouveau'); if (el) el.focus(); }, 0);
+    };
+    dessiner();
+    return conteneur;
+  }
+  // Liste de chaînes dans objet[cle].
+  function listeTextes(label, objet, cle, opts) {
+    return listeEditable(label, () => objet[cle] = objet[cle] || [], Object.assign({
+      modifier: (i, v) => { objet[cle][i] = v.trim(); },
+      supprimer: (i) => { objet[cle].splice(i, 1); },
+      ajouter: (v, i) => { if (i === undefined) objet[cle].push(v); else objet[cle].splice(i, 0, v); }
+    }, opts || {}));
   }
   function aller(vue, candId) {
     if (vue === 'detail' && candId !== undefined && candId !== etat.candId) etat.onglet = 'cv';
@@ -72,8 +127,10 @@
     const id = opts.id || ('f-' + cle + '-' + Math.random().toString(36).slice(2, 7));
     const el = opts.zone ? h('textarea', { id, rows: opts.rows || 3, placeholder: opts.placeholder || '' }) : h('input', { id, type: opts.type || 'text', placeholder: opts.placeholder || '', autocomplete: opts.autocomplete || 'off' });
     el.value = objet[cle] == null ? '' : objet[cle];
-    el.addEventListener('input', () => { objet[cle] = el.value; sauver(); if (opts.apres) opts.apres(el.value); });
-    return h('label', { class: 'champ' + (opts.large ? ' large' : ''), for: id }, h('span', null, label), el);
+    el.addEventListener('input', () => { objet[cle] = el.value; sauver(); if (opts.apres) opts.apres(el.value); if (vider) vider.hidden = !el.value; });
+    const vider = opts.effacable ? croix(() => { const ancien = el.value; el.value = ''; objet[cle] = ''; sauver(true); vider.hidden = true; if (opts.apres) opts.apres(''); notifier(label + ' vidé.', '', { texte: 'Annuler', faire: () => { objet[cle] = ancien; el.value = ancien; vider.hidden = !ancien; sauver(true); if (opts.apres) opts.apres(ancien); } }); }, 'Vider « ' + label + ' »') : null;
+    if (vider) vider.hidden = !el.value;
+    return h('label', { class: 'champ' + (opts.large ? ' large' : '') + (vider ? ' avec-croix' : ''), for: id }, h('span', null, label), vider ? h('div', { class: 'saisie-croix' }, el, vider) : el);
   }
   function lignes(label, objet, cle, opts) {
     opts = opts || {};
@@ -334,13 +391,13 @@
 
     // Identité
     main.appendChild(carte('Identité et coordonnées', h('div', { class: 'grille' },
-      champ('Prénom', idt, 'prenom', { id: 'p-prenom' }), champ('Nom', idt, 'nom', { id: 'p-nom' }),
-      champ('Titre / métier', idt, 'titre', { id: 'p-titre', placeholder: 'ex. Assistante commerciale' }),
-      champ('E-mail', idt, 'email', { type: 'email', id: 'p-email' }), champ('Téléphone', idt, 'telephone', { type: 'tel', id: 'p-tel' }),
-      champ('Ville', idt, 'ville', { id: 'p-ville', placeholder: 'ex. Lyon (69)' }), champ('Adresse (facultatif)', idt, 'adresse', { id: 'p-adresse' }),
-      champ('LinkedIn (facultatif)', idt, 'linkedin'), champ('Site / portfolio (facultatif)', idt, 'site'),
-      champ('Permis', idt, 'permis', { placeholder: 'ex. B, véhiculé' }), champ('Mobilité', idt, 'mobilite', { placeholder: 'ex. Lyon et 30 km' }),
-      champ('Disponibilité', idt, 'disponibilite', { placeholder: 'ex. Immédiate' })),
+      champ('Prénom', idt, 'prenom', { id: 'p-prenom', effacable: true }), champ('Nom', idt, 'nom', { id: 'p-nom', effacable: true }),
+      champ('Titre / métier', idt, 'titre', { id: 'p-titre', effacable: true, placeholder: 'ex. Assistante commerciale' }),
+      champ('E-mail', idt, 'email', { type: 'email', id: 'p-email', effacable: true }), champ('Téléphone', idt, 'telephone', { type: 'tel', id: 'p-tel', effacable: true }),
+      champ('Ville', idt, 'ville', { id: 'p-ville', effacable: true, placeholder: 'ex. Lyon (69)' }), champ('Adresse (facultatif)', idt, 'adresse', { id: 'p-adresse', effacable: true }),
+      champ('LinkedIn (facultatif)', idt, 'linkedin', { effacable: true }), champ('Site / portfolio (facultatif)', idt, 'site', { effacable: true }),
+      champ('Permis', idt, 'permis', { placeholder: 'ex. B, véhiculé', effacable: true }), champ('Mobilité', idt, 'mobilite', { placeholder: 'ex. Lyon et 30 km', effacable: true }),
+      champ('Disponibilité', idt, 'disponibilite', { placeholder: 'ex. Immédiate', effacable: true })),
       blocPhoto(p)));
 
     const etatCorr = h('div', { class: 'etat-import', id: 'etat-correction' });
@@ -368,26 +425,26 @@
           }, { classe: 'principal', id: 'appliquer-corrections' })));
         } catch (e) { etatCorr.className = 'etat-import erreur'; etatCorr.textContent = e.message || String(e); }
       }, { id: 'btn-corriger' })), etatCorr));
-    main.appendChild(carte('Accroche générale', h('p', { class: 'petit' }, 'Quelques phrases qui te présentent. Elle sera réécrite pour chaque offre.'), champ('Accroche', p, 'accroche', { zone: true, rows: 3, large: true, id: 'p-accroche' })));
+    main.appendChild(carte('Accroche générale', h('p', { class: 'petit' }, 'Quelques phrases qui te présentent. Elle sera réécrite pour chaque offre.'), champ('Accroche', p, 'accroche', { zone: true, rows: 3, large: true, id: 'p-accroche', effacable: true })));
 
     // Expériences
     main.appendChild(carte('Expériences professionnelles',
       h('p', { class: 'petit' }, "Mets TOUTES tes expériences, même anciennes ou courtes (stages, intérim, saisonnier). Le CV adapté ne gardera que les plus utiles pour chaque offre."),
       p.experiences.map((x, i) => h('div', { class: 'element' },
         h('div', { class: 'element-tete' }, h('b', null, (x.poste || 'Nouvelle expérience') + (x.entreprise ? ' – ' + x.entreprise : '')),
-          h('div', { class: 'outils' }, bouton('↑', () => { deplacer(p.experiences, i, -1); sauver(); rendre(); }, { titre: 'Monter' }), bouton('↓', () => { deplacer(p.experiences, i, 1); sauver(); rendre(); }, { titre: 'Descendre' }), bouton('Supprimer', () => { p.experiences.splice(i, 1); sauver(); rendre(); }, { confirmer: 'Confirmer ?' }))),
+          h('div', { class: 'outils' }, bouton('↑', () => { deplacer(p.experiences, i, -1); sauver(); rendre(); }, { titre: 'Monter' }), bouton('↓', () => { deplacer(p.experiences, i, 1); sauver(); rendre(); }, { titre: 'Descendre' }), croix(() => supprimer('Expérience « ' + (x.poste || 'sans titre') + ' »', () => p.experiences.splice(i, 1)), 'Supprimer cette expérience', 'exp-x-' + i))),
         h('div', { class: 'grille' },
           champ('Poste', x, 'poste', { id: 'exp-poste-' + i }), champ('Entreprise', x, 'entreprise', { id: 'exp-entreprise-' + i }), champ('Lieu', x, 'lieu'),
           champ('Début', x, 'debut', { placeholder: 'ex. 03/2021', id: 'exp-debut-' + i }), champ('Fin', x, 'fin', { placeholder: 'ex. 06/2024', id: 'exp-fin-' + i }),
           caseACocher('Poste actuel', x, 'enCours')),
-        lignes('Missions et réalisations (une par ligne)', x, 'missions', { rows: 4, id: 'exp-missions-' + i, placeholder: 'Gestion de 120 comptes clients\nMise à jour du fichier clients sous Excel' }))),
+        listeTextes('Missions et réalisations', x, 'missions', { id: 'exp-missions-' + i, placeholder: 'Ajouter une mission (ex. Gestion de 120 comptes clients)' }))),
       bouton('+ Ajouter une expérience', () => { p.experiences.push({ id: Core.uid('exp'), poste: '', entreprise: '', lieu: '', debut: '', fin: '', enCours: false, missions: [] }); sauver(); rendre(); }, { id: 'ajout-exp' })));
 
     // Formations
     main.appendChild(carte('Diplômes et formations',
       p.formations.map((x, i) => h('div', { class: 'element' },
         h('div', { class: 'element-tete' }, h('b', null, x.diplome || 'Nouvelle formation'),
-          h('div', { class: 'outils' }, bouton('↑', () => { deplacer(p.formations, i, -1); sauver(); rendre(); }), bouton('Supprimer', () => { p.formations.splice(i, 1); sauver(); rendre(); }, { confirmer: 'Confirmer ?' }))),
+          h('div', { class: 'outils' }, bouton('↑', () => { deplacer(p.formations, i, -1); sauver(); rendre(); }), croix(() => supprimer('Formation « ' + (x.diplome || 'sans titre') + ' »', () => p.formations.splice(i, 1)), 'Supprimer cette formation', 'for-x-' + i))),
         h('div', { class: 'grille' },
           champ('Diplôme / formation', x, 'diplome', { id: 'for-diplome-' + i }), champ('Établissement', x, 'etablissement', { id: 'for-etab-' + i }), champ('Lieu', x, 'lieu'),
           champ('Début', x, 'debut'), champ('Fin / année', x, 'fin', { id: 'for-fin-' + i }),
@@ -395,7 +452,7 @@
       bouton('+ Ajouter une formation', () => { p.formations.push({ id: Core.uid('for'), diplome: '', etablissement: '', lieu: '', debut: '', fin: '', details: '' }); sauver(); rendre(); }, { id: 'ajout-for' })));
 
     // Compétences
-    main.appendChild(carte('Compétences', h('p', { class: 'petit' }, 'Une compétence par ligne.'), h('div', { class: 'grille trois' },
+    main.appendChild(carte('Compétences', h('p', { class: 'petit' }, 'Clique sur × pour supprimer, ou écris une nouvelle compétence puis « + Ajouter » (ou Entrée).'), h('div', { class: 'grille trois' },
       zoneCompetences('Compétences métier', 'technique', 'comp-technique'),
       zoneCompetences('Logiciels et outils', 'logiciel', 'comp-logiciel'),
       zoneCompetences('Qualités (savoir-être)', 'savoir-etre', 'comp-savoir'))));
@@ -408,18 +465,18 @@
         [''].concat(niveaux).forEach(n => sel.appendChild(h('option', { value: n }, n || 'Niveau…')));
         sel.value = x.niveau;
         sel.onchange = () => { x.niveau = sel.value; sauver(); };
-        return h('div', { class: 'ligne' }, champ('Langue', x, 'langue', { id: 'lang-nom-' + i }), h('label', { class: 'champ' }, h('span', null, 'Niveau'), sel), bouton('Supprimer', () => { p.langues.splice(i, 1); sauver(); rendre(); }));
+        return h('div', { class: 'ligne' }, champ('Langue', x, 'langue', { id: 'lang-nom-' + i }), h('label', { class: 'champ' }, h('span', null, 'Niveau'), sel), croix(() => supprimer('Langue « ' + (x.langue || '') + ' »', () => p.langues.splice(i, 1)), 'Supprimer cette langue', 'lang-x-' + i));
       }),
       bouton('+ Ajouter une langue', () => { p.langues.push({ id: Core.uid('lang'), langue: '', niveau: '' }); sauver(); rendre(); }, { id: 'ajout-lang' })));
 
     // Certifications, projets, intérêts
     main.appendChild(carte('Certifications et habilitations',
-      p.certifications.map((x, i) => h('div', { class: 'ligne' }, champ('Nom', x, 'nom'), champ('Organisme', x, 'organisme'), champ('Date', x, 'date'), bouton('Supprimer', () => { p.certifications.splice(i, 1); sauver(); rendre(); }))),
+      p.certifications.map((x, i) => h('div', { class: 'ligne' }, champ('Nom', x, 'nom'), champ('Organisme', x, 'organisme'), champ('Date', x, 'date'), croix(() => supprimer('Certification « ' + (x.nom || '') + ' »', () => p.certifications.splice(i, 1)), 'Supprimer', 'cert-x-' + i))),
       bouton('+ Ajouter (CACES, SST, TOEIC…)', () => { p.certifications.push({ id: Core.uid('cert'), nom: '', organisme: '', date: '' }); sauver(); rendre(); })));
     main.appendChild(carte('Projets, bénévolat, engagements',
-      p.projets.map((x, i) => h('div', { class: 'element' }, h('div', { class: 'grille' }, champ('Titre', x, 'titre'), champ('Date', x, 'date'), champ('Description', x, 'description', { large: true })), bouton('Supprimer', () => { p.projets.splice(i, 1); sauver(); rendre(); }))),
+      p.projets.map((x, i) => h('div', { class: 'element' }, h('div', { class: 'element-tete' }, h('b', null, x.titre || 'Nouveau projet'), croix(() => supprimer('Projet « ' + (x.titre || '') + ' »', () => p.projets.splice(i, 1)), 'Supprimer ce projet', 'proj-x-' + i)), h('div', { class: 'grille' }, champ('Titre', x, 'titre'), champ('Date', x, 'date'), champ('Description', x, 'description', { large: true })))),
       bouton('+ Ajouter', () => { p.projets.push({ id: Core.uid('proj'), titre: '', description: '', date: '' }); sauver(); rendre(); })));
-    main.appendChild(carte("Centres d'intérêt", lignes('Un par ligne', p, 'interets', { rows: 3, id: 'p-interets', placeholder: 'Course à pied (semi-marathon)\nPhotographie' })));
+    main.appendChild(carte("Centres d'intérêt", listeTextes("Centres d'intérêt", p, 'interets', { id: 'p-interets', placeholder: 'Ajouter (ex. Course à pied, Photographie)' })));
     main.appendChild(h('div', { class: 'suite' }, bouton('Mon profil est prêt → Créer des candidatures', () => aller('candidatures'), { classe: 'principal', id: 'vers-candidatures' })));
   }
 
@@ -433,16 +490,13 @@
 
   function zoneCompetences(label, categorie, id) {
     const p = D.profil;
-    const el = h('textarea', { id, rows: 6, placeholder: 'Une par ligne' });
-    el.value = p.competences.filter(c => c.categorie === categorie).map(c => c.nom).join('\n');
-    el.addEventListener('input', () => {
-      const existantes = {};
-      p.competences.forEach(c => { if (c.categorie === categorie) existantes[c.nom.toLowerCase()] = c; });
-      const nouvelles = el.value.split('\n').map(s => s.trim()).filter(Boolean).map(nom => existantes[nom.toLowerCase()] ? Object.assign(existantes[nom.toLowerCase()], { nom }) : { id: Core.uid('comp'), nom, categorie });
-      p.competences = p.competences.filter(c => c.categorie !== categorie).concat(nouvelles);
-      sauver();
+    const dela = () => p.competences.filter(c => c.categorie === categorie);
+    return listeEditable(label, () => dela().map(c => c.nom), {
+      id, placeholder: 'Ajouter…', large: false,
+      modifier: (i, v) => { dela()[i].nom = v.trim(); },
+      supprimer: (i) => { const c = dela()[i]; p.competences = p.competences.filter(x => x !== c); },
+      ajouter: (v) => { if (!p.competences.some(c => c.categorie === categorie && c.nom.toLowerCase() === v.toLowerCase())) p.competences.push({ id: Core.uid('comp'), nom: v, categorie }); }
     });
-    return h('label', { class: 'champ large', for: id }, h('span', null, label), el);
   }
 
   function blocPhoto(p) {
@@ -601,7 +655,7 @@
         c.resultat ? bouton('Ouvrir', () => aller('detail', c.id), { classe: 'principal' }) : null,
         !occupe ? bouton(c.resultat ? 'Régénérer' : 'Générer', () => generer(c), { confirmer: c.resultat ? 'Écraser mes modifications ?' : null }) : null,
         !c.resultat ? bouton('Modifier', () => aller('detail', c.id)) : null,
-        bouton('Supprimer', () => { D.candidatures = D.candidatures.filter(x => x !== c); sauver(true); rendre(); }, { confirmer: 'Confirmer ?' })));
+        croix(() => supprimer('Candidature « ' + ([c.poste, c.entreprise].filter(Boolean).join(' — ') || 'offre') + ' »', () => { D.candidatures = D.candidatures.filter(x => x.id !== c.id); }), 'Supprimer cette candidature')));
   }
 
   // ---------- Vue : détail d'une candidature ----------
@@ -833,9 +887,10 @@
         h('td', { 'data-l': 'Statut' }, sel),
         h('td', { 'data-l': 'Envoyée le' }, Core.dateCourte(c.dateEnvoi) || '—'),
         h('td', { 'data-l': 'Relance' }, relance),
-        h('td', { 'data-l': 'Notes' }, notes));
+        h('td', { 'data-l': 'Notes' }, notes),
+        h('td', { 'data-l': '' }, croix(() => supprimer('Candidature « ' + ([c.poste, c.entreprise].filter(Boolean).join(' — ') || 'offre') + ' »', () => { D.candidatures = D.candidatures.filter(x => x.id !== c.id); }), 'Supprimer cette candidature du suivi')));
     }));
-    main.appendChild(carte(null, h('div', { class: 'tableau-scroll' }, h('table', { class: 'suivi' }, h('thead', null, h('tr', null, ['Offre', 'Statut', 'Envoyée le', 'Relance', 'Notes'].map(t => h('th', null, t)))), tbody)),
+    main.appendChild(carte(null, h('div', { class: 'tableau-scroll' }, h('table', { class: 'suivi' }, h('thead', null, h('tr', null, ['Offre', 'Statut', 'Envoyée le', 'Relance', 'Notes', ''].map(t => h('th', null, t)))), tbody)),
       h('div', { class: 'ligne' }, bouton('Exporter pour Excel (.csv)', () => Docs.telecharger(new Blob([Core.toCSV(liste)], { type: 'text/csv;charset=utf-8' }), 'suivi-candidatures-' + Core.todayISO() + '.csv'), { id: 'export-csv' }))));
   }
 
@@ -1095,7 +1150,7 @@
       h('div', { class: 'ligne ajout-site' }, h('label', { class: 'champ large', for: 'site-perso-url' }, h('span', { class: 'titre-champ' }, 'Lien du site', boutonColler(zSite)), zSite), h('label', { class: 'champ', for: 'site-perso-nom' }, h('span', null, 'Nom'), zNom), bouton('Ajouter ce site', ajouterSite, { classe: 'principal', id: 'site-perso-ajouter' })),
       veille.sitesPerso.length ? h('ul', { class: 'liste-sites', id: 'liste-sites' }, veille.sitesPerso.map((x, i) => h('li', null,
         h('div', { class: 'cand-info' }, h('b', null, x.nom), h('div', { class: 'petit' }, h('a', { href: x.url, target: '_blank', rel: 'noopener' }, x.url))),
-        bouton('Retirer', () => { veille.sitesPerso.splice(i, 1); sauver(true); rendre(); }, { classe: 'petit-btn' })))) : h('p', { class: 'vide' }, 'Aucun site ajouté pour le moment.')));
+        croix(() => supprimer('Site « ' + x.nom + ' »', () => veille.sitesPerso.splice(i, 1)), 'Retirer ce site')))) : h('p', { class: 'vide' }, 'Aucun site ajouté pour le moment.')));
 
     // Recherches enregistrées
     const blocs = veille.recherches.map((r, i) => blocRecherche(r, i));
@@ -1123,7 +1178,7 @@
     const section = (titre, ...contenu) => h('details', { class: 'section-filtres', open: true }, h('summary', null, titre), ...contenu);
     const bloc = h('details', { class: 'element recherche', open: etat.rechercheOuverte === r.id || veille.recherches.length === 1 },
       h('summary', null, h('b', null, r.nom || V.liste(r.intitules).join(', ') || 'Nouvelle recherche'), r.active ? '' : ' (en pause)'),
-      h('div', { class: 'ligne' }, caseACocher('Recherche active', r, 'active'), champ('Nom (facultatif)', r, 'nom'), bouton('Supprimer cette recherche', () => { veille.recherches.splice(i, 1); sauver(true); rendre(); }, { confirmer: 'Confirmer ?' })),
+      h('div', { class: 'ligne' }, caseACocher('Recherche active', r, 'active'), champ('Nom (facultatif)', r, 'nom'), croix(() => supprimer('Recherche « ' + (r.nom || V.liste(r.intitules)[0] || 'sans titre') + ' »', () => veille.recherches.splice(i, 1)), 'Supprimer cette recherche')),
       section('Poste',
         lignes('Intitulés recherchés (un par ligne) — ex. assistante commerciale, assistante ADV, chargée de clientèle', r, 'intitules', { id: p + '-intitules', rows: 3 }),
         h('div', { class: 'grille' },

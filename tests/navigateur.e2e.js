@@ -380,6 +380,37 @@ function reponseApi(obj) {
   assert.match(await page.textContent('#veille-bilan'), /— 0 nouvelle/);
   etape('Candidature depuis une offre + 2e passage sans doublon OK');
 
+  // Croix × et « + Ajouter » partout dans le profil, avec « Annuler »
+  await page.click('#nav-profil');
+  const missions0 = () => page.evaluate(() => CEApp.donnees().profil.experiences[0].missions.slice());
+  const nbAvant = (await missions0()).length;
+  await page.click('#exp-missions-0-x-0');
+  assert.equal((await missions0()).length, nbAvant - 1, 'mission supprimée');
+  await page.click('.notif-action');
+  assert.equal((await missions0()).length, nbAvant, 'Annuler remet la mission');
+  await page.fill('#exp-missions-0-nouveau', 'Inventaire mensuel du stock');
+  await page.press('#exp-missions-0-nouveau', 'Enter');
+  assert.equal((await missions0()).slice(-1)[0], 'Inventaire mensuel du stock', 'mission ajoutée avec Entrée');
+  await page.fill('#comp-logiciel-nouveau', 'SAP Business One');
+  await page.click('#comp-logiciel-ajouter');
+  assert.ok(await page.evaluate(() => CEApp.donnees().profil.competences.some(c => c.nom === 'SAP Business One' && c.categorie === 'logiciel')));
+  const nComp = await page.evaluate(() => CEApp.donnees().profil.competences.length);
+  await page.click('#comp-logiciel-x-0');
+  assert.equal(await page.evaluate(() => CEApp.donnees().profil.competences.length), nComp - 1, 'compétence supprimée');
+  await page.fill('#p-interets-nouveau', 'Randonnée');
+  await page.click('#p-interets-ajouter');
+  assert.ok(await page.evaluate(() => CEApp.donnees().profil.interets.includes('Randonnée')));
+  const nExp = await page.evaluate(() => CEApp.donnees().profil.experiences.length);
+  await page.click('#exp-x-' + (nExp - 1));
+  assert.equal(await page.evaluate(() => CEApp.donnees().profil.experiences.length), nExp - 1, 'expérience supprimée sans confirmation');
+  await page.click('.notif-action >> nth=-1');
+  assert.equal(await page.evaluate(() => CEApp.donnees().profil.experiences.length), nExp, 'Annuler remet l\'expérience');
+  await page.click('#p-nom ~ .btn-croix, label[for=p-nom] .btn-croix');
+  assert.equal(await page.inputValue('#p-nom'), '');
+  await page.click('.notif-action >> nth=-1');
+  assert.equal(await page.evaluate(() => CEApp.donnees().profil.identite.nom), 'Martin', 'Annuler remet le nom');
+  etape('Profil : croix × et « + Ajouter » sur missions, compétences, intérêts, expériences, champs ; Annuler OK');
+
   // Abréviations développées automatiquement, relecture des fautes, assistant
   await page.click('#nav-profil');
   await page.fill('#exp-debut-0', 'févr. 2021');
