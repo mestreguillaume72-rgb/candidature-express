@@ -54,11 +54,66 @@
   window.addEventListener('beforeunload', () => sauver(true));
 
   // ---------- Petits outils d'interface ----------
-  function notifier(msg, type) {
+  function notifier(msg, type, action) {
     const zone = document.getElementById('notifs');
-    const n = h('div', { class: 'notif ' + (type || ''), role: 'status' }, msg);
+    const n = h('div', { class: 'notif ' + (type || ''), role: 'status' }, h('span', null, msg));
+    if (action) {
+      const b = h('button', { type: 'button', class: 'notif-action' }, action.texte);
+      b.onclick = () => { n.remove(); action.faire(); };
+      n.appendChild(b);
+    }
     zone.appendChild(n);
-    setTimeout(() => n.remove(), type === 'erreur' ? 9000 : 4000);
+    setTimeout(() => n.remove(), action ? 8000 : type === 'erreur' ? 9000 : 4000);
+  }
+
+  // Suppression immédiate, avec « Annuler » pendant quelques secondes.
+  function supprimer(description, action) {
+    const avant = JSON.stringify(D);
+    action();
+    sauver(true);
+    rendre();
+    notifier(description + ' supprimé(e).', '', { texte: 'Annuler', faire: () => { D = JSON.parse(avant); D.veille = V.migrerVeille(D.veille); sauver(true); rendre(); notifier('Suppression annulée.', 'ok'); } });
+  }
+  // Petite croix « supprimer ».
+  function croix(action, titre, id) {
+    const b = h('button', { type: 'button', class: 'btn-croix', title: titre || 'Supprimer', 'aria-label': titre || 'Supprimer', id: id || null }, '×');
+    b.onclick = (e) => { e.preventDefault(); e.stopPropagation(); action(); };
+    return b;
+  }
+  // Liste de petits éléments (missions, compétences, intérêts…) : chacun modifiable, avec une croix, et un champ pour ajouter.
+  function listeEditable(label, tableau, opts) {
+    opts = opts || {};
+    const base = opts.id || ('le-' + Math.random().toString(36).slice(2, 7));
+    const conteneur = h('div', { class: 'liste-editable' + (opts.large === false ? '' : ' large'), id: base });
+    const dessiner = (focusFin) => {
+      conteneur.textContent = '';
+      conteneur.appendChild(h('div', { class: 'champ-titre' }, label));
+      const lignes = h('div', { class: 'lignes-editables' });
+      tableau().forEach((valeur, i) => {
+        const inp = h('input', { id: base + '-' + i, value: valeur, 'aria-label': label + ' ' + (i + 1) });
+        inp.addEventListener('input', () => { opts.modifier(i, inp.value); sauver(); });
+        inp.addEventListener('change', () => { if (!inp.value.trim()) { opts.supprimer(i); sauver(); dessiner(); } });
+        lignes.appendChild(h('div', { class: 'ligne-editable' }, inp, croix(() => { const ancien = tableau()[i]; opts.supprimer(i); sauver(true); dessiner(); notifier('« ' + String(ancien).slice(0, 40) + ' » supprimé.', '', { texte: 'Annuler', faire: () => { opts.ajouter(ancien, i); sauver(true); dessiner(); } }); }, 'Supprimer « ' + valeur + ' »', base + '-x-' + i)));
+      });
+      conteneur.appendChild(lignes);
+      const nouveau = h('input', { id: base + '-nouveau', placeholder: opts.placeholder || 'Ajouter…' });
+      const ajouter = () => { const v = nouveau.value.trim(); if (!v) { nouveau.focus(); return; } opts.ajouter(v); sauver(true); dessiner(true); };
+      nouveau.addEventListener('keydown', (e) => { if (e.key === 'Enter') { e.preventDefault(); ajouter(); } });
+      const bAjout = h('button', { type: 'button', class: 'btn petit-btn', id: base + '-ajouter' }, '+ Ajouter');
+      bAjout.onclick = ajouter;
+      conteneur.appendChild(h('div', { class: 'ligne-editable ajout' }, nouveau, bAjout));
+      if (focusFin) setTimeout(() => { const el = document.getElementById(base + '-nouveau'); if (el) el.focus(); }, 0);
+    };
+    dessiner();
+    return conteneur;
+  }
+  // Liste de chaînes dans objet[cle].
+  function listeTextes(label, objet, cle, opts) {
+    return listeEditable(label, () => objet[cle] = objet[cle] || [], Object.assign({
+      modifier: (i, v) => { objet[cle][i] = v.trim(); },
+      supprimer: (i) => { objet[cle].splice(i, 1); },
+      ajouter: (v, i) => { if (i === undefined) objet[cle].push(v); else objet[cle].splice(i, 0, v); }
+    }, opts || {}));
   }
   function aller(vue, candId) {
     if (vue === 'detail' && candId !== undefined && candId !== etat.candId) etat.onglet = 'cv';
@@ -72,8 +127,10 @@
     const id = opts.id || ('f-' + cle + '-' + Math.random().toString(36).slice(2, 7));
     const el = opts.zone ? h('textarea', { id, rows: opts.rows || 3, placeholder: opts.placeholder || '' }) : h('input', { id, type: opts.type || 'text', placeholder: opts.placeholder || '', autocomplete: opts.autocomplete || 'off' });
     el.value = objet[cle] == null ? '' : objet[cle];
-    el.addEventListener('input', () => { objet[cle] = el.value; sauver(); if (opts.apres) opts.apres(el.value); });
-    return h('label', { class: 'champ' + (opts.large ? ' large' : ''), for: id }, h('span', null, label), el);
+    el.addEventListener('input', () => { objet[cle] = el.value; sauver(); if (opts.apres) opts.apres(el.value); if (vider) vider.hidden = !el.value; });
+    const vider = opts.effacable ? croix(() => { const ancien = el.value; el.value = ''; objet[cle] = ''; sauver(true); vider.hidden = true; if (opts.apres) opts.apres(''); notifier(label + ' vidé.', '', { texte: 'Annuler', faire: () => { objet[cle] = ancien; el.value = ancien; vider.hidden = !ancien; sauver(true); if (opts.apres) opts.apres(ancien); } }); }, 'Vider « ' + label + ' »') : null;
+    if (vider) vider.hidden = !el.value;
+    return h('label', { class: 'champ' + (opts.large ? ' large' : '') + (vider ? ' avec-croix' : ''), for: id }, h('span', null, label), vider ? h('div', { class: 'saisie-croix' }, el, vider) : el);
   }
   function lignes(label, objet, cle, opts) {
     opts = opts || {};
@@ -145,7 +202,98 @@
     const main = h('main', { class: 'contenu' });
     app.appendChild(main);
     ({ accueil: vueAccueil, profil: vueProfil, veille: vueVeille, candidatures: vueCandidatures, detail: vueDetail, suivi: vueSuivi, reglages: vueReglages }[etat.vue] || vueProfil)(main);
+    majAssistant();
   }
+
+  // ---------- Assistant : discuter avec l'IA ----------
+  function cleDiscussion() { return etat.vue === 'detail' && etat.candId ? 'cand:' + etat.candId : 'general'; }
+  function discussion() {
+    D.discussions = D.discussions && typeof D.discussions === 'object' ? D.discussions : {};
+    const k = cleDiscussion();
+    if (!Array.isArray(D.discussions[k])) D.discussions[k] = [];
+    return D.discussions[k];
+  }
+  function nomIA() { return D.reglages.mode === 'manuel' ? 'ChatGPT ou Claude (copier-coller)' : AI.FOURNISSEURS[AI.fournisseur(D.reglages)].nom.replace(/ —.*$/, ''); }
+  function majAssistant() {
+    let bulle = document.getElementById('btn-assistant');
+    if (!bulle) {
+      bulle = h('button', { type: 'button', id: 'btn-assistant', class: 'bulle-assistant', 'aria-label': "Ouvrir l'assistant" }, h('span', { 'aria-hidden': 'true' }, '💬'), h('span', { class: 'bulle-texte' }, 'Assistant'));
+      bulle.onclick = () => { etat.assistantOuvert = !etat.assistantOuvert; majAssistant(); };
+      document.body.appendChild(bulle);
+    }
+    let panneau = document.getElementById('panneau-assistant');
+    if (!etat.assistantOuvert) { if (panneau) panneau.remove(); bulle.hidden = false; return; }
+    bulle.hidden = true;
+    if (panneau) panneau.remove();
+    const c = etat.vue === 'detail' ? D.candidatures.find(x => x.id === etat.candId) : null;
+    const contexte = c && c.resultat ? 'Candidature : ' + ([c.poste, c.entreprise].filter(Boolean).join(' — ') || 'offre') + ' (CV, lettre et profil)' : 'Ton profil (ouvre une candidature pour travailler sa lettre et son CV)';
+    const liste = h('div', { class: 'messages', id: 'messages-assistant' });
+    const msgs = discussion();
+    if (!msgs.length) liste.appendChild(h('div', { class: 'message ia' }, "Bonjour ! Je peux modifier ta lettre, ton CV adapté ou ton profil, et répondre à tes questions. Dis-moi ce que tu veux changer : je te propose les modifications, et tu choisis de les appliquer ou non."));
+    msgs.forEach((m, i) => {
+      const bloc = h('div', { class: 'message ' + (m.role === 'ia' ? 'ia' : 'moi') }, m.texte);
+      if (m.role === 'ia' && (m.actions || []).length) {
+        const zone = h('div', { class: 'actions-ia' });
+        m.actions.forEach((a, j) => {
+          const fait = (m.appliquees || []).indexOf(j) >= 0;
+          zone.appendChild(h('div', { class: 'action-ia' + (fait ? ' faite' : '') }, h('span', null, Core.decrireAction(a)),
+            fait ? h('span', { class: 'petit' }, '✓ Appliquée') : bouton('Appliquer', () => appliquerAction(m, j), { classe: 'principal petit-btn', id: 'appliquer-' + i + '-' + j })));
+        });
+        const restantes = m.actions.map((_, j) => j).filter(j => (m.appliquees || []).indexOf(j) < 0);
+        if (restantes.length > 1) zone.appendChild(bouton('Tout appliquer', () => restantes.forEach(j => appliquerAction(m, j, true)) || finAppliquer(), { classe: 'petit-btn' }));
+        bloc.appendChild(zone);
+      }
+      liste.appendChild(bloc);
+    });
+    if (etat.assistantOccupe) liste.appendChild(h('div', { class: 'message ia occupe', id: 'assistant-attente' }, 'Je réfléchis…'));
+    const champ = h('textarea', { id: 'message-assistant', rows: 2, placeholder: 'Ex. raccourcis ma lettre, insiste sur mon expérience client…' });
+    champ.value = etat.brouillonAssistant || '';
+    champ.oninput = () => { etat.brouillonAssistant = champ.value; };
+    const envoyer = () => envoyerAssistant(champ.value);
+    champ.addEventListener('keydown', (e) => { if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); envoyer(); } });
+    const idees = c && c.resultat ? ['Raccourcis ma lettre', 'Rends la lettre plus percutante', "Améliore l'accroche du CV", 'Quels points forts mettre en avant ?'] : ['Améliore mon accroche', 'Quelles compétences ajouter à mon profil ?', 'Corrige les fautes de mon profil'];
+    panneau = h('aside', { id: 'panneau-assistant', class: 'panneau-assistant', role: 'dialog', 'aria-label': 'Assistant' },
+      h('div', { class: 'assistant-tete' }, h('div', null, h('b', null, 'Assistant'), h('div', { class: 'petit' }, nomIA())),
+        h('div', { class: 'outils' }, msgs.length ? bouton('Effacer', () => { D.discussions[cleDiscussion()] = []; sauver(true); majAssistant(); }, { classe: 'petit-btn' }) : null,
+          bouton('✕', () => { etat.assistantOuvert = false; majAssistant(); }, { classe: 'petit-btn', titre: 'Fermer' }))),
+      h('div', { class: 'assistant-contexte petit' }, contexte),
+      liste,
+      h('div', { class: 'etiquettes idees' }, idees.map(t => bouton(t, () => envoyerAssistant(t), { classe: 'petit-btn' }))),
+      h('div', { class: 'assistant-saisie' }, champ, bouton('Envoyer', envoyer, { classe: 'principal', id: 'envoyer-assistant' })));
+    document.body.appendChild(panneau);
+    liste.scrollTop = liste.scrollHeight;
+  }
+  async function envoyerAssistant(texte) {
+    texte = String(texte || '').trim();
+    if (!texte || etat.assistantOccupe) return;
+    if (D.reglages.mode === 'api' && !AI.cleIA(D.reglages)) { notifier("Ajoute ta clé d'IA dans Réglages, ou choisis le mode « sans clé ».", 'erreur'); return; }
+    const msgs = discussion();
+    const candId = etat.vue === 'detail' ? etat.candId : null;
+    const ctx = Core.contexteAssistant(D, candId);
+    const prompt = Core.buildPromptAssistant(ctx, msgs, texte);
+    msgs.push({ role: 'moi', texte });
+    etat.brouillonAssistant = '';
+    etat.assistantOccupe = true;
+    majAssistant();
+    try {
+      const rep = await AI.tache(D.reglages, prompt, Core.SCHEMA_ASSISTANT, { titre: 'Assistant', maxTokens: 12000 });
+      msgs.push({ role: 'ia', texte: String(rep && rep.reponse || '(pas de réponse)'), actions: Array.isArray(rep && rep.actions) ? rep.actions.filter(a => a && a.type) : [], appliquees: [], candId });
+    } catch (e) {
+      msgs.push({ role: 'ia', texte: 'Désolé : ' + (e.message || e) });
+    } finally {
+      if (msgs.length > 40) msgs.splice(0, msgs.length - 40);
+      etat.assistantOccupe = false;
+      sauver(true);
+      majAssistant();
+    }
+  }
+  function appliquerAction(m, j, groupe) {
+    const ok = Core.appliquerActionAssistant(D, m.candId, m.actions[j]);
+    m.appliquees = (m.appliquees || []).concat(j);
+    if (!ok) notifier("Cette modification n'a pas pu être appliquée (élément introuvable ou déjà présent).", 'erreur');
+    if (!groupe) finAppliquer();
+  }
+  function finAppliquer() { sauver(true); rendre(); notifier('Modification appliquée.', 'ok'); }
   function lien(texte, action) {
     const a = h('a', { href: '#' }, texte);
     a.onclick = (e) => { e.preventDefault(); action(); };
@@ -243,35 +391,60 @@
 
     // Identité
     main.appendChild(carte('Identité et coordonnées', h('div', { class: 'grille' },
-      champ('Prénom', idt, 'prenom', { id: 'p-prenom' }), champ('Nom', idt, 'nom', { id: 'p-nom' }),
-      champ('Titre / métier', idt, 'titre', { id: 'p-titre', placeholder: 'ex. Assistante commerciale' }),
-      champ('E-mail', idt, 'email', { type: 'email', id: 'p-email' }), champ('Téléphone', idt, 'telephone', { type: 'tel', id: 'p-tel' }),
-      champ('Ville', idt, 'ville', { id: 'p-ville', placeholder: 'ex. Lyon (69)' }), champ('Adresse (facultatif)', idt, 'adresse', { id: 'p-adresse' }),
-      champ('LinkedIn (facultatif)', idt, 'linkedin'), champ('Site / portfolio (facultatif)', idt, 'site'),
-      champ('Permis', idt, 'permis', { placeholder: 'ex. B, véhiculé' }), champ('Mobilité', idt, 'mobilite', { placeholder: 'ex. Lyon et 30 km' }),
-      champ('Disponibilité', idt, 'disponibilite', { placeholder: 'ex. Immédiate' })),
+      champ('Prénom', idt, 'prenom', { id: 'p-prenom', effacable: true }), champ('Nom', idt, 'nom', { id: 'p-nom', effacable: true }),
+      champ('Titre / métier', idt, 'titre', { id: 'p-titre', effacable: true, placeholder: 'ex. Assistante commerciale' }),
+      champ('E-mail', idt, 'email', { type: 'email', id: 'p-email', effacable: true }), champ('Téléphone', idt, 'telephone', { type: 'tel', id: 'p-tel', effacable: true }),
+      champ('Ville', idt, 'ville', { id: 'p-ville', effacable: true, placeholder: 'ex. Lyon (69)' }), champ('Adresse (facultatif)', idt, 'adresse', { id: 'p-adresse', effacable: true }),
+      champ('LinkedIn (facultatif)', idt, 'linkedin', { effacable: true }), champ('Site / portfolio (facultatif)', idt, 'site', { effacable: true }),
+      champ('Permis', idt, 'permis', { placeholder: 'ex. B, véhiculé', effacable: true }), champ('Mobilité', idt, 'mobilite', { placeholder: 'ex. Lyon et 30 km', effacable: true }),
+      champ('Disponibilité', idt, 'disponibilite', { placeholder: 'ex. Immédiate', effacable: true })),
       blocPhoto(p)));
 
-    main.appendChild(carte('Accroche générale', h('p', { class: 'petit' }, 'Quelques phrases qui te présentent. Elle sera réécrite pour chaque offre.'), champ('Accroche', p, 'accroche', { zone: true, rows: 3, large: true, id: 'p-accroche' })));
+    const etatCorr = h('div', { class: 'etat-import', id: 'etat-correction' });
+    main.appendChild(carte('Orthographe et abréviations',
+      h('p', { class: 'petit' }, "Les abréviations de dates (« févr. » → « février »…) sont développées automatiquement. Pour corriger aussi les fautes d'orthographe de tout ton profil, demande une relecture par l'IA : chaque correction t'est montrée avant d'être appliquée."),
+      h('div', { class: 'ligne' }, bouton('Corriger les fautes de mon profil', async () => {
+        etatCorr.className = 'etat-import en-cours'; etatCorr.textContent = 'Relecture en cours… (environ 30 secondes)';
+        try {
+          const rep = await AI.tache(D.reglages, Core.buildCorrectionPrompt(D.profil), Core.SCHEMA_CORRECTION, { titre: 'Corriger les fautes', maxTokens: 12000 });
+          const corr = Core.comparerCorrections(D.profil, rep);
+          const sures = corr.filter(x => x.sur), douteuses = corr.filter(x => !x.sur);
+          etatCorr.textContent = '';
+          if (!corr.length) { etatCorr.className = 'etat-import ok'; etatCorr.textContent = 'Aucune faute trouvée.'; return; }
+          etatCorr.className = 'etat-import ok';
+          const choix = new Set(sures.map((_, i) => i));
+          etatCorr.appendChild(h('div', null, h('b', null, sures.length + ' correction(s) proposée(s)'), douteuses.length ? h('span', { class: 'petit' }, ' — ' + douteuses.length + ' écartée(s) car elles changeaient trop le texte') : null));
+          etatCorr.appendChild(h('ul', { class: 'liste-corrections' }, sures.map((x, i) => {
+            const cb = h('input', { type: 'checkbox', id: 'corr-' + i }); cb.checked = true;
+            cb.onchange = () => { if (cb.checked) choix.add(i); else choix.delete(i); };
+            return h('li', null, h('label', { class: 'case', for: 'corr-' + i }, cb, h('span', null, h('del', null, x.avant), ' → ', h('ins', null, x.apres))));
+          })));
+          etatCorr.appendChild(h('div', { class: 'ligne' }, bouton('Appliquer les corrections cochées', () => {
+            D.profil = Core.appliquerCorrections(D.profil, sures.filter((_, i) => choix.has(i)));
+            sauver(true); notifier(choix.size + ' correction(s) appliquée(s).', 'ok'); rendre();
+          }, { classe: 'principal', id: 'appliquer-corrections' })));
+        } catch (e) { etatCorr.className = 'etat-import erreur'; etatCorr.textContent = e.message || String(e); }
+      }, { id: 'btn-corriger' })), etatCorr));
+    main.appendChild(carte('Accroche générale', h('p', { class: 'petit' }, 'Quelques phrases qui te présentent. Elle sera réécrite pour chaque offre.'), champ('Accroche', p, 'accroche', { zone: true, rows: 3, large: true, id: 'p-accroche', effacable: true })));
 
     // Expériences
     main.appendChild(carte('Expériences professionnelles',
       h('p', { class: 'petit' }, "Mets TOUTES tes expériences, même anciennes ou courtes (stages, intérim, saisonnier). Le CV adapté ne gardera que les plus utiles pour chaque offre."),
       p.experiences.map((x, i) => h('div', { class: 'element' },
         h('div', { class: 'element-tete' }, h('b', null, (x.poste || 'Nouvelle expérience') + (x.entreprise ? ' – ' + x.entreprise : '')),
-          h('div', { class: 'outils' }, bouton('↑', () => { deplacer(p.experiences, i, -1); sauver(); rendre(); }, { titre: 'Monter' }), bouton('↓', () => { deplacer(p.experiences, i, 1); sauver(); rendre(); }, { titre: 'Descendre' }), bouton('Supprimer', () => { p.experiences.splice(i, 1); sauver(); rendre(); }, { confirmer: 'Confirmer ?' }))),
+          h('div', { class: 'outils' }, bouton('↑', () => { deplacer(p.experiences, i, -1); sauver(); rendre(); }, { titre: 'Monter' }), bouton('↓', () => { deplacer(p.experiences, i, 1); sauver(); rendre(); }, { titre: 'Descendre' }), croix(() => supprimer('Expérience « ' + (x.poste || 'sans titre') + ' »', () => p.experiences.splice(i, 1)), 'Supprimer cette expérience', 'exp-x-' + i))),
         h('div', { class: 'grille' },
           champ('Poste', x, 'poste', { id: 'exp-poste-' + i }), champ('Entreprise', x, 'entreprise', { id: 'exp-entreprise-' + i }), champ('Lieu', x, 'lieu'),
           champ('Début', x, 'debut', { placeholder: 'ex. 03/2021', id: 'exp-debut-' + i }), champ('Fin', x, 'fin', { placeholder: 'ex. 06/2024', id: 'exp-fin-' + i }),
           caseACocher('Poste actuel', x, 'enCours')),
-        lignes('Missions et réalisations (une par ligne)', x, 'missions', { rows: 4, id: 'exp-missions-' + i, placeholder: 'Gestion de 120 comptes clients\nMise à jour du fichier clients sous Excel' }))),
+        listeTextes('Missions et réalisations', x, 'missions', { id: 'exp-missions-' + i, placeholder: 'Ajouter une mission (ex. Gestion de 120 comptes clients)' }))),
       bouton('+ Ajouter une expérience', () => { p.experiences.push({ id: Core.uid('exp'), poste: '', entreprise: '', lieu: '', debut: '', fin: '', enCours: false, missions: [] }); sauver(); rendre(); }, { id: 'ajout-exp' })));
 
     // Formations
     main.appendChild(carte('Diplômes et formations',
       p.formations.map((x, i) => h('div', { class: 'element' },
         h('div', { class: 'element-tete' }, h('b', null, x.diplome || 'Nouvelle formation'),
-          h('div', { class: 'outils' }, bouton('↑', () => { deplacer(p.formations, i, -1); sauver(); rendre(); }), bouton('Supprimer', () => { p.formations.splice(i, 1); sauver(); rendre(); }, { confirmer: 'Confirmer ?' }))),
+          h('div', { class: 'outils' }, bouton('↑', () => { deplacer(p.formations, i, -1); sauver(); rendre(); }), croix(() => supprimer('Formation « ' + (x.diplome || 'sans titre') + ' »', () => p.formations.splice(i, 1)), 'Supprimer cette formation', 'for-x-' + i))),
         h('div', { class: 'grille' },
           champ('Diplôme / formation', x, 'diplome', { id: 'for-diplome-' + i }), champ('Établissement', x, 'etablissement', { id: 'for-etab-' + i }), champ('Lieu', x, 'lieu'),
           champ('Début', x, 'debut'), champ('Fin / année', x, 'fin', { id: 'for-fin-' + i }),
@@ -279,7 +452,7 @@
       bouton('+ Ajouter une formation', () => { p.formations.push({ id: Core.uid('for'), diplome: '', etablissement: '', lieu: '', debut: '', fin: '', details: '' }); sauver(); rendre(); }, { id: 'ajout-for' })));
 
     // Compétences
-    main.appendChild(carte('Compétences', h('p', { class: 'petit' }, 'Une compétence par ligne.'), h('div', { class: 'grille trois' },
+    main.appendChild(carte('Compétences', h('p', { class: 'petit' }, 'Clique sur × pour supprimer, ou écris une nouvelle compétence puis « + Ajouter » (ou Entrée).'), h('div', { class: 'grille trois' },
       zoneCompetences('Compétences métier', 'technique', 'comp-technique'),
       zoneCompetences('Logiciels et outils', 'logiciel', 'comp-logiciel'),
       zoneCompetences('Qualités (savoir-être)', 'savoir-etre', 'comp-savoir'))));
@@ -292,18 +465,18 @@
         [''].concat(niveaux).forEach(n => sel.appendChild(h('option', { value: n }, n || 'Niveau…')));
         sel.value = x.niveau;
         sel.onchange = () => { x.niveau = sel.value; sauver(); };
-        return h('div', { class: 'ligne' }, champ('Langue', x, 'langue', { id: 'lang-nom-' + i }), h('label', { class: 'champ' }, h('span', null, 'Niveau'), sel), bouton('Supprimer', () => { p.langues.splice(i, 1); sauver(); rendre(); }));
+        return h('div', { class: 'ligne' }, champ('Langue', x, 'langue', { id: 'lang-nom-' + i }), h('label', { class: 'champ' }, h('span', null, 'Niveau'), sel), croix(() => supprimer('Langue « ' + (x.langue || '') + ' »', () => p.langues.splice(i, 1)), 'Supprimer cette langue', 'lang-x-' + i));
       }),
       bouton('+ Ajouter une langue', () => { p.langues.push({ id: Core.uid('lang'), langue: '', niveau: '' }); sauver(); rendre(); }, { id: 'ajout-lang' })));
 
     // Certifications, projets, intérêts
     main.appendChild(carte('Certifications et habilitations',
-      p.certifications.map((x, i) => h('div', { class: 'ligne' }, champ('Nom', x, 'nom'), champ('Organisme', x, 'organisme'), champ('Date', x, 'date'), bouton('Supprimer', () => { p.certifications.splice(i, 1); sauver(); rendre(); }))),
+      p.certifications.map((x, i) => h('div', { class: 'ligne' }, champ('Nom', x, 'nom'), champ('Organisme', x, 'organisme'), champ('Date', x, 'date'), croix(() => supprimer('Certification « ' + (x.nom || '') + ' »', () => p.certifications.splice(i, 1)), 'Supprimer', 'cert-x-' + i))),
       bouton('+ Ajouter (CACES, SST, TOEIC…)', () => { p.certifications.push({ id: Core.uid('cert'), nom: '', organisme: '', date: '' }); sauver(); rendre(); })));
     main.appendChild(carte('Projets, bénévolat, engagements',
-      p.projets.map((x, i) => h('div', { class: 'element' }, h('div', { class: 'grille' }, champ('Titre', x, 'titre'), champ('Date', x, 'date'), champ('Description', x, 'description', { large: true })), bouton('Supprimer', () => { p.projets.splice(i, 1); sauver(); rendre(); }))),
+      p.projets.map((x, i) => h('div', { class: 'element' }, h('div', { class: 'element-tete' }, h('b', null, x.titre || 'Nouveau projet'), croix(() => supprimer('Projet « ' + (x.titre || '') + ' »', () => p.projets.splice(i, 1)), 'Supprimer ce projet', 'proj-x-' + i)), h('div', { class: 'grille' }, champ('Titre', x, 'titre'), champ('Date', x, 'date'), champ('Description', x, 'description', { large: true })))),
       bouton('+ Ajouter', () => { p.projets.push({ id: Core.uid('proj'), titre: '', description: '', date: '' }); sauver(); rendre(); })));
-    main.appendChild(carte("Centres d'intérêt", lignes('Un par ligne', p, 'interets', { rows: 3, id: 'p-interets', placeholder: 'Course à pied (semi-marathon)\nPhotographie' })));
+    main.appendChild(carte("Centres d'intérêt", listeTextes("Centres d'intérêt", p, 'interets', { id: 'p-interets', placeholder: 'Ajouter (ex. Course à pied, Photographie)' })));
     main.appendChild(h('div', { class: 'suite' }, bouton('Mon profil est prêt → Créer des candidatures', () => aller('candidatures'), { classe: 'principal', id: 'vers-candidatures' })));
   }
 
@@ -317,16 +490,13 @@
 
   function zoneCompetences(label, categorie, id) {
     const p = D.profil;
-    const el = h('textarea', { id, rows: 6, placeholder: 'Une par ligne' });
-    el.value = p.competences.filter(c => c.categorie === categorie).map(c => c.nom).join('\n');
-    el.addEventListener('input', () => {
-      const existantes = {};
-      p.competences.forEach(c => { if (c.categorie === categorie) existantes[c.nom.toLowerCase()] = c; });
-      const nouvelles = el.value.split('\n').map(s => s.trim()).filter(Boolean).map(nom => existantes[nom.toLowerCase()] ? Object.assign(existantes[nom.toLowerCase()], { nom }) : { id: Core.uid('comp'), nom, categorie });
-      p.competences = p.competences.filter(c => c.categorie !== categorie).concat(nouvelles);
-      sauver();
+    const dela = () => p.competences.filter(c => c.categorie === categorie);
+    return listeEditable(label, () => dela().map(c => c.nom), {
+      id, placeholder: 'Ajouter…', large: false,
+      modifier: (i, v) => { dela()[i].nom = v.trim(); },
+      supprimer: (i) => { const c = dela()[i]; p.competences = p.competences.filter(x => x !== c); },
+      ajouter: (v) => { if (!p.competences.some(c => c.categorie === categorie && c.nom.toLowerCase() === v.toLowerCase())) p.competences.push({ id: Core.uid('comp'), nom: v, categorie }); }
     });
-    return h('label', { class: 'champ large', for: id }, h('span', null, label), el);
   }
 
   function blocPhoto(p) {
@@ -485,7 +655,7 @@
         c.resultat ? bouton('Ouvrir', () => aller('detail', c.id), { classe: 'principal' }) : null,
         !occupe ? bouton(c.resultat ? 'Régénérer' : 'Générer', () => generer(c), { confirmer: c.resultat ? 'Écraser mes modifications ?' : null }) : null,
         !c.resultat ? bouton('Modifier', () => aller('detail', c.id)) : null,
-        bouton('Supprimer', () => { D.candidatures = D.candidatures.filter(x => x !== c); sauver(true); rendre(); }, { confirmer: 'Confirmer ?' })));
+        croix(() => supprimer('Candidature « ' + ([c.poste, c.entreprise].filter(Boolean).join(' — ') || 'offre') + ' »', () => { D.candidatures = D.candidatures.filter(x => x.id !== c.id); }), 'Supprimer cette candidature')));
   }
 
   // ---------- Vue : détail d'une candidature ----------
@@ -655,7 +825,7 @@
       try {
         const res = await AI.tache(D.reglages, Core.buildLettrePrompt(D.profil, c, texte, { longueurLettre: D.reglages.longueurLettre, ton: D.reglages.ton }), Core.SCHEMA_LETTRE, { titre: 'Améliorer la lettre', maxTokens: 8000 });
         if (res && typeof res.corps === 'string' && res.corps.trim()) {
-          r.lettre = { objet: String(res.objet || l.objet), corps: res.corps.trim() };
+          r.lettre = { objet: Core.developperAbreviations(String(res.objet || l.objet)), corps: Core.developperAbreviations(res.corps.trim()) };
           sauver(true); rendre();
           notifier('Lettre réécrite. Relis-la.', 'ok');
         } else etatIA.textContent = 'Réponse inutilisable, réessaie.';
@@ -717,9 +887,10 @@
         h('td', { 'data-l': 'Statut' }, sel),
         h('td', { 'data-l': 'Envoyée le' }, Core.dateCourte(c.dateEnvoi) || '—'),
         h('td', { 'data-l': 'Relance' }, relance),
-        h('td', { 'data-l': 'Notes' }, notes));
+        h('td', { 'data-l': 'Notes' }, notes),
+        h('td', { 'data-l': '' }, croix(() => supprimer('Candidature « ' + ([c.poste, c.entreprise].filter(Boolean).join(' — ') || 'offre') + ' »', () => { D.candidatures = D.candidatures.filter(x => x.id !== c.id); }), 'Supprimer cette candidature du suivi')));
     }));
-    main.appendChild(carte(null, h('div', { class: 'tableau-scroll' }, h('table', { class: 'suivi' }, h('thead', null, h('tr', null, ['Offre', 'Statut', 'Envoyée le', 'Relance', 'Notes'].map(t => h('th', null, t)))), tbody)),
+    main.appendChild(carte(null, h('div', { class: 'tableau-scroll' }, h('table', { class: 'suivi' }, h('thead', null, h('tr', null, ['Offre', 'Statut', 'Envoyée le', 'Relance', 'Notes', ''].map(t => h('th', null, t)))), tbody)),
       h('div', { class: 'ligne' }, bouton('Exporter pour Excel (.csv)', () => Docs.telecharger(new Blob([Core.toCSV(liste)], { type: 'text/csv;charset=utf-8' }), 'suivi-candidatures-' + Core.todayISO() + '.csv'), { id: 'export-csv' }))));
   }
 
@@ -979,7 +1150,7 @@
       h('div', { class: 'ligne ajout-site' }, h('label', { class: 'champ large', for: 'site-perso-url' }, h('span', { class: 'titre-champ' }, 'Lien du site', boutonColler(zSite)), zSite), h('label', { class: 'champ', for: 'site-perso-nom' }, h('span', null, 'Nom'), zNom), bouton('Ajouter ce site', ajouterSite, { classe: 'principal', id: 'site-perso-ajouter' })),
       veille.sitesPerso.length ? h('ul', { class: 'liste-sites', id: 'liste-sites' }, veille.sitesPerso.map((x, i) => h('li', null,
         h('div', { class: 'cand-info' }, h('b', null, x.nom), h('div', { class: 'petit' }, h('a', { href: x.url, target: '_blank', rel: 'noopener' }, x.url))),
-        bouton('Retirer', () => { veille.sitesPerso.splice(i, 1); sauver(true); rendre(); }, { classe: 'petit-btn' })))) : h('p', { class: 'vide' }, 'Aucun site ajouté pour le moment.')));
+        croix(() => supprimer('Site « ' + x.nom + ' »', () => veille.sitesPerso.splice(i, 1)), 'Retirer ce site')))) : h('p', { class: 'vide' }, 'Aucun site ajouté pour le moment.')));
 
     // Recherches enregistrées
     const blocs = veille.recherches.map((r, i) => blocRecherche(r, i));
@@ -1007,7 +1178,7 @@
     const section = (titre, ...contenu) => h('details', { class: 'section-filtres', open: true }, h('summary', null, titre), ...contenu);
     const bloc = h('details', { class: 'element recherche', open: etat.rechercheOuverte === r.id || veille.recherches.length === 1 },
       h('summary', null, h('b', null, r.nom || V.liste(r.intitules).join(', ') || 'Nouvelle recherche'), r.active ? '' : ' (en pause)'),
-      h('div', { class: 'ligne' }, caseACocher('Recherche active', r, 'active'), champ('Nom (facultatif)', r, 'nom'), bouton('Supprimer cette recherche', () => { veille.recherches.splice(i, 1); sauver(true); rendre(); }, { confirmer: 'Confirmer ?' })),
+      h('div', { class: 'ligne' }, caseACocher('Recherche active', r, 'active'), champ('Nom (facultatif)', r, 'nom'), croix(() => supprimer('Recherche « ' + (r.nom || V.liste(r.intitules)[0] || 'sans titre') + ' »', () => veille.recherches.splice(i, 1)), 'Supprimer cette recherche')),
       section('Poste',
         lignes('Intitulés recherchés (un par ligne) — ex. assistante commerciale, assistante ADV, chargée de clientèle', r, 'intitules', { id: p + '-intitules', rows: 3 }),
         h('div', { class: 'grille' },
