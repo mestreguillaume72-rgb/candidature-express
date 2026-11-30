@@ -111,6 +111,25 @@ const SITE = 'http://127.0.0.1:' + PORT + '/tests/fixtures/';
   assert.equal(await page.locator('#liste-offres .offre-trouvee').count(), 3, 'aucun doublon au 2e passage');
   etape('Veille : page de résultats lue par le logiciel, pas de doublon au 2e passage');
 
+  // Copier-coller : menu Édition, collage clavier, bouton « Coller », copie depuis l'application
+  const menu = await appli.evaluate(({ Menu }) => Menu.getApplicationMenu().items.map(i => i.label + ':' + (i.submenu ? i.submenu.items.map(x => x.label).join('|') : '')).join(' / '));
+  assert.match(menu, /Édition:.*Copier\|Coller/, 'menu Édition présent : ' + menu);
+  await appli.evaluate(({ clipboard }) => clipboard.writeText('https://exemple.fr/recherche-test'));
+  await page.click('#site-perso-url');
+  await appli.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0].webContents.paste());
+  await page.waitForFunction(() => document.querySelector('#site-perso-url').value === 'https://exemple.fr/recherche-test');
+  await page.fill('#site-perso-url', '');
+  await appli.evaluate(({ clipboard }, u) => clipboard.writeText(u), SITE + 'resultats.html');
+  await page.click('#site-perso-url ~ *, .ajout-site .coller');
+  await page.waitForFunction((u) => document.querySelector('#site-perso-url').value === u, SITE + 'resultats.html');
+  await page.fill('#site-perso-nom', 'Mon site test');
+  await page.click('#site-perso-ajouter');
+  await page.waitForSelector('#liste-sites');
+  assert.match(await page.textContent('#liste-sites'), /Mon site test/);
+  await page.evaluate(() => window.CEDesktop.copier('texte copié par l\'application'));
+  assert.equal(await appli.evaluate(({ clipboard }) => clipboard.readText()), "texte copié par l'application");
+  etape('Copier-coller : menu Édition, Cmd/Ctrl+V, bouton « Coller », copie OK ; site ajouté');
+
   // Lien externe : ne doit pas ouvrir de fenêtre dans le logiciel
   await page.click('#nav-candidatures');
   await page.click('#liste-cand >> text=Ouvrir');

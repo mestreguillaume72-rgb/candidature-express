@@ -1,5 +1,15 @@
 # Journal des versions
 
+## 0.6.1 — copier-coller, sites ajoutés, référence des offres (étape 05)
+- Logiciel : copier-coller réparé (menu Édition explicite, Cmd/Ctrl+C/V, clic droit Couper /
+  Copier / Coller / Tout sélectionner, corrections d'orthographe) ; boutons « Coller » à côté
+  des champs de liens.
+- « Mes sites à surveiller » : n'importe quel site (ex. gojob.com) ajouté par son lien de page
+  de résultats, visité à chaque recherche ; encart « Crée ta première recherche ».
+- Référence de l'offre repérée (lien ou texte) et affichée : « Offre n° … vue sur … » (offres,
+  candidatures, suivi, export).
+- Objet de la lettre : « Réponse à l'annonce n° … de France Travail concernant le poste de … ».
+
 ## 0.6.0 — CV en photo ou scanné, nouveau design (étape 04, suite)
 - Import du CV en PDF, Word, photo (JPG, PNG) ou PDF scanné, en un ou plusieurs fichiers ;
   reconnaissance du texte : par Claude (clé API) ou sur l'appareil sans Internet (Tesseract,

@@ -278,3 +278,10 @@ details > summary { cursor: pointer; font-weight: 600; font-size: 14px; margin-t
 .element.recherche > summary { font-size: 15px; padding: 4px 0; }
 .carte h3 { font-size: 15px; margin: 14px 0 6px; }
 input[type=range] { padding: 0; }
+.titre-champ { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+.btn.coller { min-height: 28px; padding: 0 10px; font-size: 12.5px; }
+.ajout-site { align-items: flex-end; }
+.liste-sites { list-style: none; margin: 10px 0 0; padding: 0; display: grid; gap: 8px; }
+.liste-sites li { display: flex; align-items: center; gap: 10px; justify-content: space-between; border: 1px solid var(--ligne); border-radius: 12px; padding: 10px 12px; overflow-wrap: anywhere; }
+.premiere-recherche { border: 2px solid #a9bdf3; background: linear-gradient(180deg, #fff, #f5f8ff); }
+.reference-offre { font-size: 13px; color: var(--doux); font-weight: 600; }

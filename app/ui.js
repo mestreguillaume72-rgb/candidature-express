@@ -99,6 +99,21 @@
     };
     return b;
   }
+  // Bouton « Coller » : colle le presse-papiers dans un champ (utile si le clic droit ou Cmd+V manque).
+  function boutonColler(champCible, apres) {
+    return bouton('Coller', async () => {
+      let t = '';
+      try { t = root.CEDesktop && root.CEDesktop.coller ? await root.CEDesktop.coller() : await navigator.clipboard.readText(); }
+      catch (e) { notifier('Collage impossible ici : utilise Cmd+V (Mac) ou Ctrl+V (Windows) dans la case.', 'erreur'); return; }
+      t = String(t || '').trim();
+      if (!t) { notifier('Le presse-papiers est vide : copie d\'abord le lien.', 'erreur'); return; }
+      champCible.value = champCible.tagName === 'TEXTAREA' && champCible.value.trim() ? champCible.value.replace(/\s*$/, '') + '\n' + t : t;
+      champCible.dispatchEvent(new Event('input', { bubbles: true }));
+      champCible.focus();
+      if (apres) apres(t);
+    }, { classe: 'petit-btn coller' });
+  }
+
   function carte(titre, ...contenu) {
     return h('section', { class: 'carte' }, titre ? h('h2', null, titre) : null, ...contenu);
   }
@@ -361,7 +376,7 @@
       const lireUrl = api && !String(c.texteOffre || '').trim() && !!c.url;
       const prompt = Core.buildGenerationPrompt(D.profil, c, { peutLireUrl: lireUrl, ton: D.reglages.ton, longueurLettre: D.reglages.longueurLettre, pointsForts: c.pointsForts });
       const brut = await AI.tache(D.reglages, prompt, Core.SCHEMA_GENERATION, { lireUrl, titre: 'Générer la candidature' + (c.url ? ' : ' + c.url.slice(0, 60) : ''), maxTokens: 20000 });
-      const res = Core.applyGeneration(D.profil, brut);
+      const res = Core.applyGeneration(D.profil, brut, c);
       if (!res.offreLue) {
         c.erreur = (res.erreurOffre || "L'offre n'a pas pu être lue.") + " Ouvre l'offre, copie son texte et colle-le dans la candidature, puis relance.";
         c.statut = 'brouillon';
@@ -423,7 +438,7 @@
       if (liste.length === 1) aller('detail', liste[0].id);
     }, { classe: 'principal', id: 'btn-creer' });
     main.appendChild(carte('Nouvelle(s) offre(s)',
-      h('label', { class: 'champ large', for: 'nouvelles-urls' }, h('span', null, 'Lien(s) des offres — un par ligne'), zUrls),
+      h('label', { class: 'champ large', for: 'nouvelles-urls' }, h('span', { class: 'titre-champ' }, 'Lien(s) des offres — un par ligne', boutonColler(zUrls)), zUrls),
       sitesDetectes,
       h('label', { class: 'champ large', for: 'nouveau-texte' }, h('span', null, api ? "Texte de l'annonce (facultatif, pour une seule offre — utile si le site demande une connexion, comme LinkedIn)" : "Texte de l'annonce (obligatoire en mode sans clé)"), zTexte),
       h('label', { class: 'champ large', for: 'nouveaux-points' }, h('span', null, 'Ce que tu veux mettre en avant (facultatif)'), zPoints),
@@ -447,13 +462,20 @@
       h('p', { class: 'petit' }, 'Sur téléphone Android, une fois l\'application installée, tu peux aussi utiliser « Partager » dans l\'appli d\'emploi et choisir Candidature Express.'));
   }
 
+  function infoReference(c) {
+    const ref = (c.resultat && c.resultat.reference) || Core.referenceOffre(c.url, c.texteOffre).reference;
+    if (!ref && !c.url) return null;
+    const site = c.url ? Core.referenceOffre(c.url).nomSite : '';
+    return h('span', { class: 'reference-offre' }, ref ? 'Offre n° ' + ref + (site ? ' vue sur ' + site : '') : 'Offre vue sur ' + site);
+  }
+
   function carteCandidature(c) {
     const occupe = !!etat.occupe[c.id];
     const titre = c.poste || c.entreprise ? [c.poste, c.entreprise].filter(Boolean).join(' — ') : (c.url || 'Offre sans adresse');
     return h('div', { class: 'cand', 'data-id': c.id },
       h('div', { class: 'cand-info' },
         h('b', null, titre),
-        h('div', { class: 'petit' }, h('span', { class: 'statut s-' + c.statut }, Core.nomStatut(c.statut)), ' Créée le ' + Core.dateCourte(c.creeLe), c.lieu ? ' · ' + c.lieu : ''),
+        h('div', { class: 'petit' }, h('span', { class: 'statut s-' + c.statut }, Core.nomStatut(c.statut)), ' Créée le ' + Core.dateCourte(c.creeLe), c.lieu ? ' · ' + c.lieu : '', ' · ', infoReference(c)),
         occupe ? h('div', { class: 'petit occupe' }, c.etape || 'Génération en cours… (1 à 2 minutes)') : null,
         c.erreur ? h('div', { class: 'petit erreur-texte' }, c.erreur) : null),
       h('div', { class: 'outils' },
@@ -471,7 +493,7 @@
     main.appendChild(h('div', { class: 'titre-vue' },
       lien('← Toutes les candidatures', () => aller('candidatures')),
       h('h1', null, [c.poste, c.entreprise].filter(Boolean).join(' — ') || 'Candidature'),
-      h('p', null, h('span', { class: 'statut s-' + c.statut }, Core.nomStatut(c.statut)), ' ', /^https?:\/\//.test(c.url) ? h('a', { href: c.url, target: '_blank', rel: 'noopener' }, "Voir l'offre") : null)));
+      h('p', null, h('span', { class: 'statut s-' + c.statut }, Core.nomStatut(c.statut)), ' ', infoReference(c), ' ', /^https?:\/\//.test(c.url) ? h('a', { href: c.url, target: '_blank', rel: 'noopener' }, "Voir l'offre") : null)));
     if (c.erreur) main.appendChild(h('div', { class: 'bandeau erreur' }, c.erreur));
     if (etat.occupe[c.id]) main.appendChild(h('div', { class: 'bandeau', id: 'etape-en-cours' }, c.etape || 'Génération en cours… (1 à 2 minutes)'));
 
@@ -688,7 +710,7 @@
       notes.value = c.notes || '';
       notes.oninput = () => { c.notes = notes.value; sauver(); };
       return h('tr', { class: Core.relanceAFaire(c) ? 'a-relancer' : '' },
-        h('td', { 'data-l': 'Offre' }, lien([c.poste, c.entreprise].filter(Boolean).join(' — ') || c.url || 'Offre', () => { etat.onglet = 'cv'; aller('detail', c.id); })),
+        h('td', { 'data-l': 'Offre' }, lien([c.poste, c.entreprise].filter(Boolean).join(' — ') || c.url || 'Offre', () => { etat.onglet = 'cv'; aller('detail', c.id); }), h('div', null, infoReference(c))),
         h('td', { 'data-l': 'Statut' }, sel),
         h('td', { 'data-l': 'Envoyée le' }, Core.dateCourte(c.dateEnvoi) || '—'),
         h('td', { 'data-l': 'Relance' }, relance),
@@ -721,7 +743,7 @@
     if (etat.veilleEnCours) return;
     const veille = D.veille, m = moyensVeille();
     const actives = veille.recherches.filter(r => r.active && (V.liste(r.intitules).length || (r.urlsPerso || []).length));
-    if (!actives.length) { if (manuel) notifier("Ajoute d'abord une recherche (au moins un intitulé).", 'erreur'); return; }
+    if (!actives.length && !(m.desktop && veille.sitesPerso.length)) { if (manuel) notifier("Ajoute d'abord une recherche (au moins un intitulé) ou un site à surveiller.", 'erreur'); return; }
     if (!m.possible) { if (manuel) notifier("Aucune source disponible ici : ajoute la clé Adzuna ou la clé API Claude (Réglages), ou utilise le logiciel pour ordinateur. Sinon, « Ouvrir sur les sites ».", 'erreur'); return; }
     etat.veilleEnCours = { texte: 'Démarrage…' };
     if (etat.vue === 'veille') rendre();
@@ -760,6 +782,17 @@
             const res = await AI.tache(Object.assign({}, D.reglages, { mode: 'api' }), V.buildPromptRecherche(r), V.SCHEMA_OFFRES, { lireUrl: true, domaines: V.domainesRecherche(r), maxTokens: 12000 });
             ajouter((res && Array.isArray(res.offres) ? res.offres : []).map(o => Object.assign({ source: 'ia' }, o)), r, 'IA');
           } catch (e) { journal.push('IA : ' + (e.message || e)); }
+        }
+      }
+      // Mes sites à surveiller : visités une fois, avec les filtres de la première recherche active.
+      if (m.desktop && veille.sitesPerso.length) {
+        const rRef = actives[0] || V.nouvelleRecherche();
+        for (const x of veille.sitesPerso) {
+          progression('Mes sites : lecture de ' + x.nom + '…');
+          let res;
+          try { res = await root.CEDesktop.chercherOffres(x.url); } catch (e) { res = { liens: [], erreur: String(e.message || e) }; }
+          if (res.bloque) { journal.push(x.nom + ' : site bloqué ou connexion demandée'); continue; }
+          ajouter((res.liens || []).map(l => ({ url: l.url, titre: l.titre, extrait: l.extrait, source: 'site' })), rRef, x.nom);
         }
       }
       // Notes par l'IA (facultatif) pour les nouvelles offres.
@@ -823,7 +856,7 @@
       h('div', { class: 'note-offre ' + (note >= 70 ? 'haute' : note >= (veille.seuil || 0) ? 'moyenne' : 'basse'), title: 'Pertinence par rapport à ton profil' }, String(note)),
       h('div', { class: 'cand-info' },
         h('b', null, lienOffre),
-        h('div', { class: 'petit' }, [o.site, o.entreprise, o.lieu, o.contrat, o.salaire, o.date ? 'publiée le ' + Core.dateCourte(o.date) : 'trouvée le ' + Core.dateCourte(o.trouveeLe)].filter(Boolean).join(' · ')),
+        h('div', { class: 'petit' }, [o.reference ? 'Offre n° ' + o.reference + ' vue sur ' + o.site : o.site, o.entreprise, o.lieu, o.contrat, o.salaire, o.date ? 'publiée le ' + Core.dateCourte(o.date) : 'trouvée le ' + Core.dateCourte(o.trouveeLe)].filter(Boolean).join(' · ')),
         h('div', { class: 'etiquettes' },
           o.dejaPostule ? h('span', { class: 'etiquette manque' }, 'Déjà postulé dans cette entreprise') : null,
           (o.autresSources || []).length ? h('span', { class: 'etiquette' }, 'Aussi sur ' + o.autresSources.join(', ')) : null,
@@ -854,6 +887,15 @@
         rj.top.length ? h('ol', { class: 'suggestions' }, rj.top.map(t => h('li', null, t))) : null));
     }
 
+    if (!veille.recherches.length && !veille.sitesPerso.length) {
+      main.appendChild(h('section', { class: 'carte premiere-recherche', id: 'premiere-recherche' },
+        h('h2', null, 'Crée ta première recherche'),
+        h('p', null, "Indique le poste et la ville (ou laisse l'application partir de ton CV). Les sites Indeed, LinkedIn, France Travail et HelloWork sont déjà cochés, et tu peux ajouter n'importe quel autre site plus bas, dans « Mes sites à surveiller »."),
+        h('div', { class: 'ligne' },
+          bouton('Créer une recherche selon mon CV', () => document.getElementById('ajout-recherche-profil').click(), { classe: 'principal grand' }),
+          bouton('Créer une recherche vide', () => document.getElementById('ajout-recherche').click(), { classe: 'grand' }))));
+    }
+
     // Filtres proposés (apprentissage)
     const sugg = V.suggestionsFiltres(veille);
     if (sugg.length) main.appendChild(carte('Filtres proposés', h('p', { class: 'petit' }, "D'après les offres que tu as ignorées. Rien n'est ajouté sans ton accord."),
@@ -874,7 +916,7 @@
       if (m.cle) options.push(caseACocher("Compléter avec une recherche par l'IA (clé API, quelques centimes)", veille, 'ia'));
     }
     if (m.cle) options.push(caseACocher("Noter les offres avec l'IA (plus précis, quelques centimes par jour)", veille, 'iaNotes'));
-    const sources = [m.adzuna ? 'Adzuna ✓' : 'Adzuna (clé à ajouter)', m.ft ? 'France Travail ✓' : 'France Travail (accès à demander)', m.desktop ? 'lecture des sites ✓' : 'lecture des sites (logiciel uniquement)', m.cle ? 'IA ✓' : 'IA (clé API)'];
+    const sources = [m.desktop ? 'sites lus par le logiciel ✓ (Indeed, LinkedIn, France Travail, HelloWork… + tes sites)' : 'sites (lus par le logiciel uniquement)', m.adzuna ? 'Adzuna ✓' : 'Adzuna (clé à ajouter)', m.ft ? 'France Travail API ✓' : 'France Travail API (accès à demander)', m.cle ? 'IA ✓' : 'IA (clé API)'];
     main.appendChild(carte('Recherche des nouvelles offres',
       h('div', { class: 'ligne' }, etat.veilleEnCours ? h('span', { class: 'occupe' }, 'Recherche en cours…') : bouton('Chercher maintenant', () => lancerVeille(true), { classe: 'principal', id: 'veille-lancer' })),
       zoneEtat,
@@ -917,6 +959,23 @@
     aMontrer.slice(0, 150).forEach(o => listeO.appendChild(carteOffre(o)));
     main.appendChild(carte('Offres trouvées', onglets, listeO,
       nouvellesO.length ? h('div', { class: 'ligne' }, bouton('Tout marquer comme vu', () => { veille.offres.forEach(o => { if (o.statut === 'nouvelle') o.statut = 'vue'; }); sauver(true); rendre(); })) : null));
+
+    // Mes sites à surveiller (n'importe quel site : gojob.com, site d'une entreprise, agence…)
+    const zSite = h('input', { id: 'site-perso-url', type: 'url', placeholder: 'https://www.gojob.com/… (adresse de la page de résultats)' });
+    const zNom = h('input', { id: 'site-perso-nom', placeholder: 'Nom (facultatif)' });
+    const ajouterSite = () => {
+      const res = V.ajouterSitePerso(veille, zSite.value, zNom.value);
+      if (res.erreur) { notifier(res.erreur, 'erreur'); return; }
+      sauver(true); rendre();
+      notifier('Site ajouté : ' + res.site.nom + (res.avertissement ? '. ' + res.avertissement : ''), res.avertissement ? '' : 'ok');
+    };
+    zSite.addEventListener('keydown', (e) => { if (e.key === 'Enter') { e.preventDefault(); ajouterSite(); } });
+    main.appendChild(carte('Mes sites à surveiller',
+      h('p', { class: 'petit' }, (root.CEDesktop ? 'Ajoute n\'importe quel site : ' : 'Ajoute n\'importe quel site (lu automatiquement par le logiciel pour ordinateur ; ici, liens à ouvrir) : ') + "fais une recherche sur le site (poste, ville, filtres), copie l'adresse de la page de résultats et colle-la ici. Chaque site est visité à chaque recherche, avec les filtres de ta première recherche active."),
+      h('div', { class: 'ligne ajout-site' }, h('label', { class: 'champ large', for: 'site-perso-url' }, h('span', { class: 'titre-champ' }, 'Lien du site', boutonColler(zSite)), zSite), h('label', { class: 'champ', for: 'site-perso-nom' }, h('span', null, 'Nom'), zNom), bouton('Ajouter ce site', ajouterSite, { classe: 'principal', id: 'site-perso-ajouter' })),
+      veille.sitesPerso.length ? h('ul', { class: 'liste-sites', id: 'liste-sites' }, veille.sitesPerso.map((x, i) => h('li', null,
+        h('div', { class: 'cand-info' }, h('b', null, x.nom), h('div', { class: 'petit' }, h('a', { href: x.url, target: '_blank', rel: 'noopener' }, x.url))),
+        bouton('Retirer', () => { veille.sitesPerso.splice(i, 1); sauver(true); rendre(); }, { classe: 'petit-btn' })))) : h('p', { class: 'vide' }, 'Aucun site ajouté pour le moment.')));
 
     // Recherches enregistrées
     const blocs = veille.recherches.map((r, i) => blocRecherche(r, i));
@@ -980,7 +1039,7 @@
       section('Sources',
         h('div', { class: 'groupe-cases' }, h('div', { class: 'petit-titre' }, 'API officielles'), casesListe(p + '-api', V.SOURCES_API, () => r.api)),
         h('div', { class: 'groupe-cases' }, h('div', { class: 'petit-titre' }, root.CEDesktop ? 'Sites lus par le logiciel' : 'Sites (lus par le logiciel ; ici : liens à ouvrir)'), casesListe(p + '-site', V.SITES_RECHERCHE, () => r.sites, () => { etat.rechercheOuverte = r.id; rendre(); })),
-        lignes("Tes propres recherches : fais une recherche sur n'importe quel site avec tous ses filtres, copie l'adresse de la page de résultats et colle-la ici (une par ligne)", r, 'urlsPerso', { rows: 2, id: p + '-perso', placeholder: 'https://…' }),
+        (() => { const l = lignes("Tes propres recherches : fais une recherche sur n'importe quel site avec tous ses filtres, copie l'adresse de la page de résultats et colle-la ici (une par ligne)", r, 'urlsPerso', { rows: 2, id: p + '-perso', placeholder: 'https://…' }); l.querySelector('span').appendChild(boutonColler(l.querySelector('textarea'))); return l; })(),
         adresses.length ? h('details', null, h('summary', null, 'Ouvrir sur les sites (' + adresses.length + ')'),
           h('ul', { class: 'liens-recherche' }, adresses.map(a => h('li', null, h('a', { href: a.url, target: '_blank', rel: 'noopener' }, a.nom), a.sure ? '' : h('span', { class: 'petit' }, ' — adresse à confirmer'))))) : null));
     bloc.addEventListener('toggle', () => { if (bloc.open) etat.rechercheOuverte = r.id; else if (etat.rechercheOuverte === r.id) etat.rechercheOuverte = null; });

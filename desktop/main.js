@@ -1,6 +1,6 @@
 // Candidature Express — programme pour Mac (macOS 12+) et Windows (10/11).
 'use strict';
-const { app, BrowserWindow, ipcMain, shell, dialog, Menu } = require('electron');
+const { app, BrowserWindow, ipcMain, shell, dialog, Menu, clipboard } = require('electron');
 const path = require('path');
 const fs = require('fs');
 const { lireOffre, chercherOffres } = require('./lecteur-offre');
@@ -17,12 +17,25 @@ function creerFenetre() {
     title: 'Candidature Express',
     backgroundColor: '#eef2f6',
     icon: path.join(__dirname, 'web', 'app', 'icones', 'icone-512.png'),
+    autoHideMenuBar: true,
     webPreferences: { preload: path.join(__dirname, 'preload.js'), contextIsolation: true, nodeIntegration: false, sandbox: true, spellcheck: true }
   });
   if (process.platform !== 'darwin') { try { fenetre.webContents.session.setSpellCheckerLanguages(['fr']); } catch (e) { /* dictionnaire absent */ } }
   // Liens externes (offres, console Anthropic…) : navigateur habituel.
   fenetre.webContents.setWindowOpenHandler(({ url }) => { if (estLienWeb(url)) shell.openExternal(url); return { action: 'deny' }; });
   fenetre.webContents.on('will-navigate', (e, url) => { if (!url.startsWith('file://')) { e.preventDefault(); if (estLienWeb(url)) shell.openExternal(url); } });
+  // Clic droit : Couper / Copier / Coller / Tout sélectionner (+ corrections d'orthographe).
+  fenetre.webContents.on('context-menu', (_e, p) => {
+    const modele = [];
+    (p.dictionarySuggestions || []).slice(0, 4).forEach((mot) => modele.push({ label: mot, click: () => fenetre.webContents.replaceMisspelling(mot) }));
+    if (modele.length) modele.push({ type: 'separator' });
+    if (p.isEditable) modele.push({ label: 'Couper', role: 'cut', enabled: p.editFlags.canCut });
+    modele.push({ label: 'Copier', role: 'copy', enabled: p.editFlags.canCopy });
+    if (p.isEditable) modele.push({ label: 'Coller', role: 'paste', enabled: p.editFlags.canPaste });
+    modele.push({ type: 'separator' }, { label: 'Tout sélectionner', role: 'selectAll' });
+    if (p.linkURL && estLienWeb(p.linkURL)) modele.push({ type: 'separator' }, { label: 'Copier le lien', click: () => clipboard.writeText(p.linkURL) });
+    Menu.buildFromTemplate(modele).popup({ window: fenetre });
+  });
   fenetre.loadFile(path.join(__dirname, 'web', 'index.html'));
 }
 
@@ -44,6 +57,9 @@ ipcMain.handle('ce:enregistrer-pdf', async (e, nom) => {
   if (!TEST) shell.showItemInFolder(chemin);
   return chemin;
 });
+
+ipcMain.handle('ce:copier', (_e, texte) => { clipboard.writeText(String(texte || '')); return true; });
+ipcMain.handle('ce:coller', () => clipboard.readText());
 
 ipcMain.handle('ce:ouvrir-lien', (_e, url) => { if (estLienWeb(url)) shell.openExternal(url); });
 
@@ -85,15 +101,24 @@ if (!verrou) app.quit();
 else {
   app.on('second-instance', () => { if (fenetre) { if (fenetre.isMinimized()) fenetre.restore(); fenetre.focus(); } });
   app.whenReady().then(() => {
+    // Menu « Édition » explicite : Cmd+C / Cmd+V (Mac) et Ctrl+C / Ctrl+V (Windows) partout.
+    const edition = { label: 'Édition', submenu: [
+      { label: 'Annuler', role: 'undo' }, { label: 'Rétablir', role: 'redo' }, { type: 'separator' },
+      { label: 'Couper', role: 'cut' }, { label: 'Copier', role: 'copy' }, { label: 'Coller', role: 'paste' },
+      { label: 'Coller sans mise en forme', role: 'pasteAndMatchStyle' }, { label: 'Tout sélectionner', role: 'selectAll' }
+    ] };
+    const presentation = { label: 'Présentation', submenu: [
+      { label: 'Recharger', role: 'reload' }, { type: 'separator' },
+      { label: 'Taille réelle', role: 'resetZoom' }, { label: 'Zoom avant', role: 'zoomIn' }, { label: 'Zoom arrière', role: 'zoomOut' }, { type: 'separator' },
+      { label: 'Plein écran', role: 'togglefullscreen' }
+    ] };
     if (process.platform === 'darwin') {
       Menu.setApplicationMenu(Menu.buildFromTemplate([
-        { role: 'appMenu', label: 'Candidature Express' },
-        { role: 'editMenu', label: 'Édition' },
-        { role: 'viewMenu', label: 'Présentation' },
-        { role: 'windowMenu', label: 'Fenêtre' }
+        { label: 'Candidature Express', submenu: [{ label: 'À propos', role: 'about' }, { type: 'separator' }, { label: 'Masquer', role: 'hide' }, { label: 'Masquer les autres', role: 'hideOthers' }, { type: 'separator' }, { label: 'Quitter', role: 'quit' }] },
+        edition, presentation, { label: 'Fenêtre', role: 'windowMenu' }
       ]));
     } else {
-      Menu.setApplicationMenu(null);
+      Menu.setApplicationMenu(Menu.buildFromTemplate([{ label: 'Fichier', submenu: [{ label: 'Quitter', role: 'quit' }] }, edition, presentation]));
     }
     creerFenetre();
     app.on('activate', () => { if (BrowserWindow.getAllWindows().length === 0) creerFenetre(); });

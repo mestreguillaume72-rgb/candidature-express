@@ -262,7 +262,7 @@ function reponseApi(obj) {
   await page.click('#export-csv');
   f = await dl;
   const csv = fs.readFileSync(await f.path(), 'utf8');
-  assert.match(csv, /"ACME Services";"Chargée de clientèle";"Lyon";"Envoyée"/);
+  assert.match(csv, /"ACME Services";"Chargée de clientèle";"Lyon";"[^"]*";"[^"]*";"Envoyée"/);
   await page.screenshot({ path: path.join(CAPTURES, '4-suivi.png') });
   etape('Relance + export CSV OK');
 
@@ -366,6 +366,10 @@ function reponseApi(obj) {
   await page.click('#liste-offres >> text=Préparer la candidature');
   await page.waitForSelector('#indicateur-page');
   assert.match(await page.textContent('h1'), /OMEGA/);
+  const candOmega = await page.evaluate(() => CEApp.donnees().candidatures.find(c => c.entreprise === 'OMEGA'));
+  assert.equal(candOmega.resultat.reference, '1111111111');
+  assert.match(candOmega.resultat.lettre.objet, /^Réponse à l'annonce n° 1111111111 d'Adzuna concernant le poste de Chargée de clientèle$/);
+  assert.match(await page.textContent('.reference-offre'), /Offre n° 1111111111 vue sur Adzuna/);
   const derniere = requetes[requetes.length - 1].corps.messages[0].content;
   assert.match(derniere, /Salesforce et Excel au quotidien/, "la description venue d'Adzuna sert directement à la candidature");
   // Relancer : rien de nouveau

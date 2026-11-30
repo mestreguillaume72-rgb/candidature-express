@@ -84,7 +84,7 @@
       var etat = h('p', { class: 'petit' });
       var btnCopier = h('button', { type: 'button', class: 'btn' }, 'Copier la demande');
       btnCopier.onclick = async function () {
-        try { await navigator.clipboard.writeText(prompt); etat.textContent = 'Demande copiée. Colle-la dans ChatGPT ou Claude.'; }
+        try { if (root.CEDesktop && root.CEDesktop.copier) await root.CEDesktop.copier(prompt); else await navigator.clipboard.writeText(prompt); etat.textContent = 'Demande copiée. Colle-la dans ChatGPT ou Claude.'; }
         catch (e) { zonePrompt.focus(); zonePrompt.select(); etat.textContent = 'Copie automatique impossible : le texte est sélectionné, fais Cmd+C.'; }
       };
       var fond = h('div', { class: 'modal-fond' });
