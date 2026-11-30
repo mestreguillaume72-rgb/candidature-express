@@ -3,7 +3,7 @@
 const { app, BrowserWindow, ipcMain, shell, dialog, Menu, clipboard } = require('electron');
 const path = require('path');
 const fs = require('fs');
-const { lireOffre, chercherOffres } = require('./lecteur-offre');
+const { lireOffre, chercherOffres, ouvrirSiteVisible } = require('./lecteur-offre');
 
 const TEST = process.env.CE_TEST_DOSSIER || ''; // tests automatiques : enregistre sans boîte de dialogue
 let fenetre = null;
@@ -79,6 +79,8 @@ ipcMain.handle('ce:http', async (_e, req) => {
     return { status: rep.status, body: (await rep.text()).slice(0, 5000000) };
   } catch (e) { return { status: 0, body: '', erreur: String(e && e.message || e) }; }
 });
+
+ipcMain.handle('ce:debloquer-site', (_e, url) => ouvrirSiteVisible(url, fenetre));
 
 ipcMain.handle('ce:chercher-offres', async (_e, url) => {
   try { return await chercherOffres(url); } catch (e) { return { liens: [], erreur: String(e && e.message || e) }; }

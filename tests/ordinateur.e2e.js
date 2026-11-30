@@ -110,6 +110,24 @@ const SITE = 'http://127.0.0.1:' + PORT + '/tests/fixtures/';
   await page.waitForFunction(() => /0 nouvelle/.test((document.querySelector('#veille-bilan') || {}).textContent || ''), null, { timeout: 90000 });
   assert.equal(await page.locator('#liste-offres .offre-trouvee').count(), 3, 'aucun doublon au 2e passage');
   etape('Veille : page de résultats lue par le logiciel, pas de doublon au 2e passage');
+  await page.click('#rapport-sites summary').catch(() => {});
+  assert.match(await page.textContent('#rapport-sites'), /✓ 4 offre\(s\) vue\(s\) : 0 nouvelle\(s\), 1 écartée\(s\) par tes filtres, 3 déjà connue\(s\)/, 'rapport du 2e passage');
+
+  // Site type Indeed (identifiants data-jk, liens « # ») + site qui bloque → rapport et « Débloquer »
+  await page.fill('#r0-perso', SITE + 'resultats-indeed.html\n' + SITE + 'offre-bloquee.html');
+  await page.click('#veille-lancer');
+  await page.waitForFunction(() => !document.querySelector('#veille-progression') && document.querySelector('#rapport-sites'), null, { timeout: 120000 });
+  const rapport = await page.textContent('#rapport-sites');
+  assert.match(rapport, /✓ 2 offre\(s\) vue\(s\) : 2 nouvelle\(s\)/, 'offres Indeed reconnues par data-jk : ' + rapport);
+  assert.match(rapport, /bloqué la lecture automatique/);
+  const nbFen = appli.windows().length;
+  await page.click('[id^=debloquer-]');
+  await page.waitForFunction((n) => true, nbFen);
+  for (let i = 0; i < 20 && appli.windows().length <= nbFen; i++) await new Promise(r => setTimeout(r, 200));
+  assert.equal(appli.windows().length, nbFen + 1, 'fenêtre « Débloquer » ouverte');
+  await appli.evaluate(({ BrowserWindow }) => { BrowserWindow.getAllWindows().filter(w => /Débloquer/.test(w.getTitle()) || w.getParentWindow()).forEach(w => w.close()); });
+  await page.waitForSelector('.notif.ok');
+  etape('Rapport par site : offres Indeed (data-jk) reconnues, site bloqué signalé, fenêtre « Débloquer » OK');
 
   // Copier-coller : menu Édition, collage clavier, bouton « Coller », copie depuis l'application
   const menu = await appli.evaluate(({ Menu }) => Menu.getApplicationMenu().items.map(i => i.label + ':' + (i.submenu ? i.submenu.items.map(x => x.label).join('|') : '')).join(' / '));

@@ -331,3 +331,7 @@ input[type=range] { padding: 0; }
 .notif { display: flex; align-items: center; gap: 12px; justify-content: space-between; }
 .notif-action { flex: none; background: rgba(255,255,255,.18); color: #fff; border: 1px solid rgba(255,255,255,.5); border-radius: 8px; padding: 4px 10px; font: inherit; font-weight: 700; cursor: pointer; }
 .notif-action:hover { background: rgba(255,255,255,.3); }
+.rapport-sites summary { cursor: pointer; }
+.rap-ok { color: var(--bon); }
+.rap-ko { color: var(--alerte); }
+.rapport-sites tr.rap-bloque, .rapport-sites tr.rap-vide, .rapport-sites tr.rap-erreur { background: #fffaf0; }

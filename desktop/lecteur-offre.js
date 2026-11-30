@@ -3,6 +3,9 @@
 // Priorité aux données structurées « JobPosting » (schema.org) que publient beaucoup de sites.
 'use strict';
 const { BrowserWindow } = require('electron');
+// Session gardée sur le disque : cookies acceptés, « je ne suis pas un robot » réussi ou
+// connexion faite dans la fenêtre « Débloquer » restent valables pour les lectures suivantes.
+const PARTITION = 'persist:offres';
 
 // Exécuté DANS la page de l'offre : renvoie { titre, texte, source, bloque }.
 const EXTRAIRE = `(() => {
@@ -58,7 +61,7 @@ async function lireOffre(url, options) {
   if (typeof url !== 'string' || !/^https?:\/\/[^\s]+$/i.test(url)) return { texte: '', erreur: 'Adresse invalide.' };
   const fenetre = new BrowserWindow({
     show: false, width: 1280, height: 900,
-    webPreferences: { partition: 'offres', sandbox: true, contextIsolation: true, nodeIntegration: false, images: false, backgroundThrottling: false }
+    webPreferences: { partition: PARTITION, sandbox: true, contextIsolation: true, nodeIntegration: false, images: false, backgroundThrottling: false }
   });
   const wc = fenetre.webContents;
   wc.setAudioMuted(true);
@@ -86,6 +89,16 @@ async function lireOffre(url, options) {
 // Exécuté DANS une page de résultats de recherche : liste des liens avec leur contexte.
 const EXTRAIRE_LIENS = `(() => {
   const vus = new Set(); const out = [];
+  // Indeed : chaque offre porte son identifiant « data-jk » (le lien peut être un simple #).
+  for (const el of document.querySelectorAll('[data-jk]')) {
+    const jk = el.getAttribute('data-jk');
+    if (!/^[a-z0-9]{8,}$/i.test(jk || '')) continue;
+    const url = location.origin + '/viewjob?jk=' + jk;
+    if (vus.has(url)) continue;
+    vus.add(url);
+    const t = el.querySelector('h2, [class*="jobTitle"], a') || el;
+    out.push({ url, titre: (t.innerText || '').replace(/\s+/g, ' ').trim().slice(0, 200), extrait: (el.closest('li, td, [class*="card"]') || el).innerText.replace(/\s+/g, ' ').trim().slice(0, 300) });
+  }
   for (const a of document.querySelectorAll('a[href]')) {
     const url = a.href;
     if (!/^https?:/i.test(url) || vus.has(url)) continue;
@@ -96,8 +109,9 @@ const EXTRAIRE_LIENS = `(() => {
     out.push({ url, titre: titre.slice(0, 200), extrait });
     if (out.length >= 400) break;
   }
-  return { liens: out, texte: (document.body ? document.body.innerText : '').slice(0, 1500) };
+  return { liens: out, texte: (document.body ? document.body.innerText : '').slice(0, 1500), titre: document.title };
 })()`;
+const COMPTER_LIENS = 'document.querySelectorAll("a[href], [data-jk]").length';
 
 // Ouvre une page de résultats de recherche et renvoie les liens trouvés.
 async function chercherOffres(url, options) {
@@ -105,7 +119,7 @@ async function chercherOffres(url, options) {
   if (typeof url !== 'string' || !/^https?:\/\/[^\s]+$/i.test(url)) return { liens: [], erreur: 'Adresse invalide.' };
   const fenetre = new BrowserWindow({
     show: false, width: 1280, height: 1600,
-    webPreferences: { partition: 'offres', sandbox: true, contextIsolation: true, nodeIntegration: false, images: false, backgroundThrottling: false }
+    webPreferences: { partition: PARTITION, sandbox: true, contextIsolation: true, nodeIntegration: false, images: false, backgroundThrottling: false }
   });
   const wc = fenetre.webContents;
   wc.setAudioMuted(true);
@@ -113,19 +127,38 @@ async function chercherOffres(url, options) {
   try {
     const chargement = wc.loadURL(url, { userAgent: agentNavigateur() }).catch(() => {});
     await Promise.race([chargement, pause(options.delaiChargement || 25000)]);
-    await pause(2000);
-    // Fait défiler pour charger les résultats affichés au fur et à mesure.
-    for (let i = 0; i < 3; i++) {
-      try { await wc.executeJavaScript('window.scrollTo(0, document.body.scrollHeight); true', true); } catch (e) {}
-      await pause(1200);
+    // Attend que la page ait fini d'afficher ses résultats (sites « JavaScript » : jusqu'à ~15 s),
+    // en faisant défiler pour charger les résultats affichés au fur et à mesure.
+    let avant = -1, stable = 0;
+    for (let i = 0; i < 15 && stable < 2; i++) {
+      await pause(1000);
+      try { await wc.executeJavaScript('window.scrollTo(0, document.body ? document.body.scrollHeight : 0); true', true); } catch (e) {}
+      let n = 0;
+      try { n = await wc.executeJavaScript(COMPTER_LIENS, true); } catch (e) {}
+      stable = n > 20 && n === avant ? stable + 1 : 0;
+      avant = n;
     }
     let res;
-    try { res = await wc.executeJavaScript(EXTRAIRE_LIENS, true); } catch (e) { res = { liens: [], texte: '' }; }
-    const bloque = /captcha|access denied|just a moment|are you a robot|unusual traffic|connectez-vous|sign in/i.test(res.texte || '') && (res.liens || []).length < 15;
-    return { liens: res.liens || [], bloque, adresse: wc.getURL() };
+    try { res = await wc.executeJavaScript(EXTRAIRE_LIENS, true); } catch (e) { res = { liens: [], texte: '', titre: '' }; }
+    const texte = res.texte || '';
+    const bloque = (/captcha|access denied|just a moment|are you a robot|unusual traffic|v[ée]rifi(ez|ons) que vous [êe]tes|security check|cloudflare/i.test(texte + ' ' + (res.titre || '')) && (res.liens || []).length < 40) ||
+      (/authwall|login|connexion|sign ?in|se connecter/i.test(wc.getURL()) && !/recherche|search|jobs/i.test(wc.getURL().split('?')[0].slice(-20)));
+    return { liens: res.liens || [], bloque, adresse: wc.getURL(), titrePage: res.titre || '' };
   } finally {
     if (!fenetre.isDestroyed()) fenetre.destroy();
   }
 }
 
-module.exports = { lireOffre, chercherOffres, agentNavigateur };
+// Ouvre le site dans une vraie fenêtre (même session) pour accepter les cookies, passer
+// « je ne suis pas un robot » ou se connecter. Résolu quand la fenêtre est fermée.
+function ouvrirSiteVisible(url, parent) {
+  return new Promise((resolve) => {
+    if (typeof url !== 'string' || !/^https?:\/\//i.test(url)) return resolve(false);
+    const f = new BrowserWindow({ width: 1100, height: 850, parent: parent || undefined, title: 'Débloquer le site — ferme cette fenêtre quand les offres s\'affichent', webPreferences: { partition: PARTITION, sandbox: true, contextIsolation: true, nodeIntegration: false } });
+    f.webContents.setWindowOpenHandler(({ url: u }) => { f.loadURL(u, { userAgent: agentNavigateur() }); return { action: 'deny' }; });
+    f.loadURL(url, { userAgent: agentNavigateur() }).catch(() => {});
+    f.on('closed', () => resolve(true));
+  });
+}
+
+module.exports = { lireOffre, chercherOffres, ouvrirSiteVisible, agentNavigateur, PARTITION };

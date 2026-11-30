@@ -1,5 +1,15 @@
 # Journal des versions
 
+## 0.8.2 — lecture des sites plus fiable et rapport par site (étape 07)
+- « Résultat site par site » après chaque recherche : offres vues, nouvelles, pertinentes,
+  écartées par les filtres, déjà connues ; site bloqué, aucune offre reconnue (adresse de
+  recherche à corriger) ou erreur, avec boutons « Ouvrir » et « Débloquer ».
+- « Débloquer » (logiciel) : le site s'ouvre dans une vraie fenêtre pour accepter les cookies,
+  passer la vérification anti-robot ou se connecter ; cet accès est gardé pour les recherches
+  suivantes (session conservée sur l'ordinateur).
+- Lecture plus patiente des sites qui s'affichent en JavaScript (jusqu'à ~15 s, défilement) ;
+  offres Indeed reconnues par leur identifiant ; détection de blocage plus juste.
+
 ## 0.8.1 — supprimer et ajouter partout (étape 06, suite)
 - Croix × pour supprimer sur chaque élément : expériences, missions (une par une), formations,
   compétences, langues, certifications, projets, centres d'intérêt, champs d'identité et
