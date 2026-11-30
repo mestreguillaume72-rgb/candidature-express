@@ -87,7 +87,7 @@
     return {
       recherches: [], offres: [], auto: true, ia: false, iaNotes: false,
       seuil: 40, tri: 'note', entreprisesExclues: '', entreprisesFavorites: '', cacherDejaPostule: false,
-      filtresRefuses: [], sitesPerso: [], derniereRecherche: '', dernierBilan: '', resumeDuJour: null
+      filtresRefuses: [], sitesPerso: [], pagesParSite: 3, derniereRecherche: '', dernierBilan: '', resumeDuJour: null
     };
   }
 
@@ -132,12 +132,42 @@
   }
 
   // ---------- Adresses à visiter / requêtes API ----------
-  function adressesRecherche(r) {
+  // Intitulés utilisés : ceux de la recherche, sinon ceux du CV (titre + derniers postes).
+  function intitulesEffectifs(r, profil) {
+    var l = liste(r.intitules);
+    if (l.length || !profil) return { liste: l.slice(0, 5), depuisProfil: false };
+    return { liste: rechercheDepuisProfil(profil).intitules.slice(0, 4), depuisProfil: true };
+  }
+
+  // Pages suivantes des résultats (paramètre propre à chaque site).
+  var PAGINATION = {
+    indeed: function (u, n) { return u + '&start=' + (n - 1) * 10; },
+    linkedin: function (u, n) { return u + '&start=' + (n - 1) * 25; },
+    hellowork: function (u, n) { return u + '&p=' + n; },
+    meteojob: function (u, n) { return u + '&page=' + n; },
+    francetravail: function (u, n) { return u + '&range=' + ((n - 1) * 20) + '-' + (n * 20 - 1); },
+    wttj: function (u, n) { return u + '&page=' + n; },
+    apec: function (u, n) { return u + '&page=' + (n - 1); }
+  };
+
+  // Une adresse collée qui n'a pas de « ? » est souvent une page de formulaire, pas des résultats.
+  function adresseResultatsDouteuse(u) {
+    u = str(u);
+    return /^https?:\/\//i.test(u) && u.indexOf('?') < 0 && !estLienOffre(u) && !/\/(emplois?|jobs?|offres?)\/[^\/]*[-_][^\/]*/i.test(u.replace(/^https?:\/\/[^\/]+/, ''));
+  }
+
+  function adressesRecherche(r, profil, pages) {
     var out = [];
-    var intitules = liste(r.intitules).slice(0, 5);
+    var intitules = intitulesEffectifs(r, profil).liste;
+    pages = Math.max(1, Math.min(5, Number(pages) || 1));
     intitules.forEach(function (q) {
       SITES_RECHERCHE.forEach(function (s) {
-        if ((r.sites || []).indexOf(s.id) >= 0) out.push({ site: s.id, nom: s.nom + (intitules.length > 1 ? ' — ' + q : ''), url: s.url(r, q), sure: s.sure });
+        if ((r.sites || []).indexOf(s.id) < 0) return;
+        var base = s.url(r, q);
+        for (var n = 1; n <= pages; n++) {
+          out.push({ site: s.id, nom: s.nom + (intitules.length > 1 ? ' — ' + q : '') + (n > 1 ? ' (page ' + n + ')' : ''), url: n === 1 || !PAGINATION[s.id] ? base : PAGINATION[s.id](base, n), sure: s.sure, page: n });
+          if (!PAGINATION[s.id]) break;
+        }
       });
     });
     (r.urlsPerso || []).map(str).filter(function (u) { return /^https?:\/\//i.test(u); }).forEach(function (u) {
@@ -232,10 +262,10 @@
     var cle = url.replace(/\/+$/, '').toLowerCase();
     if (veille.sitesPerso.some(function (x) { return x.url.replace(/\/+$/, '').toLowerCase() === cle; })) return { erreur: 'Ce lien est déjà dans ta liste.' };
     var info = Core.analyserUrl(url);
-    var accueil = /^https?:\/\/[^\/]+\/?([a-z]{2}(-[a-z]{2})?\/?)?$/i.test(url);
+    var accueil = /^https?:\/\/[^\/]+\/?([a-z]{2}(-[a-z]{2})?\/?)?$/i.test(url) || adresseResultatsDouteuse(url);
     var site = { id: Core.uid('site'), url: url, nom: str(nom) || info.nom };
     veille.sitesPerso.push(site);
-    return { site: site, avertissement: accueil ? "C'est la page d'accueil du site : pour de meilleurs résultats, fais une recherche sur le site (poste, ville) et colle plutôt l'adresse de la page de résultats." : '' };
+    return { site: site, avertissement: accueil ? "Cette adresse ressemble à une page d'accueil ou à un formulaire vide : fais d'abord ta recherche sur le site (poste, ville), puis copie l'adresse de la page qui affiche la liste des offres (elle contient en général un « ? »)." : '' };
   }
   function cleOffre(url) {
     var u = Core.analyserUrl(url).url;
@@ -625,7 +655,7 @@
     SCHEMA_OFFRES: SCHEMA_OFFRES, SCHEMA_NOTES: SCHEMA_NOTES, FT_JETON: FT_JETON, FT_SCOPE: FT_SCOPE,
     nouvelleRecherche: nouvelleRecherche, defautVeille: defautVeille, migrerVeille: migrerVeille, migrerRecherche: migrerRecherche, rechercheDepuisProfil: rechercheDepuisProfil,
     adressesRecherche: adressesRecherche, requeteAdzuna: requeteAdzuna, requeteFranceTravail: requeteFranceTravail, depuisAdzuna: depuisAdzuna, depuisFranceTravail: depuisFranceTravail,
-    estLienOffre: estLienOffre, ajouterSitePerso: ajouterSitePerso, liensOffresLarges: liensOffresLarges, SCHEMA_TRI_LIENS: SCHEMA_TRI_LIENS, buildPromptTriLiens: buildPromptTriLiens, offresDepuisTriIA: offresDepuisTriIA, cleOffre: cleOffre, empreinteOffre: empreinteOffre, salaireAnnuelDemande: salaireAnnuelDemande, salaireAnnuelOffre: salaireAnnuelOffre,
+    estLienOffre: estLienOffre, ajouterSitePerso: ajouterSitePerso, intitulesEffectifs: intitulesEffectifs, adresseResultatsDouteuse: adresseResultatsDouteuse, liensOffresLarges: liensOffresLarges, SCHEMA_TRI_LIENS: SCHEMA_TRI_LIENS, buildPromptTriLiens: buildPromptTriLiens, offresDepuisTriIA: offresDepuisTriIA, cleOffre: cleOffre, empreinteOffre: empreinteOffre, salaireAnnuelDemande: salaireAnnuelDemande, salaireAnnuelOffre: salaireAnnuelOffre,
     anneesExperience: anneesExperience, raisonsExclusion: raisonsExclusion, notePertinence: notePertinence, dejaPostule: dejaPostule,
     fusionnerOffres: fusionnerOffres, noteAffichee: noteAffichee, estPertinente: estPertinente, trierOffres: trierOffres, rechercheDue: rechercheDue,
     suggestionsFiltres: suggestionsFiltres, appliquerSuggestion: appliquerSuggestion, resumeDuJour: resumeDuJour,

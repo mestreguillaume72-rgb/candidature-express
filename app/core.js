@@ -5,7 +5,7 @@
 (function (root) {
   'use strict';
 
-  var VERSION = '0.9.1';
+  var VERSION = '0.9.2';
 
   var MODELES = [
     { id: 'claude-opus-5-5', nom: 'Claude Opus 5.5 (meilleure qualité)', entree: 4, sortie: 20 },

@@ -322,6 +322,7 @@ function reponseApi(obj) {
   });
   await page.click('#nav-veille');
   await page.click('#ajout-recherche');
+  assert.match(await page.textContent('#r0-alerte-intitules'), /postes de ton CV/, 'alerte intitulés vides');
   await page.fill('#r0-intitules', 'chargé de clientèle\nconseiller clientèle');
   await page.fill('#r0-exclure', 'alternance');
   await page.fill('#r0-salaire', '1800');

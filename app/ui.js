@@ -927,7 +927,8 @@
   async function lancerVeille(manuel) {
     if (etat.veilleEnCours) return;
     const veille = D.veille, m = moyensVeille(), moyens = m;
-    const actives = veille.recherches.filter(r => r.active && (V.liste(r.intitules).length || (r.urlsPerso || []).length));
+    const actives = veille.recherches.filter(r => r.active && (V.intitulesEffectifs(r, D.profil).liste.length || (r.urlsPerso || []).length))
+      .map(r => V.liste(r.intitules).length ? r : Object.assign({}, r, { intitules: V.intitulesEffectifs(r, D.profil).liste }));
     if (!actives.length && !(m.desktop && veille.sitesPerso.length)) { if (manuel) notifier("Ajoute d'abord une recherche (au moins un intitulé) ou un site à surveiller.", 'erreur'); return; }
     if (!m.possible) { if (manuel) notifier("Aucune source disponible ici : ajoute la clé Adzuna ou la clé API Claude (Réglages), ou utilise le logiciel pour ordinateur. Sinon, « Ouvrir sur les sites ».", 'erreur'); return; }
     etat.veilleEnCours = { texte: 'Démarrage…' };
@@ -973,7 +974,9 @@
           try { ajouter(await root.CESources.chercherFranceTravail(r, D.reglages), r, 'France Travail (API)'); } catch (e) { journal.push(e.message); rapport.push({ nom: 'France Travail (API)', statut: 'erreur', detail: e.message }); }
         }
         if (m.desktop) {
-          for (const a of V.adressesRecherche(r)) {
+          const intit = V.intitulesEffectifs(r, D.profil);
+          if (!intit.liste.length && (r.sites || []).length) { rapport.push({ nom: 'Sites (' + nomR + ')', statut: 'erreur', detail: "aucun intitulé : écris au moins un poste dans « Intitulés recherchés » (les sites n'ont pas été interrogés)" }); journal.push('Aucun intitulé : sites non interrogés'); }
+          for (const a of V.adressesRecherche(r, D.profil, veille.pagesParSite)) {
             progression('« ' + nomR + ' » : lecture de ' + a.nom + '…');
             await lireSite(a.nom, a.url, r, !!a.perso);
             if (rapport.length && !rapport[rapport.length - 1].perso) rapport[rapport.length - 1].aConfirmer = !a.sure;
@@ -1218,13 +1221,16 @@
 
   function blocRecherche(r, i) {
     const veille = D.veille;
-    const adresses = V.adressesRecherche(r);
+    const adresses = V.adressesRecherche(r, D.profil, 1);
+    const intitR = V.intitulesEffectifs(r, D.profil);
+    const douteuses = (r.urlsPerso || []).filter(V.adresseResultatsDouteuse);
     const p = 'r' + i;
     const section = (titre, ...contenu) => h('details', { class: 'section-filtres', open: true }, h('summary', null, titre), ...contenu);
     const bloc = h('details', { class: 'element recherche', open: etat.rechercheOuverte === r.id || veille.recherches.length === 1 },
       h('summary', null, h('b', null, r.nom || V.liste(r.intitules).join(', ') || 'Nouvelle recherche'), r.active ? '' : ' (en pause)'),
       h('div', { class: 'ligne' }, caseACocher('Recherche active', r, 'active'), champ('Nom (facultatif)', r, 'nom'), croix(() => supprimer('Recherche « ' + (r.nom || V.liste(r.intitules)[0] || 'sans titre') + ' »', () => veille.recherches.splice(i, 1)), 'Supprimer cette recherche')),
       section('Poste',
+        !V.liste(r.intitules).length ? h('div', { class: 'bandeau erreur', id: p + '-alerte-intitules' }, intitR.liste.length ? '⚠ Aucun intitulé écrit : la recherche utilise pour l\'instant les postes de ton CV (' + intitR.liste.join(', ') + '). Écris tes propres intitulés pour de meilleurs résultats.' : '⚠ Écris au moins un intitulé (le poste recherché) : sans lui, les sites ne sont pas interrogés.') : null,
         lignes('Intitulés recherchés (un par ligne) — ex. assistante commerciale, assistante ADV, chargée de clientèle', r, 'intitules', { id: p + '-intitules', rows: 3 }),
         h('div', { class: 'grille' },
           champ("Mots obligatoires dans l'intitulé (au moins un, séparés par des virgules)", r, 'motsObligatoires', { id: p + '-obligatoires' }),
@@ -1260,6 +1266,8 @@
         h('div', { class: 'groupe-cases' }, h('div', { class: 'petit-titre' }, 'API officielles'), casesListe(p + '-api', V.SOURCES_API, () => r.api)),
         h('div', { class: 'groupe-cases' }, h('div', { class: 'petit-titre' }, root.CEDesktop ? 'Sites lus par le logiciel' : 'Sites (lus par le logiciel ; ici : liens à ouvrir)'), casesListe(p + '-site', V.SITES_RECHERCHE, () => r.sites, () => { etat.rechercheOuverte = r.id; rendre(); })),
         (() => { const l = lignes("Tes propres recherches : fais une recherche sur n'importe quel site avec tous ses filtres, copie l'adresse de la page de résultats et colle-la ici (une par ligne)", r, 'urlsPerso', { rows: 2, id: p + '-perso', placeholder: 'https://…' }); l.querySelector('span').appendChild(boutonColler(l.querySelector('textarea'))); return l; })(),
+        douteuses.length ? h('div', { class: 'bandeau erreur' }, '⚠ Ces adresses ressemblent à une page de formulaire, pas à une liste d\'offres : ' + douteuses.join(', ') + ". Fais ta recherche sur le site, attends que la liste d'offres s'affiche, puis copie l'adresse de cette page (elle contient en général un « ? »).") : null,
+        h('label', { class: 'champ' }, h('span', null, 'Pages de résultats lues par site'), choix(p + '-pages', [[1, '1 page'], [2, '2 pages'], [3, '3 pages'], [5, '5 pages']], veille, 'pagesParSite')),
         adresses.length ? h('details', null, h('summary', null, 'Ouvrir sur les sites (' + adresses.length + ')'),
           h('ul', { class: 'liens-recherche' }, adresses.map(a => h('li', null, h('a', { href: a.url, target: '_blank', rel: 'noopener' }, a.nom), a.sure ? '' : h('span', { class: 'petit' }, ' — adresse à confirmer'))))) : null));
     bloc.addEventListener('toggle', () => { if (bloc.open) etat.rechercheOuverte = r.id; else if (etat.rechercheOuverte === r.id) etat.rechercheOuverte = null; });

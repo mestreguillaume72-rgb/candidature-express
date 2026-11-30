@@ -254,3 +254,30 @@ test('tri des liens par l’IA : seules les adresses présentes sur la page sont
   assert.equal(o[0].entreprise, 'ACME');
   assert.ok(o[0].valide);
 });
+
+test('intitulés vides : postes du CV utilisés, sinon aucun site interrogé', () => {
+  const r = rech({ intitules: [] });
+  assert.deepEqual(V.intitulesEffectifs(r, profil), { liste: ['Assistante commerciale', 'Assistante ADV', 'Vendeuse conseil'], depuisProfil: true });
+  assert.equal(V.adressesRecherche(r, profil, 1).filter(a => a.site === 'indeed').length, 3, 'un lien Indeed par poste du CV');
+  assert.equal(V.adressesRecherche(r, Core.emptyProfil(), 1).filter(a => !a.perso).length, 0);
+});
+
+test('plusieurs pages de résultats par site', () => {
+  const a = V.adressesRecherche(rech({ intitules: ['vendeur'], sites: ['indeed', 'linkedin', 'hellowork'] }), null, 3);
+  const indeed = a.filter(x => x.site === 'indeed').map(x => x.url);
+  assert.equal(indeed.length, 3);
+  assert.ok(!/start=/.test(indeed[0]));
+  assert.match(indeed[1], /&start=10$/);
+  assert.match(indeed[2], /&start=20$/);
+  assert.match(a.filter(x => x.site === 'linkedin')[1].url, /&start=25$/);
+  assert.match(a.filter(x => x.site === 'hellowork')[2].url, /&p=3$/);
+  assert.match(a.find(x => x.page === 2).nom, /page 2/);
+});
+
+test('adresse collée : formulaire vide détecté', () => {
+  assert.ok(V.adresseResultatsDouteuse('https://candidat.francetravail.fr/rechercheoffre/emploi'));
+  assert.ok(!V.adresseResultatsDouteuse('https://candidat.francetravail.fr/offres/recherche?motsCles=vendeur&lieux=87085'));
+  assert.ok(!V.adresseResultatsDouteuse('https://www.hellowork.com/fr-fr/emplois/12345678.html'), 'une offre précise n’est pas un formulaire');
+  const v = V.defautVeille();
+  assert.match(V.ajouterSitePerso(v, 'https://candidat.francetravail.fr/rechercheoffre/emploi').avertissement, /formulaire vide/);
+});

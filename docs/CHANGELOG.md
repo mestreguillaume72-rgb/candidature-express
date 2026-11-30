@@ -1,5 +1,12 @@
 # Journal des versions
 
+## 0.9.2 — intitulés, pages multiples, adresses collées (étape 08)
+- Correction majeure : une recherche sans « Intitulés recherchés » n'interrogeait aucun site
+  (Indeed, LinkedIn, France Travail…). Les postes du CV sont désormais utilisés à la place,
+  avec une alerte claire ; s'il n'y en a pas non plus, le rapport le dit.
+- Plusieurs pages de résultats lues par site (1 à 5, 3 par défaut) : beaucoup plus d'offres.
+- Adresse collée qui ressemble à un formulaire vide (sans « ? ») : alerte avec la marche à suivre.
+
 ## 0.9.1 — correctif lecture des sites (étape 07)
 - Correction : le texte associé à chaque offre lue sur un site pouvait mélanger plusieurs
   offres voisines (ex. listes LinkedIn) ; un mot exclu ou un contrat d'une voisine écartait

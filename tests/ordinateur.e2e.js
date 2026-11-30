@@ -99,6 +99,7 @@ const SITE = 'http://127.0.0.1:' + PORT + '/tests/fixtures/';
   await page.click('#nav-veille');
   await page.click('#ajout-recherche');
   await page.fill('#r0-intitules', '');
+  await page.evaluate(() => { const v = CEApp.donnees().veille; v.recherches[0].sites = []; v.recherches[0].api = []; CEApp.rendre(); }); // pages de test uniquement (pas d'Internet ici)
   await page.fill('#r0-perso', SITE + 'resultats.html');
   await page.fill('#r0-exclure', 'alternance');
   await page.click('#veille-lancer');
