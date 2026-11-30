@@ -1,5 +1,13 @@
 # Journal des versions
 
+## 0.9.0 — nouveau design et lecture des sites de secours (étape 07)
+- Design 2027 : barre de navigation latérale sur ordinateur, en-tête d'accueil en dégradé avec
+  anneau de progression du profil, cartes arrondies à relief doux, boutons en dégradé, tuiles
+  avec pictogrammes, notes de pertinence en anneaux ; deux colonnes de tuiles sur téléphone.
+- Pages de résultats non reconnues (ex. site collé à la main) : l'IA trie les liens de la page
+  pour garder les offres (adresses inventées refusées), sinon reconnaissance « large » sans IA
+  (liens du même site, liste de résultats).
+
 ## 0.8.2 — lecture des sites plus fiable et rapport par site (étape 07)
 - « Résultat site par site » après chaque recherche : offres vues, nouvelles, pertinentes,
   écartées par les filtres, déjà connues ; site bloqué, aucune offre reconnue (adresse de

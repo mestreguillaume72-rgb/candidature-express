@@ -225,3 +225,32 @@ test('estLienOffre : autres sites (missions, adresses lisibles)', () => {
   assert.ok(!V.estLienOffre('https://www.gojob.com/fr/recherche?q=vendeur'));
   assert.ok(!V.estLienOffre('https://www.entreprise.fr/offres/qui-sommes-nous'));
 });
+
+test('reconnaissance « large » sur un site inconnu (liste de résultats)', () => {
+  const page = 'https://www.site-emploi.fr/recherche?q=vendeur';
+  const liens = [
+    { url: 'https://www.site-emploi.fr/annonce/vendeur-conseil-lyon-a1b2c3', titre: 'Vendeur conseil H/F' },
+    { url: 'https://www.site-emploi.fr/annonce/vendeuse-pret-a-porter-bron-d4e5f6', titre: 'Vendeuse prêt-à-porter' },
+    { url: 'https://www.site-emploi.fr/annonce/responsable-rayon-caluire-778899', titre: 'Responsable de rayon' },
+    { url: 'https://www.site-emploi.fr/recherche?q=vendeur&page=2', titre: 'Suivant' },
+    { url: 'https://www.site-emploi.fr/connexion', titre: 'Se connecter' },
+    { url: 'https://www.site-emploi.fr/conseils/reussir-son-entretien-2026', titre: 'Réussir son entretien' },
+    { url: 'https://www.facebook.com/partage/123456', titre: 'Partager sur Facebook' }
+  ];
+  const r = V.liensOffresLarges(liens, page);
+  assert.deepEqual(r.map(x => x.titre), ['Vendeur conseil H/F', 'Vendeuse prêt-à-porter', 'Responsable de rayon']);
+  assert.ok(r.every(x => x.valide));
+  const v = V.defautVeille();
+  const res = V.fusionnerOffres(v, r, V.nouvelleRecherche(), '2026-11-30', {});
+  assert.equal(res.nouvelles.length, 3, 'les offres « larges » sont acceptées');
+});
+
+test('tri des liens par l’IA : seules les adresses présentes sur la page sont gardées', () => {
+  const liens = [{ url: 'https://candidat.x.fr/a/1', titre: 'Assistant H/F', extrait: 'ACME Lyon' }, { url: 'https://candidat.x.fr/menu', titre: 'Menu' }];
+  const p = V.buildPromptTriLiens(liens, 'https://candidat.x.fr/r');
+  assert.match(p, /UNE offre d'emploi précise/);
+  const o = V.offresDepuisTriIA({ offres: [{ url: 'https://candidat.x.fr/a/1', titre: 'Assistant commercial', entreprise: 'ACME', lieu: 'Lyon' }, { url: 'https://invente.fr/x', titre: 'Inventée', entreprise: '', lieu: '' }] }, liens);
+  assert.equal(o.length, 1, 'adresse inventée par l’IA refusée');
+  assert.equal(o[0].entreprise, 'ACME');
+  assert.ok(o[0].valide);
+});

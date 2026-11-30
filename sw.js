@@ -1,5 +1,5 @@
 /* Candidature Express — fonctionnement hors ligne de l'interface (les appels à l'IA restent en ligne). */
-const CACHE = 'candidature-express-0.8.2';
+const CACHE = 'candidature-express-0.9.0';
 const FICHIERS = [
   './', './index.html', './manifest.webmanifest',
   './app/style.css', './app/core.js', './app/documents.js', './app/ai.js', './app/ui.js', './app/veille.js', './app/sources.js',

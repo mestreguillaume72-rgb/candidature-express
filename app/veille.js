@@ -385,6 +385,54 @@
 
   // ---------- Fusion des offres trouvées ----------
   // Renvoie { nouvelles, ecartees, doublons }.
+  // Reconnaissance « large » pour un site inconnu : liens du même site, texte qui ressemble à
+  // un intitulé de poste, adresse avec un identifiant (chiffres ou au moins 3 tirets).
+  var MOTS_NAVIGATION = /^(accueil|connexion|se connecter|inscription|cr[ée]er (un )?compte|mon compte|recherche|rechercher|filtres?|trier|suivant|pr[ée]c[ée]dent|page \d+|\d+|voir plus|plus d'offres|aide|contact|cookies?|mentions l[ée]gales|confidentialit[ée]|cgu|cgv|blog|actualit[ée]s|entreprises?|recruteurs?|employeurs?|t[ée]l[ée]charger|partager|alerte|cr[ée]er une alerte|menu|fermer|retour)$/i;
+  function liensOffresLarges(liens, urlPage) {
+    var hote = (/^https?:\/\/([^\/?#]+)/i.exec(String(urlPage || '')) || [])[1] || '';
+    var racine = hote.split('.').slice(-2).join('.');
+    var parChemin = {};
+    var candidats = (liens || []).filter(function (l) {
+      var u = str(l.url), t = str(l.titre);
+      var h = (/^https?:\/\/([^\/?#]+)/i.exec(u) || [])[1] || '';
+      if (!h || (racine && h.split('.').slice(-2).join('.') !== racine)) return false;
+      var chemin = u.replace(/^https?:\/\/[^\/]+/, '').split(/[?#]/)[0];
+      if (chemin.length < 6 || /\.(pdf|jpg|png|css|js)$/i.test(chemin)) return false;
+      if (t.length < 8 || t.length > 140 || MOTS_NAVIGATION.test(t)) return false;
+      var dernier = chemin.replace(/\/+$/, '').split('/').pop();
+      if (!(/[a-z0-9]*\d[a-z0-9]*/i.test(dernier) && /\d{3,}|[a-z]+\d|\d+[a-z]/i.test(dernier)) && (dernier.match(/-/g) || []).length < 3) return false;
+      var gabarit = chemin.replace(/\/[^\/]*$/, '');
+      parChemin[gabarit] = (parChemin[gabarit] || 0) + 1;
+      return true;
+    });
+    // On garde les liens qui partagent le même « dossier » qu'au moins 2 autres (liste de résultats).
+    return candidats.filter(function (l) {
+      var chemin = str(l.url).replace(/^https?:\/\/[^\/]+/, '').split(/[?#]/)[0];
+      return parChemin[chemin.replace(/\/[^\/]*$/, '')] >= 3;
+    }).map(function (l) { return Object.assign({}, l, { valide: true }); });
+  }
+
+  // IA : trier les liens d'une page de résultats pour garder les offres.
+  var SCHEMA_TRI_LIENS = { type: 'object', additionalProperties: false, required: ['offres'], properties: { offres: { type: 'array', items: { type: 'object', additionalProperties: false, required: ['url', 'titre', 'entreprise', 'lieu'], properties: { url: { type: 'string' }, titre: { type: 'string' }, entreprise: { type: 'string' }, lieu: { type: 'string' } } } } } };
+  function buildPromptTriLiens(liens, urlPage) {
+    var l = (liens || []).slice(0, 250).map(function (x) { return { url: x.url, texte: str(x.titre).slice(0, 120), contexte: str(x.extrait).slice(0, 160) }; });
+    return [
+      "Voici les liens d'une page de résultats de recherche d'emploi (" + urlPage + ").",
+      "Garde UNIQUEMENT les liens qui mènent à UNE offre d'emploi précise (pas les menus, filtres, pages de recherche, entreprises, conseils, connexion).",
+      "Pour chaque offre : l'adresse exacte telle que donnée, l'intitulé du poste, l'entreprise et le lieu s'ils apparaissent dans le texte ou le contexte (sinon \"\"). N'invente rien.",
+      'LIENS : ' + JSON.stringify(l),
+      'Réponds UNIQUEMENT avec un objet JSON : {"offres":[{"url":"","titre":"","entreprise":"","lieu":""}]}'
+    ].join('\n');
+  }
+  function offresDepuisTriIA(rep, liens) {
+    var connus = {};
+    (liens || []).forEach(function (l) { connus[str(l.url)] = l; });
+    return ((rep && rep.offres) || []).filter(function (o) { return connus[str(o.url)]; }).map(function (o) {
+      var l = connus[str(o.url)];
+      return { url: l.url, titre: str(o.titre) || l.titre, entreprise: str(o.entreprise), lieu: str(o.lieu), extrait: l.extrait, source: 'site', valide: true };
+    });
+  }
+
   function fusionnerOffres(veille, trouvees, recherche, aujourdhui, contexte) {
     aujourdhui = aujourdhui || Core.todayISO();
     contexte = contexte || {};
@@ -394,7 +442,7 @@
     veille.offres.forEach(function (o) { parCle[o.cle] = o; if (o.empreinte) parEmpreinte[o.empreinte] = o; });
     var nouvelles = [], ecartees = 0, doublons = 0;
     (trouvees || []).forEach(function (t) {
-      if (!t || !estLienOffre(t.url)) return;
+      if (!t || !(t.valide || estLienOffre(t.url))) return;
       var cle = cleOffre(t.url);
       if (parCle[cle]) return;
       var titre = str(t.titre).replace(/\s+/g, ' ').slice(0, 160);
@@ -577,7 +625,7 @@
     SCHEMA_OFFRES: SCHEMA_OFFRES, SCHEMA_NOTES: SCHEMA_NOTES, FT_JETON: FT_JETON, FT_SCOPE: FT_SCOPE,
     nouvelleRecherche: nouvelleRecherche, defautVeille: defautVeille, migrerVeille: migrerVeille, migrerRecherche: migrerRecherche, rechercheDepuisProfil: rechercheDepuisProfil,
     adressesRecherche: adressesRecherche, requeteAdzuna: requeteAdzuna, requeteFranceTravail: requeteFranceTravail, depuisAdzuna: depuisAdzuna, depuisFranceTravail: depuisFranceTravail,
-    estLienOffre: estLienOffre, ajouterSitePerso: ajouterSitePerso, cleOffre: cleOffre, empreinteOffre: empreinteOffre, salaireAnnuelDemande: salaireAnnuelDemande, salaireAnnuelOffre: salaireAnnuelOffre,
+    estLienOffre: estLienOffre, ajouterSitePerso: ajouterSitePerso, liensOffresLarges: liensOffresLarges, SCHEMA_TRI_LIENS: SCHEMA_TRI_LIENS, buildPromptTriLiens: buildPromptTriLiens, offresDepuisTriIA: offresDepuisTriIA, cleOffre: cleOffre, empreinteOffre: empreinteOffre, salaireAnnuelDemande: salaireAnnuelDemande, salaireAnnuelOffre: salaireAnnuelOffre,
     anneesExperience: anneesExperience, raisonsExclusion: raisonsExclusion, notePertinence: notePertinence, dejaPostule: dejaPostule,
     fusionnerOffres: fusionnerOffres, noteAffichee: noteAffichee, estPertinente: estPertinente, trierOffres: trierOffres, rechercheDue: rechercheDue,
     suggestionsFiltres: suggestionsFiltres, appliquerSuggestion: appliquerSuggestion, resumeDuJour: resumeDuJour,
