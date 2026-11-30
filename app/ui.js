@@ -10,7 +10,29 @@
   // ---------- Données ----------
   let D = charger();
   D.veille = V.migrerVeille(D.veille);
-  const etat = { vue: D.profil.experiences.length || D.profil.identite.nom ? 'candidatures' : 'profil', candId: null, onglet: 'cv', occupe: {} };
+  const etat = { vue: 'accueil', candId: null, onglet: 'cv', occupe: {} };
+
+  // Petites icônes (traits simples, couleur du texte).
+  const ICONES = {
+    accueil: 'M3 11l9-7 9 7M5 10v10h5v-6h4v6h5V10',
+    profil: 'M12 12a4 4 0 100-8 4 4 0 000 8zM4 21c0-4 4-6 8-6s8 2 8 6',
+    veille: 'M11 4a7 7 0 100 14 7 7 0 000-14zM21 21l-5-5',
+    candidatures: 'M7 3h7l5 5v13H7zM14 3v5h5M10 13h6M10 17h6',
+    suivi: 'M4 20V10M10 20V4M16 20v-7M22 20H2',
+    reglages: 'M12 15a3 3 0 100-6 3 3 0 000 6zM19 12a7 7 0 00-.1-1.2l2-1.6-2-3.4-2.4 1a7 7 0 00-2-1.2L14 3h-4l-.5 2.6a7 7 0 00-2 1.2l-2.4-1-2 3.4 2 1.6A7 7 0 005 12c0 .4 0 .8.1 1.2l-2 1.6 2 3.4 2.4-1a7 7 0 002 1.2L10 21h4l.5-2.6a7 7 0 002-1.2l2.4 1 2-3.4-2-1.6c.1-.4.1-.8.1-1.2z',
+    fichier: 'M7 3h7l5 5v13H7zM14 3v5h5',
+    cloche: 'M6 16V11a6 6 0 1112 0v5l2 2H4zM10 20a2 2 0 004 0',
+    coche: 'M5 12l5 5 9-10'
+  };
+  function icone(nom) {
+    const ns = 'http://www.w3.org/2000/svg';
+    const svg = document.createElementNS(ns, 'svg');
+    svg.setAttribute('viewBox', '0 0 24 24'); svg.setAttribute('class', 'ico'); svg.setAttribute('aria-hidden', 'true');
+    const path = document.createElementNS(ns, 'path');
+    path.setAttribute('d', ICONES[nom] || ICONES.fichier);
+    svg.appendChild(path);
+    return svg;
+  }
   let minuteurSauvegarde = null;
 
   function charger() {
@@ -91,14 +113,14 @@
     const app = document.getElementById('app');
     app.textContent = '';
     if (!D.veille || !Array.isArray(D.veille.recherches)) D.veille = V.migrerVeille(D.veille);
-    const nav = [['profil', 'Mon profil'], ['veille', 'Nouvelles offres'], ['candidatures', 'Candidatures'], ['suivi', 'Suivi'], ['reglages', 'Réglages']];
+    const nav = [['accueil', 'Accueil'], ['profil', 'Profil'], ['veille', 'Offres'], ['candidatures', 'Candidatures'], ['suivi', 'Suivi'], ['reglages', 'Réglages']];
     const nbNouvelles = D.veille.offres.filter(o => o.statut === 'nouvelle').length;
     const aRelancer = D.candidatures.filter(c => Core.relanceAFaire(c)).length;
     app.appendChild(h('header', { class: 'barre' },
-      h('div', { class: 'marque' }, h('span', { class: 'logo' }, 'CE'), 'Candidature Express',
+      h('div', { class: 'marque' }, h('span', { class: 'logo' }, icone('coche')), 'Candidature Express',
         etat.installation ? bouton('Installer', async () => { const ev = etat.installation; etat.installation = null; ev.prompt(); try { await ev.userChoice; } catch (e) { /* rien */ } rendre(); }, { classe: 'petit-btn installer', id: 'btn-installer' }) : null),
       h('nav', null, nav.map(([v, t]) => {
-        const b = h('button', { type: 'button', class: 'onglet-nav' + ((etat.vue === v || (v === 'candidatures' && etat.vue === 'detail')) ? ' actif' : ''), id: 'nav-' + v }, t, v === 'suivi' && aRelancer ? h('span', { class: 'pastille' }, String(aRelancer)) : null, v === 'veille' && nbNouvelles ? h('span', { class: 'pastille', id: 'pastille-veille' }, String(nbNouvelles)) : null);
+        const b = h('button', { type: 'button', class: 'onglet-nav' + ((etat.vue === v || (v === 'candidatures' && etat.vue === 'detail')) ? ' actif' : ''), id: 'nav-' + v }, icone(v), h('span', null, t), v === 'suivi' && aRelancer ? h('span', { class: 'pastille' }, String(aRelancer)) : null, v === 'veille' && nbNouvelles ? h('span', { class: 'pastille', id: 'pastille-veille' }, String(nbNouvelles)) : null);
         b.onclick = () => aller(v);
         return b;
       }))));
@@ -107,7 +129,7 @@
     }
     const main = h('main', { class: 'contenu' });
     app.appendChild(main);
-    ({ profil: vueProfil, veille: vueVeille, candidatures: vueCandidatures, detail: vueDetail, suivi: vueSuivi, reglages: vueReglages }[etat.vue] || vueProfil)(main);
+    ({ accueil: vueAccueil, profil: vueProfil, veille: vueVeille, candidatures: vueCandidatures, detail: vueDetail, suivi: vueSuivi, reglages: vueReglages }[etat.vue] || vueProfil)(main);
   }
   function lien(texte, action) {
     const a = h('a', { href: '#' }, texte);
@@ -115,43 +137,94 @@
     return a;
   }
 
+  // ---------- Vue : accueil ----------
+  function vueAccueil(main) {
+    const p = D.profil, c = Core.completude(p), V2 = V;
+    const pertinentes = D.veille.offres.filter(o => o.statut === 'nouvelle' && V2.estPertinente(o, D.veille)).length;
+    const pretes = D.candidatures.filter(x => x.statut === 'prete').length;
+    const relances = D.candidatures.filter(x => Core.relanceAFaire(x)).length;
+    const envoyees = D.candidatures.filter(x => ['envoyee', 'relancee', 'entretien', 'acceptee', 'refusee'].indexOf(x.statut) >= 0).length;
+    main.appendChild(h('div', { class: 'titre-vue' }, h('h1', { class: 'bonjour' }, 'Bonjour' + (p.identite.prenom ? ' ' + p.identite.prenom : '') + ' 👋'), h('p', null, "Voici où en est ta recherche d'emploi.")));
+    const tuile = (cls, ic, titre, chiffre, detail, vue, id) => {
+      const b = h('button', { type: 'button', class: 'tuile ' + cls, id }, h('span', { class: 'tuile-titre' }, icone(ic), titre), h('span', { class: 'chiffre' }, chiffre), detail);
+      b.onclick = () => aller(vue);
+      return b;
+    };
+    main.appendChild(h('div', { class: 'tuiles' },
+      tuile('bleue', 'profil', 'Mon profil', c.pourcent + ' %', h('div', { class: 'jauge' }, h('span', { style: 'width:' + c.pourcent + '%' })), 'profil', 'tuile-profil'),
+      tuile('verte', 'veille', 'Offres pertinentes', String(pertinentes), h('span', { class: 'petit' }, 'nouvelles, à regarder'), 'veille', 'tuile-offres'),
+      tuile('bleue', 'candidatures', 'Prêtes à envoyer', String(pretes), h('span', { class: 'petit' }, envoyees + ' déjà envoyée(s)'), 'candidatures', 'tuile-pretes'),
+      tuile(relances ? 'orange' : '', 'suivi', 'Relances à faire', String(relances), h('span', { class: 'petit' }, relances ? "aujourd'hui" : 'rien à relancer'), 'suivi', 'tuile-relances')));
+    const etapes = [
+      [p.experiences.length > 0, 'Importer mon CV (PDF, Word ou photo)', 'profil'],
+      [c.pourcent >= 80, 'Vérifier et compléter mon profil' + (c.manque.length ? ' (manque : ' + c.manque.slice(0, 2).join(', ').toLowerCase() + ')' : ''), 'profil'],
+      [D.veille.recherches.length > 0, 'Créer ma recherche de nouvelles offres', 'veille'],
+      [D.candidatures.some(x => x.resultat), 'Préparer ma première candidature (CV + lettre)', D.veille.offres.length ? 'veille' : 'candidatures'],
+      [envoyees > 0, 'Envoyer ma première candidature', 'candidatures']
+    ];
+    const prochaine = etapes.findIndex(e => !e[0]);
+    main.appendChild(carte(prochaine < 0 ? 'Tout est en place 🎉' : 'Pour bien démarrer',
+      h('ol', { class: 'etapes-accueil' }, etapes.map(([fait, texte, vue], i) => h('li', { class: fait ? 'fait' : '' },
+        h('span', { class: 'puce' }, fait ? '✓' : String(i + 1)), h('span', null, texte),
+        !fait && i === prochaine ? bouton('Y aller', () => aller(vue), { classe: 'principal petit-btn' }) : null)))));
+    const recentes = D.candidatures.slice(0, 3);
+    if (recentes.length) main.appendChild(carte('Dernières candidatures', h('div', { class: 'liste-cand' }, recentes.map(carteCandidature))));
+  }
+
   // ---------- Vue : profil ----------
   function vueProfil(main) {
     const p = D.profil, idt = p.identite;
     main.appendChild(h('div', { class: 'titre-vue' }, h('h1', null, 'Mon profil'), h('p', null, "Ton CV complet, avec tout ce que tu as fait. Pour chaque offre, l'application choisit et met en avant ce qui compte. Plus ton profil est détaillé, meilleurs sont les résultats.")));
 
-    // Import
-    const entree = h('input', { type: 'file', id: 'import-fichier', accept: '.pdf,.docx,.txt,application/pdf,application/vnd.openxmlformats-officedocument.wordprocessingml.document,text/plain' });
-    const etatImport = h('p', { class: 'petit', id: 'etat-import' });
-    const btnImport = bouton('Analyser mon CV', async () => {
-      const f = entree.files && entree.files[0];
-      if (!f) { etatImport.textContent = "Choisis d'abord un fichier."; return; }
+    // Import du CV : PDF, Word, photo (JPG, PNG), scan — plusieurs fichiers possibles.
+    const entree = h('input', { type: 'file', id: 'import-fichier', multiple: true, accept: '.pdf,.docx,.txt,.jpg,.jpeg,.png,.webp,image/*,application/pdf,application/vnd.openxmlformats-officedocument.wordprocessingml.document,text/plain' });
+    const etatImport = h('div', { class: 'etat-import', id: 'etat-import' });
+    const nomFichiers = h('div', { class: 'petit', id: 'noms-fichiers' }, 'Aucun fichier choisi');
+    const zone = h('label', { class: 'depot', for: 'import-fichier', id: 'zone-depot' },
+      h('div', { class: 'depot-icone', 'aria-hidden': 'true' }, '⇪'),
+      h('div', null, h('b', null, 'Choisis ou glisse ton CV ici')),
+      h('div', { class: 'petit' }, 'PDF, Word, photo (JPG, PNG) ou scan — plusieurs fichiers si ton CV a plusieurs pages'),
+      nomFichiers, entree);
+    let fichiers = [];
+    const choisir = (liste) => { fichiers = Array.from(liste || []); nomFichiers.textContent = fichiers.length ? fichiers.map(f => f.name).join(', ') : 'Aucun fichier choisi'; zone.classList.toggle('rempli', fichiers.length > 0); };
+    entree.onchange = () => choisir(entree.files);
+    zone.addEventListener('dragover', (e) => { e.preventDefault(); zone.classList.add('survol'); });
+    zone.addEventListener('dragleave', () => zone.classList.remove('survol'));
+    zone.addEventListener('drop', (e) => { e.preventDefault(); zone.classList.remove('survol'); choisir(e.dataTransfer && e.dataTransfer.files); });
+    const etape = (t, type) => { etatImport.textContent = ''; etatImport.className = 'etat-import ' + (type || 'en-cours'); etatImport.appendChild(h('span', null, t)); };
+    const btnImport = bouton('Lire mon CV et remplir mon profil', async () => {
+      if (!fichiers.length) { etape("Choisis d'abord un fichier.", 'erreur'); return; }
       btnImport.disabled = true;
       try {
-        etatImport.textContent = 'Lecture du fichier…';
-        const texte = await AI.lireFichier(f);
-        etatImport.textContent = 'Analyse du CV par l\'IA… (environ 30 secondes)';
-        const brut = await AI.tache(D.reglages, Core.buildImportPrompt(texte), Core.SCHEMA_IMPORT, { titre: 'Analyser mon CV', maxTokens: 16000 });
+        etape('Lecture du fichier…');
+        const lu = await AI.lireFichiers(fichiers);
+        const brut = await AI.analyserCV(D.reglages, lu, (t) => etape(t));
         const nouveau = Core.normalizeProfil(brut, false);
+        if (!nouveau.experiences.length && !nouveau.formations.length && !nouveau.identite.nom) throw new Error("Aucune information n'a été trouvée dans ce CV. Essaie un autre fichier ou une photo plus nette.");
         nouveau.photo = p.photo;
-        const vide = !p.experiences.length && !p.formations.length && !idt.nom;
-        const appliquer = () => {
-          D.profil = nouveau;
+        const resume = nouveau.experiences.length + ' expérience(s), ' + nouveau.formations.length + ' formation(s), ' + nouveau.competences.length + ' compétence(s)';
+        const appliquer = (mode) => {
+          D.profil = mode === 'completer' ? Core.completerProfil(D.profil, nouveau) : nouveau;
           sauver(true);
-          notifier('CV importé : ' + nouveau.experiences.length + ' expérience(s), ' + nouveau.formations.length + ' formation(s). Vérifie et complète ci-dessous.', 'ok');
+          notifier('Profil ' + (mode === 'completer' ? 'complété' : 'rempli') + ' : ' + resume + '. Vérifie et corrige si besoin.', 'ok');
           rendre();
         };
-        if (vide) appliquer();
-        else {
-          etatImport.textContent = '';
-          etatImport.appendChild(h('span', null, 'Ton profil contient déjà des informations. '));
-          etatImport.appendChild(bouton('Remplacer par ce CV', appliquer, { classe: 'principal petit-btn', id: 'import-remplacer' }));
-        }
+        const vide = !p.experiences.length && !p.formations.length && !idt.nom;
+        if (vide) { appliquer('remplacer'); return; }
+        etape('CV lu : ' + resume + '. Ton profil contient déjà des informations :', 'ok');
+        etatImport.appendChild(h('div', { class: 'ligne' },
+          bouton('Compléter mon profil (garder ce qui existe)', () => appliquer('completer'), { classe: 'principal', id: 'import-completer' }),
+          bouton('Tout remplacer par ce CV', () => appliquer('remplacer'), { id: 'import-remplacer' })));
       } catch (e) {
-        etatImport.textContent = e.message;
+        etape(e.message || String(e), 'erreur');
       } finally { btnImport.disabled = false; }
-    }, { classe: 'principal', id: 'btn-import' });
-    main.appendChild(carte('Importer mon CV (Word ou PDF)', h('p', { class: 'petit' }, "Ton CV est lu sur cet ordinateur, puis analysé par l'IA pour remplir automatiquement le profil. Tu pourras tout corriger ensuite."), h('div', { class: 'ligne' }, entree, btnImport), etatImport));
+    }, { classe: 'principal grand', id: 'btn-import' });
+    main.appendChild(h('section', { class: 'carte import-cv' },
+      h('div', { class: 'import-texte' },
+        h('h2', null, 'Importe ton CV, on remplit tout pour toi'),
+        h('p', null, "L'application lit ton CV (même une photo ou un scan), reconnaît ce qui est écrit et remplit ton profil : identité, expériences, diplômes, compétences, langues. Tu n'as plus qu'à vérifier."),
+        h('p', { class: 'petit' }, D.reglages.mode === 'api' ? "Avec ta clé API, Claude lit directement le document." : "Sans clé : le texte des photos est reconnu sur cet appareil, puis une fenêtre te guide pour l'analyse dans ChatGPT ou Claude.")),
+      h('div', { class: 'import-action' }, zone, btnImport, etatImport)));
 
     // Identité
     main.appendChild(carte('Identité et coordonnées', h('div', { class: 'grille' },

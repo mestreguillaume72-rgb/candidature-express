@@ -146,6 +146,45 @@ function reponseApi(obj) {
   await page.waitForFunction(() => document.querySelector('#exp-entreprise-1') && document.querySelector('#exp-entreprise-1').value === 'Maison & Déco');
   etape('Import PDF + mode sans clé OK');
 
+  // Photo du CV, sans clé : texte reconnu sur l'appareil puis copier-coller
+  await page.setInputFiles('#import-fichier', path.join(__dirname, 'fixtures/cv-photo.jpg'));
+  await page.click('#btn-import');
+  await page.waitForSelector('#manuel-prompt', { timeout: 120000 });
+  const promptPhoto = await page.inputValue('#manuel-prompt');
+  assert.match(promptPhoto, /Rh[oô]ne Distribution/, 'texte de la photo reconnu');
+  assert.match(promptPhoto, /Gestion de 120 comptes clients/);
+  await page.fill('#manuel-reponse', JSON.stringify(IMPORT));
+  await page.click('#manuel-valider');
+  await page.waitForSelector('#import-completer');
+  await page.click('#import-completer');
+  await page.waitForSelector('#exp-poste-0');
+  assert.equal(await page.locator('[id^=exp-poste-]').count(), 3, 'compléter : pas de doublon');
+  etape('Photo de CV sans clé : texte reconnu sur l\'appareil, profil complété sans doublon');
+
+  // PDF scanné, avec clé : envoyé en image à Claude
+  await page.click('#nav-reglages');
+  await page.check('#mode-api');
+  await page.click('#nav-profil');
+  await page.setInputFiles('#import-fichier', path.join(__dirname, 'fixtures/cv-scanne.pdf'));
+  const nScan = requetes.length;
+  prochaine = () => reponseApi(Object.assign({}, IMPORT, { certifications: [{ nom: 'SST', organisme: 'INRS', date: '2023' }] }));
+  await page.click('#btn-import');
+  await page.waitForSelector('#import-completer');
+  const contenuScan = requetes[nScan].corps.messages[0].content;
+  assert.ok(Array.isArray(contenuScan) && contenuScan.filter(b => b.type === 'image').length === 1, 'le scan part en image');
+  assert.equal(contenuScan[0].source.media_type, 'image/jpeg');
+  await page.click('#import-completer');
+  await page.waitForFunction(() => CEApp.donnees().profil.certifications.length === 1);
+  etape('PDF scanné avec clé : lu par Claude en image, profil complété');
+  await page.click('#nav-accueil');
+  await page.waitForSelector('#tuile-profil');
+  assert.match(await page.textContent('#tuile-profil'), /\d+ %/);
+  await page.screenshot({ path: path.join(CAPTURES, '8-accueil.png') });
+  await page.click('#nav-profil');
+  await page.screenshot({ path: path.join(CAPTURES, '9-import.png') });
+  await page.click('#nav-reglages');
+  await page.check('#mode-manuel');
+
   // Retour mode API, nouvelle candidature par URL
   await page.click('#nav-reglages');
   await page.check('#mode-api');
@@ -346,6 +385,8 @@ function reponseApi(obj) {
 
   // Affichage étroit
   await page.setViewportSize({ width: 390, height: 844 });
+  await page.click('#nav-accueil');
+  await page.screenshot({ path: path.join(CAPTURES, '10-accueil-telephone.png') });
   await page.click('#nav-profil');
   const debord = await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth);
   assert.ok(debord <= 1, 'pas de défilement horizontal (' + debord + ')');

@@ -1,5 +1,13 @@
 # Journal des versions
 
+## 0.6.0 — CV en photo ou scanné, nouveau design (étape 04, suite)
+- Import du CV en PDF, Word, photo (JPG, PNG) ou PDF scanné, en un ou plusieurs fichiers ;
+  reconnaissance du texte : par Claude (clé API) ou sur l'appareil sans Internet (Tesseract,
+  français) ; profil rempli automatiquement, ou complété sans doublon.
+- Nouveau design : accueil avec tableau de bord (profil, offres pertinentes, candidatures prêtes,
+  relances) et étapes guidées ; icônes ; barre d'onglets en bas sur téléphone ; cartes, boutons
+  et champs retravaillés ; zone de dépôt du CV.
+
 ## 0.5.0 — filtres complets, pertinence et sources officielles (étape 04, suite)
 - Plusieurs intitulés par recherche, mots obligatoires, grande liste de filtres (lieu, télétravail,
   permis, contrats, durée de CDD, temps de travail, horaires, salaire, expérience, niveau, intérim,

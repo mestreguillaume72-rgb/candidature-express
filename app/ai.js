@@ -112,7 +112,7 @@
   // Exécute une tâche IA selon le mode choisi, renvoie l'objet JSON.
   async function tache(reglages, prompt, schema, options) {
     options = options || {};
-    if (reglages.mode === 'manuel') return fenetreManuelle(prompt, options.titre);
+    if (reglages.mode === 'manuel') return fenetreManuelle(Array.isArray(prompt) ? prompt.filter(function (b) { return b.type === 'text'; }).map(function (b) { return b.text; }).join('\n') : prompt, options.titre);
     var texte = await appelerClaude(reglages, prompt, schema, options);
     return Core.parseJSONLenient(texte);
   }
@@ -122,14 +122,51 @@
     return t;
   }
 
-  // ---------- Lecture des fichiers CV ----------
-  async function lireFichier(fichier) {
+  // ---------- Lecture des fichiers CV (texte, PDF, Word, photos) ----------
+  // Renvoie { texte, images: [{ media_type, data (base64) }], source }.
+  function estImage(nom, type) { return /\.(jpe?g|png|webp|gif|bmp)$/i.test(nom) || /^image\//.test(type || ''); }
+
+  function chargerImage(src) {
+    return new Promise(function (ok, ko) { var i = new Image(); i.onload = function () { ok(i); }; i.onerror = function () { ko(new Error("Image illisible (format non pris en charge : utilise JPG ou PNG ; pour une photo d'iPhone en HEIC, fais une capture d'écran).")); }; i.src = src; });
+  }
+  // Image redimensionnée (2000 px max) en JPEG base64.
+  async function imageEnJpeg(source, max) {
+    max = max || 2000;
+    var url = typeof source === 'string' ? source : URL.createObjectURL(source);
+    try {
+      var img = await chargerImage(url);
+      var r = Math.min(1, max / Math.max(img.width, img.height));
+      var c = document.createElement('canvas');
+      c.width = Math.round(img.width * r); c.height = Math.round(img.height * r);
+      var g = c.getContext('2d');
+      g.fillStyle = '#fff'; g.fillRect(0, 0, c.width, c.height);
+      g.drawImage(img, 0, 0, c.width, c.height);
+      return { media_type: 'image/jpeg', data: c.toDataURL('image/jpeg', 0.9).split(',')[1], canvas: c };
+    } finally { if (typeof source !== 'string') URL.revokeObjectURL(url); }
+  }
+
+  async function pagesPdfEnImages(doc, n) {
+    var images = [];
+    for (var i = 1; i <= Math.min(doc.numPages, n || 3); i++) {
+      var page = await doc.getPage(i);
+      var vue = page.getViewport({ scale: 2 });
+      var c = document.createElement('canvas');
+      c.width = Math.round(vue.width); c.height = Math.round(vue.height);
+      var g = c.getContext('2d');
+      g.fillStyle = '#fff'; g.fillRect(0, 0, c.width, c.height);
+      await page.render({ canvasContext: g, viewport: vue }).promise;
+      images.push({ media_type: 'image/jpeg', data: c.toDataURL('image/jpeg', 0.9).split(',')[1], canvas: c });
+    }
+    return images;
+  }
+
+  async function lireUnFichier(fichier) {
     var nom = (fichier.name || '').toLowerCase();
+    if (estImage(nom, fichier.type)) return { texte: '', images: [await imageEnJpeg(fichier)], source: 'photo' };
     var buf = await fichier.arrayBuffer();
     if (nom.endsWith('.pdf')) {
       var pdfjs = root.pdfjsLib;
       if (!pdfjs) throw new Error('Le lecteur PDF est introuvable (dossier app/vendor).');
-      // Le « worker » est déjà chargé dans la page (pdf.worker.min.js) : pas besoin de fichier séparé.
       var doc = await pdfjs.getDocument({ data: new Uint8Array(buf), isEvalSupported: false }).promise;
       var pages = [];
       for (var i = 1; i <= Math.min(doc.numPages, 10); i++) {
@@ -147,20 +184,81 @@
         pages.push(lignes.map(function (l) { return l.replace(/\s+/g, ' ').trim(); }).filter(Boolean).join('\n'));
       }
       var texte = pages.join('\n\n').trim();
-      if (texte.length < 30) throw new Error("Ce PDF ne contient pas de texte lisible (c'est sans doute une image scannée). Essaie la version Word, ou remplis le profil à la main.");
-      return texte;
+      if (texte.length >= 80) return { texte: texte, images: [], source: 'pdf' };
+      // PDF scanné (image) : on transforme les pages en images à reconnaître.
+      return { texte: '', images: await pagesPdfEnImages(doc, 3), source: 'pdf-scanne' };
     }
     if (nom.endsWith('.docx')) {
       if (!root.mammoth) throw new Error('Le lecteur Word est introuvable (dossier app/vendor).');
       var r = await root.mammoth.extractRawText({ arrayBuffer: buf });
       var t = String(r.value || '').replace(/\n{3,}/g, '\n\n').trim();
       if (t.length < 30) throw new Error('Ce fichier Word semble vide.');
-      return t;
+      return { texte: t, images: [], source: 'word' };
     }
     if (nom.endsWith('.doc')) throw new Error("Ancien format Word (.doc) non pris en charge : ouvre-le dans Word ou Pages et enregistre-le en .docx ou PDF.");
-    if (nom.endsWith('.txt')) return new TextDecoder().decode(buf);
-    throw new Error('Format non pris en charge. Utilise un fichier PDF, Word (.docx) ou texte (.txt).');
+    if (/\.(heic|heif)$/.test(nom)) throw new Error("Photo iPhone au format HEIC : ouvre-la et fais une capture d'écran, ou exporte-la en JPG.");
+    if (nom.endsWith('.txt')) return { texte: new TextDecoder().decode(buf), images: [], source: 'texte' };
+    throw new Error('Format non pris en charge. Utilise un PDF, un Word (.docx), une photo (JPG, PNG) ou un texte (.txt).');
   }
 
-  root.CEAI = { tache: tache, testerCle: testerCle, lireFichier: lireFichier, messageErreurApi: messageErreurApi };
+  // Plusieurs fichiers possibles (ex. 2 photos pour un CV de 2 pages).
+  async function lireFichiers(fichiers) {
+    var res = { texte: '', images: [], sources: [] };
+    for (var i = 0; i < fichiers.length && i < 6; i++) {
+      var r = await lireUnFichier(fichiers[i]);
+      if (r.texte) res.texte += (res.texte ? '\n\n' : '') + r.texte;
+      res.images = res.images.concat(r.images);
+      res.sources.push(r.source);
+    }
+    res.images = res.images.slice(0, 6);
+    return res;
+  }
+  async function lireFichier(fichier) { var r = await lireFichiers([fichier]); return r.texte; }
+
+  // ---------- Reconnaissance de texte (OCR) sur l'appareil, sans Internet ----------
+  var ocrWorker = null;
+  function dossierOcr() {
+    var s = document.querySelector('script[src*="vendor/ocr/tesseract.min.js"]');
+    return s ? s.src.replace(/tesseract\.min\.js.*$/, '') : 'app/vendor/ocr/';
+  }
+  async function reconnaitreTexte(images, progression) {
+    if (!root.Tesseract) throw new Error('Le module de reconnaissance de texte est introuvable (app/vendor/ocr).');
+    var dossier = dossierOcr();
+    if (!ocrWorker) {
+      ocrWorker = await root.Tesseract.createWorker('fra', 1, {
+        workerPath: dossier + 'worker.min.js', corePath: dossier, langPath: dossier, gzip: true, cacheMethod: 'none',
+        logger: function (m) { if (progression && m && m.status === 'recognizing text') progression(m.progress); }
+      });
+    }
+    var textes = [];
+    for (var i = 0; i < images.length; i++) {
+      var r = await ocrWorker.recognize(images[i].canvas || 'data:' + images[i].media_type + ';base64,' + images[i].data);
+      textes.push(String(r.data && r.data.text || '').trim());
+    }
+    return textes.join('\n\n').replace(/[ \t]+\n/g, '\n').replace(/\n{3,}/g, '\n\n').trim();
+  }
+
+  // Analyse complète d'un CV : texte ou images → profil (JSON).
+  // Avec la clé : Claude lit directement les images. Sans clé : reconnaissance sur l'appareil puis copier-coller.
+  async function analyserCV(reglages, lu, etapes) {
+    etapes = etapes || function () {};
+    var Core = root.CECore;
+    if (lu.images.length && reglages.mode === 'api') {
+      etapes("Lecture de ton CV par l'IA (photo ou scan)… environ 30 secondes");
+      var contenu = lu.images.map(function (im) { return { type: 'image', source: { type: 'base64', media_type: im.media_type, data: im.data } }; });
+      contenu.push({ type: 'text', text: Core.buildImportPrompt((lu.texte ? lu.texte + '\n\n' : '') + "[Le CV est dans la ou les images ci-dessus : lis tout ce qui est écrit, y compris les colonnes et les encadrés.]") });
+      return tache(reglages, contenu, Core.SCHEMA_IMPORT, { titre: 'Analyser mon CV', maxTokens: 16000 });
+    }
+    var texte = lu.texte;
+    if (lu.images.length) {
+      etapes('Reconnaissance du texte sur la photo… (30 secondes à 1 minute)');
+      var lu2 = await reconnaitreTexte(lu.images, function (p) { etapes('Reconnaissance du texte sur la photo… ' + Math.round(p * 100) + ' %'); });
+      if (lu2.length < 40) throw new Error("Le texte de la photo n'a pas pu être lu. Prends une photo plus nette, bien droite et bien éclairée, ou utilise le PDF / Word.");
+      texte = (texte ? texte + '\n\n' : '') + lu2;
+    }
+    etapes('Analyse du CV… (environ 30 secondes)');
+    return tache(reglages, Core.buildImportPrompt(texte), Core.SCHEMA_IMPORT, { titre: 'Analyser mon CV', maxTokens: 16000 });
+  }
+
+  root.CEAI = { tache: tache, testerCle: testerCle, lireFichier: lireFichier, lireFichiers: lireFichiers, reconnaitreTexte: reconnaitreTexte, analyserCV: analyserCV, messageErreurApi: messageErreurApi };
 })(this);
