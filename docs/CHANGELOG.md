@@ -1,5 +1,13 @@
 # Journal des versions
 
+## 0.4.0 — veille des nouvelles offres (étape 04)
+- Onglet « Nouvelles offres » : recherches enregistrées (mots-clés, ville, rayon, département,
+  contrat, période, mots exclus, sites, adresses de recherche collées).
+- Recherche à la demande ou automatique une fois par jour ; offres dédoublonnées (même offre
+  vue par plusieurs liens), mots exclus filtrés ; « Préparer la candidature » en un clic.
+- Logiciel : lecture des pages de résultats sans clé, ouverture au démarrage, notification.
+- Web : recherche par l'IA limitée aux sites choisis (clé API) ; sans clé, liens directs.
+
 ## 0.3.0 — logiciel Mac et Windows (étape 03)
 - La lettre est toujours rédigée par l’application (offre + profil) ; si elle manque, bouton
   « Rédiger la lettre ». La modifier reste facultatif.

@@ -269,6 +269,45 @@ function reponseApi(obj) {
   assert.match(requetes[requetes.length - 1].corps.messages[0].content, /Tu rédiges une lettre de motivation/);
   etape('Lettre vide : rédaction automatique OK');
 
+  // Veille des nouvelles offres (version web : recherche par l'IA)
+  await page.click('#nav-veille');
+  await page.click('#ajout-recherche');
+  await page.fill('#r0-mots', 'chargé de clientèle');
+  await page.fill('#r0-lieu', 'Lyon');
+  await page.fill('#r0-exclure', 'alternance');
+  prochaine = () => reponseApi({ offres: [
+    { titre: 'Chargé de clientèle H/F', entreprise: 'OMEGA', lieu: 'Lyon', url: 'https://fr.indeed.com/viewjob?jk=abcdef123456', date: '' },
+    { titre: 'Même offre, autre lien', entreprise: 'OMEGA', lieu: 'Lyon', url: 'https://fr.indeed.com/rc/clk?jk=abcdef123456', date: '' },
+    { titre: 'Chargé de clientèle en alternance', entreprise: 'X', lieu: 'Lyon', url: 'https://www.linkedin.com/jobs/view/3900000009', date: '' },
+    { titre: 'Page de recherche', entreprise: '', lieu: '', url: 'https://fr.indeed.com/jobs?q=x', date: '' },
+    { titre: 'Conseiller clientèle', entreprise: 'SIGMA', lieu: 'Bron', url: 'https://candidat.francetravail.fr/offres/recherche/detail/199XYZ', date: '' }
+  ] });
+  const nv = requetes.length;
+  await page.click('#veille-lancer');
+  await page.waitForSelector('#veille-bilan');
+  const reqVeille = requetes[nv].corps;
+  const outilRecherche = reqVeille.tools.find(t => t.type === 'web_search_20260209');
+  assert.ok(outilRecherche.allowed_domains.includes('indeed.fr'), 'recherche limitée aux sites choisis');
+  assert.match(reqVeille.messages[0].content, /chargé de clientèle/);
+  assert.equal(await page.locator('#liste-offres .offre-trouvee').count(), 2, 'doublon, page de recherche et mot exclu écartés');
+  assert.equal(await page.textContent('#pastille-veille'), '2');
+  await page.screenshot({ path: path.join(CAPTURES, '7-veille.png') });
+  await page.locator('#liste-offres .offre-trouvee').nth(1).locator('text=Ignorer').click();
+  assert.equal(await page.locator('#liste-offres .offre-trouvee').count(), 1);
+  prochaine = () => reponseApi(Object.assign(generation(ids), { entreprise: 'OMEGA' }));
+  await page.click('#liste-offres >> text=Préparer la candidature');
+  await page.waitForSelector('#indicateur-page');
+  assert.match(await page.textContent('h1'), /OMEGA/);
+  await page.click('#nav-veille');
+  assert.match(await page.textContent('#filtre-ignoree'), /Ignorées \(1\)/);
+  // relancer : rien de nouveau
+  const nv2 = requetes.length;
+  await page.click('#veille-lancer');
+  await page.waitForFunction((n) => !document.querySelector('#veille-progression'), nv2);
+  await page.waitForSelector('#veille-bilan');
+  assert.match(await page.textContent('#veille-bilan'), /0 nouvelle/);
+  etape('Veille web (IA) : sites choisis, doublons et exclusions écartés, candidature créée OK');
+
   // Persistance après rechargement
   await page.reload();
   await page.waitForSelector('#nav-suivi');

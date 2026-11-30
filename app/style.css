@@ -186,3 +186,10 @@ table.suivi { width: 100%; border-collapse: collapse; }
   .onglet-nav { padding: 6px 9px; font-size: 14px; }
   h1 { font-size: 24px; }
 }
+
+/* ---------- Veille des offres ---------- */
+.offre-trouvee.nouvelle { border-left: 4px solid var(--accent); background: #f5f9ff; }
+.extrait { margin-top: 4px; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
+.liens-recherche { margin: 6px 0 0; padding-left: 20px; }
+.liens-recherche li { margin-bottom: 4px; overflow-wrap: anywhere; }
+details > summary { cursor: pointer; font-weight: 600; font-size: 14px; margin-top: 6px; }

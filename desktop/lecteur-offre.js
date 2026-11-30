@@ -83,4 +83,49 @@ async function lireOffre(url, options) {
   }
 }
 
-module.exports = { lireOffre, agentNavigateur };
+// Exécuté DANS une page de résultats de recherche : liste des liens avec leur contexte.
+const EXTRAIRE_LIENS = `(() => {
+  const vus = new Set(); const out = [];
+  for (const a of document.querySelectorAll('a[href]')) {
+    const url = a.href;
+    if (!/^https?:/i.test(url) || vus.has(url)) continue;
+    vus.add(url);
+    const bloc = a.closest('li, article, [data-jk], [data-testid*="job"], [class*="job"], [class*="offre"], [class*="card"]') || a.parentElement;
+    const titre = (a.getAttribute('aria-label') || a.innerText || a.title || '').replace(/\\s+/g, ' ').trim();
+    const extrait = bloc ? (bloc.innerText || '').replace(/\\s+/g, ' ').trim().slice(0, 300) : '';
+    out.push({ url, titre: titre.slice(0, 200), extrait });
+    if (out.length >= 400) break;
+  }
+  return { liens: out, texte: (document.body ? document.body.innerText : '').slice(0, 1500) };
+})()`;
+
+// Ouvre une page de résultats de recherche et renvoie les liens trouvés.
+async function chercherOffres(url, options) {
+  options = options || {};
+  if (typeof url !== 'string' || !/^https?:\/\/[^\s]+$/i.test(url)) return { liens: [], erreur: 'Adresse invalide.' };
+  const fenetre = new BrowserWindow({
+    show: false, width: 1280, height: 1600,
+    webPreferences: { partition: 'offres', sandbox: true, contextIsolation: true, nodeIntegration: false, images: false, backgroundThrottling: false }
+  });
+  const wc = fenetre.webContents;
+  wc.setAudioMuted(true);
+  wc.setWindowOpenHandler(() => ({ action: 'deny' }));
+  try {
+    const chargement = wc.loadURL(url, { userAgent: agentNavigateur() }).catch(() => {});
+    await Promise.race([chargement, pause(options.delaiChargement || 25000)]);
+    await pause(2000);
+    // Fait défiler pour charger les résultats affichés au fur et à mesure.
+    for (let i = 0; i < 3; i++) {
+      try { await wc.executeJavaScript('window.scrollTo(0, document.body.scrollHeight); true', true); } catch (e) {}
+      await pause(1200);
+    }
+    let res;
+    try { res = await wc.executeJavaScript(EXTRAIRE_LIENS, true); } catch (e) { res = { liens: [], texte: '' }; }
+    const bloque = /captcha|access denied|just a moment|are you a robot|unusual traffic|connectez-vous|sign in/i.test(res.texte || '') && (res.liens || []).length < 15;
+    return { liens: res.liens || [], bloque, adresse: wc.getURL() };
+  } finally {
+    if (!fenetre.isDestroyed()) fenetre.destroy();
+  }
+}
+
+module.exports = { lireOffre, chercherOffres, agentNavigateur };

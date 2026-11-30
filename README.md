@@ -31,6 +31,20 @@ Téléchargement : page **Releases** du dépôt GitHub (colonne de droite), dern
 En plus de la version en ligne, le logiciel **ouvre lui-même la page de l'offre** (même les sites qui s'affichent avec JavaScript), y compris en mode sans clé, et **enregistre les PDF directement**.
 Les données du logiciel sont séparées de celles du navigateur : utilise Exporter / Restaurer pour passer de l'un à l'autre.
 
+## Nouvelles offres (veille quotidienne)
+Onglet **Nouvelles offres** : enregistre une ou plusieurs recherches (poste, ville, rayon, contrat, période, mots à exclure, sites). Tu peux aussi coller l'adresse d'une recherche faite sur n'importe quel site, avec tous ses filtres.
+- **Chercher maintenant**, ou **automatiquement une fois par jour**.
+- Seules les **nouvelles** offres sont montrées (jamais deux fois la même, même via un autre lien).
+- Pour chaque offre : **Préparer la candidature** (CV + lettre générés), **Vue** ou **Ignorer**.
+
+| Version | Comment la recherche se fait |
+|---|---|
+| Logiciel Mac / Windows | Le logiciel ouvre lui-même les pages de résultats des sites (même sans clé). Option : ouverture au démarrage de l'ordinateur pour la recherche du jour, notification des nouvelles offres. |
+| Web avec clé API | L'IA cherche les offres publiées sur les sites choisis, à l'ouverture de l'application (une fois par jour). |
+| Web sans clé | Bouton « Ouvrir sur les sites » : toutes tes recherches s'ouvrent en un clic. |
+
+Certains sites peuvent bloquer la lecture automatique, et les adresses de recherche marquées « à confirmer » doivent être vérifiées une fois : à confirmer à l'usage.
+
 ## Sites d'offres pris en charge
 Il suffit de **copier le lien de l'offre** (bouton Partager → Copier le lien) et de le coller. L'application reconnaît notamment :
 France Travail (ex-Pôle emploi), Indeed, LinkedIn, Welcome to the Jungle, HelloWork (ex-RegionsJob), Apec, Cadremploi, Monster, Meteojob, JobTeaser, leboncoin Emploi, Glassdoor, Choisir le service public, Jobijoba / Jooble / Optioncarrière / Talent.com / Keljob, et les agences d'intérim (Adecco, Randstad, Manpower, Qapa, StaffMe…). Tout autre site marche aussi.

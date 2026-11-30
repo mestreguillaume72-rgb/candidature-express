@@ -5,7 +5,7 @@
 (function (root) {
   'use strict';
 
-  var VERSION = '0.3.0';
+  var VERSION = '0.4.0';
 
   var MODELES = [
     { id: 'claude-opus-5-5', nom: 'Claude Opus 5.5 (meilleure qualité)', entree: 4, sortie: 20 },
@@ -69,6 +69,7 @@
     var out = {
       version: 1,
       reglages: Object.assign({}, base.reglages, data.reglages || {}),
+      veille: data.veille && typeof data.veille === 'object' ? data.veille : null,
       profil: normalizeProfil(data.profil || {}, true),
       candidatures: arr(data.candidatures).filter(function (c) { return c && typeof c === 'object'; }).map(function (c) {
         return Object.assign({ id: uid('cand'), url: '', texteOffre: '', pointsForts: '', entreprise: '', poste: '', lieu: '', creeLe: todayISO(), statut: 'brouillon', dateEnvoi: '', dateRelance: '', notes: '', resultat: null, erreur: '' }, c);

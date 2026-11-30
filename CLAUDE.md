@@ -18,6 +18,9 @@
   Installeurs fabriqués par `.github/workflows/logiciel.yml` (Release sur `main`).
 - Sites d'offres français : `SITES_EMPLOI` et `analyserUrl` dans `core.js` (lien simplifié,
   conseils). Avec clé API : `web_fetch` puis `web_search` de secours pour retrouver la même offre.
+- Veille des offres : `app/veille.js` (logique pure : adresses de recherche, `estLienOffre`,
+  `cleOffre`, `fusionnerOffres`, `rechercheDue`), vue « Nouvelles offres » dans `ui.js`,
+  `chercherOffres` dans `desktop/lecteur-offre.js`. Adresses « à confirmer » = non vérifiées.
 - `app/core.js` : logique pure (testée par `node --test tests/*.test.js`). `app/ai.js` : IA et lecture
   des fichiers. `app/documents.js` : CV/lettre A4, PDF, Word. `app/ui.js` : interface.
 - Bibliothèques figées dans `app/vendor/` (SDK Anthropic regroupé avec esbuild en IIFE,

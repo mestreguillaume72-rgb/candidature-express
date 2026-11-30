@@ -4,11 +4,12 @@
  */
 (function (root) {
   'use strict';
-  const Core = root.CECore, AI = root.CEAI, Docs = root.CEDocs, h = root.CEDom.h;
+  const Core = root.CECore, AI = root.CEAI, Docs = root.CEDocs, V = root.CEVeille, h = root.CEDom.h;
   const CLE_STOCKAGE = 'candidature-express-v1';
 
   // ---------- Données ----------
   let D = charger();
+  D.veille = V.migrerVeille(D.veille);
   const etat = { vue: D.profil.experiences.length || D.profil.identite.nom ? 'candidatures' : 'profil', candId: null, onglet: 'cv', occupe: {} };
   let minuteurSauvegarde = null;
 
@@ -89,13 +90,15 @@
   function rendre() {
     const app = document.getElementById('app');
     app.textContent = '';
-    const nav = [['profil', 'Mon profil'], ['candidatures', 'Candidatures'], ['suivi', 'Suivi'], ['reglages', 'Réglages']];
+    if (!D.veille || !Array.isArray(D.veille.recherches)) D.veille = V.migrerVeille(D.veille);
+    const nav = [['profil', 'Mon profil'], ['veille', 'Nouvelles offres'], ['candidatures', 'Candidatures'], ['suivi', 'Suivi'], ['reglages', 'Réglages']];
+    const nbNouvelles = D.veille.offres.filter(o => o.statut === 'nouvelle').length;
     const aRelancer = D.candidatures.filter(c => Core.relanceAFaire(c)).length;
     app.appendChild(h('header', { class: 'barre' },
       h('div', { class: 'marque' }, h('span', { class: 'logo' }, 'CE'), 'Candidature Express',
         etat.installation ? bouton('Installer', async () => { const ev = etat.installation; etat.installation = null; ev.prompt(); try { await ev.userChoice; } catch (e) { /* rien */ } rendre(); }, { classe: 'petit-btn installer', id: 'btn-installer' }) : null),
       h('nav', null, nav.map(([v, t]) => {
-        const b = h('button', { type: 'button', class: 'onglet-nav' + ((etat.vue === v || (v === 'candidatures' && etat.vue === 'detail')) ? ' actif' : ''), id: 'nav-' + v }, t, v === 'suivi' && aRelancer ? h('span', { class: 'pastille' }, String(aRelancer)) : null);
+        const b = h('button', { type: 'button', class: 'onglet-nav' + ((etat.vue === v || (v === 'candidatures' && etat.vue === 'detail')) ? ' actif' : ''), id: 'nav-' + v }, t, v === 'suivi' && aRelancer ? h('span', { class: 'pastille' }, String(aRelancer)) : null, v === 'veille' && nbNouvelles ? h('span', { class: 'pastille', id: 'pastille-veille' }, String(nbNouvelles)) : null);
         b.onclick = () => aller(v);
         return b;
       }))));
@@ -104,7 +107,7 @@
     }
     const main = h('main', { class: 'contenu' });
     app.appendChild(main);
-    ({ profil: vueProfil, candidatures: vueCandidatures, detail: vueDetail, suivi: vueSuivi, reglages: vueReglages }[etat.vue] || vueProfil)(main);
+    ({ profil: vueProfil, veille: vueVeille, candidatures: vueCandidatures, detail: vueDetail, suivi: vueSuivi, reglages: vueReglages }[etat.vue] || vueProfil)(main);
   }
   function lien(texte, action) {
     const a = h('a', { href: '#' }, texte);
@@ -622,6 +625,182 @@
       h('div', { class: 'ligne' }, bouton('Exporter pour Excel (.csv)', () => Docs.telecharger(new Blob([Core.toCSV(liste)], { type: 'text/csv;charset=utf-8' }), 'suivi-candidatures-' + Core.todayISO() + '.csv'), { id: 'export-csv' }))));
   }
 
+  // ---------- Vue : veille des nouvelles offres ----------
+  function creerCandidatureDepuis(url, texte) {
+    const c = { id: Core.uid('cand'), url: url || '', texteOffre: texte || '', pointsForts: '', entreprise: '', poste: '', lieu: '', creeLe: Core.todayISO(), statut: 'brouillon', dateEnvoi: '', dateRelance: '', notes: '', resultat: null, erreur: '' };
+    D.candidatures = [c].concat(D.candidatures);
+    sauver(true);
+    return c;
+  }
+
+  function peutChercher() {
+    const desktop = !!root.CEDesktop, cle = D.reglages.mode === 'api' && !!D.reglages.cleApi;
+    return { desktop, cle, possible: desktop || cle, ia: cle && (!desktop || D.veille.ia) };
+  }
+
+  async function lancerVeille(manuel) {
+    if (etat.veilleEnCours) return;
+    const veille = D.veille, moyens = peutChercher();
+    const actives = veille.recherches.filter(r => r.active && (String(r.motsCles).trim() || (r.urlsPerso || []).length));
+    if (!actives.length) { if (manuel) notifier("Ajoute d'abord une recherche (au moins des mots-clés).", 'erreur'); return; }
+    if (!moyens.possible) { if (manuel) notifier("Sur la version web, la recherche automatique demande la clé API (Réglages). Sinon, utilise « Ouvrir sur les sites ».", 'erreur'); return; }
+    etat.veilleEnCours = { texte: 'Démarrage…' };
+    if (etat.vue === 'veille') rendre();
+    const progression = (t) => { etat.veilleEnCours.texte = t; const el = document.getElementById('veille-progression'); if (el) el.textContent = t; };
+    let nouvelles = [];
+    const journal = [];
+    try {
+      for (const r of actives) {
+        const nomR = r.nom || r.motsCles || 'recherche';
+        if (moyens.desktop) {
+          for (const a of V.adressesRecherche(r)) {
+            progression('« ' + nomR + ' » : lecture de ' + a.nom + '…');
+            let res;
+            try { res = await root.CEDesktop.chercherOffres(a.url); } catch (e) { res = { liens: [], erreur: String(e.message || e) }; }
+            const n = V.fusionnerOffres(veille, (res.liens || []).map(l => ({ url: l.url, titre: l.titre, extrait: l.extrait, source: 'site' })), r);
+            nouvelles = nouvelles.concat(n);
+            journal.push(a.nom + ' : ' + (res.erreur ? 'erreur' : res.bloque ? 'site bloqué ou connexion demandée' : n.length + ' nouvelle(s)'));
+          }
+        }
+        if (moyens.ia) {
+          progression('« ' + nomR + " » : recherche avec l'IA… (1 à 2 minutes)");
+          try {
+            const res = await AI.tache(Object.assign({}, D.reglages, { mode: 'api' }), V.buildPromptRecherche(r), V.SCHEMA_OFFRES, { lireUrl: true, domaines: V.domainesRecherche(r), maxTokens: 12000 });
+            const n = V.fusionnerOffres(veille, (res && Array.isArray(res.offres) ? res.offres : []).map(o => Object.assign({ source: 'ia' }, o)), r);
+            nouvelles = nouvelles.concat(n);
+            journal.push('IA : ' + n.length + ' nouvelle(s)');
+          } catch (e) { journal.push('IA : ' + (e.message || e)); }
+        }
+      }
+      veille.derniereRecherche = Core.todayISO();
+      veille.dernierBilan = new Date().toLocaleTimeString('fr-FR', { hour: '2-digit', minute: '2-digit' }) + ' — ' + nouvelles.length + ' nouvelle(s) offre(s). ' + journal.join(' · ');
+    } finally {
+      etat.veilleEnCours = null;
+      sauver(true);
+      rendre();
+    }
+    if (nouvelles.length) {
+      notifier(nouvelles.length + ' nouvelle(s) offre(s) trouvée(s).', 'ok');
+      try {
+        if (root.Notification && (document.hidden || root.CEDesktop)) {
+          const montrer = () => new Notification('Candidature Express', { body: nouvelles.length + ' nouvelle(s) offre(s) d\'emploi à regarder.' });
+          if (Notification.permission === 'granted') montrer();
+          else if (Notification.permission !== 'denied') Notification.requestPermission().then(p => { if (p === 'granted') montrer(); });
+        }
+      } catch (e) { /* notifications indisponibles */ }
+    } else if (manuel) notifier('Aucune nouvelle offre pour le moment.');
+  }
+
+  function vueVeille(main) {
+    const veille = D.veille, moyens = peutChercher();
+    main.appendChild(h('div', { class: 'titre-vue' }, h('h1', null, 'Nouvelles offres'), h('p', null, "Enregistre tes recherches (poste, lieu, filtres, sites). L'application cherche les nouvelles offres chaque jour, ou quand tu appuies sur « Chercher maintenant », et ne te montre jamais deux fois la même.")));
+
+    // Lancement
+    const zoneEtat = h('div', null);
+    if (etat.veilleEnCours) zoneEtat.appendChild(h('div', { class: 'bandeau', id: 'veille-progression' }, etat.veilleEnCours.texte));
+    else if (veille.dernierBilan) zoneEtat.appendChild(h('p', { class: 'petit', id: 'veille-bilan' }, 'Dernière recherche : ' + Core.dateCourte(veille.derniereRecherche) + ' à ' + veille.dernierBilan));
+    const options = [caseACocher('Chercher automatiquement une fois par jour', veille, 'auto')];
+    if (moyens.desktop) {
+      const demarrage = { valeur: false };
+      const c = caseACocher("Ouvrir le logiciel au démarrage de l'ordinateur (pour la recherche du jour)", demarrage, 'valeur', () => root.CEDesktop.demarrageAuto(demarrage.valeur).catch(() => {}));
+      root.CEDesktop.demarrageAuto().then(v => { demarrage.valeur = !!v; const el = c.querySelector('input'); if (el) el.checked = !!v; }).catch(() => {});
+      options.push(c);
+      if (D.reglages.mode === 'api' && D.reglages.cleApi) options.push(caseACocher("Compléter avec une recherche par l'IA (clé API, quelques centimes par recherche)", veille, 'ia'));
+    }
+    main.appendChild(carte('Recherche des nouvelles offres',
+      h('div', { class: 'ligne' }, etat.veilleEnCours ? h('span', { class: 'occupe' }, 'Recherche en cours…') : bouton('Chercher maintenant', () => lancerVeille(true), { classe: 'principal', id: 'veille-lancer' })),
+      zoneEtat,
+      h('div', { class: 'groupe-cases' }, options),
+      h('p', { class: 'petit' }, moyens.desktop
+        ? "Le logiciel ouvre lui-même les pages de résultats des sites choisis (même sans clé). Certains sites peuvent bloquer la lecture automatique : utilise alors « Ouvrir sur les sites »."
+        : moyens.cle
+          ? "Version web : la recherche passe par l'IA (clé API), qui cherche les offres publiées sur les sites choisis. Elle se lance chaque jour à l'ouverture de l'application. Pour une recherche vraiment automatique même application fermée, utilise le logiciel pour ordinateur."
+          : "Version web sans clé : la recherche automatique n'est pas possible ici. Utilise « Ouvrir sur les sites » sur chaque recherche, ajoute ta clé API, ou utilise le logiciel pour ordinateur (qui cherche tout seul, sans clé).")));
+
+    // Offres trouvées
+    const filtre = etat.filtreVeille || 'nouvelle';
+    const listeOffres = veille.offres.filter(o => filtre === 'toutes' ? o.statut !== 'ignoree' : o.statut === filtre);
+    const nb = (s) => veille.offres.filter(o => o.statut === s).length;
+    const onglets = h('div', { class: 'onglets' }, [['nouvelle', 'Nouvelles (' + nb('nouvelle') + ')'], ['toutes', 'Toutes'], ['ignoree', 'Ignorées (' + nb('ignoree') + ')']].map(([f, t]) => {
+      const b = h('button', { type: 'button', class: 'onglet' + (filtre === f ? ' actif' : ''), id: 'filtre-' + f }, t);
+      b.onclick = () => { etat.filtreVeille = f; rendre(); };
+      return b;
+    }));
+    const liste = h('div', { class: 'liste-cand', id: 'liste-offres' });
+    if (!listeOffres.length) liste.appendChild(h('p', { class: 'vide' }, filtre === 'nouvelle' ? 'Aucune nouvelle offre. Lance une recherche ou attends la prochaine recherche automatique.' : 'Rien ici.'));
+    listeOffres.slice(0, 150).forEach(o => {
+      const lienOffre = /^https?:\/\//.test(o.url) ? h('a', { href: o.url, target: '_blank', rel: 'noopener' }, o.titre) : h('span', null, o.titre);
+      liste.appendChild(h('div', { class: 'cand offre-trouvee' + (o.statut === 'nouvelle' ? ' nouvelle' : ''), 'data-cle': o.cle },
+        h('div', { class: 'cand-info' },
+          h('b', null, lienOffre),
+          h('div', { class: 'petit' }, [o.site, o.entreprise, o.lieu, 'trouvée le ' + Core.dateCourte(o.trouveeLe), o.source === 'ia' ? "via l'IA" : ''].filter(Boolean).join(' · ')),
+          o.extrait ? h('div', { class: 'petit extrait' }, o.extrait) : null),
+        h('div', { class: 'outils' },
+          o.statut === 'candidature' ? h('span', { class: 'statut s-prete' }, 'Candidature créée') : bouton('Préparer la candidature', async () => {
+            o.statut = 'candidature'; sauver(true);
+            const c = creerCandidatureDepuis(o.url, '');
+            if (!profilVide()) { aller('detail', c.id); await generer(c); } else aller('candidatures');
+          }, { classe: 'principal' }),
+          o.statut === 'nouvelle' ? bouton('Vue', () => { o.statut = 'vue'; sauver(true); rendre(); }) : null,
+          o.statut !== 'ignoree' && o.statut !== 'candidature' ? bouton('Ignorer', () => { o.statut = 'ignoree'; sauver(true); rendre(); }) : null,
+          o.statut === 'ignoree' ? bouton('Remettre', () => { o.statut = 'vue'; sauver(true); rendre(); }) : null)));
+    });
+    main.appendChild(carte('Offres trouvées', onglets, liste,
+      nb('nouvelle') ? h('div', { class: 'ligne' }, bouton('Tout marquer comme vu', () => { veille.offres.forEach(o => { if (o.statut === 'nouvelle') o.statut = 'vue'; }); sauver(true); rendre(); })) : null));
+
+    // Recherches enregistrées
+    const blocs = veille.recherches.map((r, i) => {
+      const adresses = V.adressesRecherche(r);
+      const sites = h('div', { class: 'groupe-cases' }, h('div', { class: 'petit-titre' }, 'Sites'), V.SITES_RECHERCHE.map(s => {
+        const id = 'r' + i + '-site-' + s.id;
+        const el = h('input', { type: 'checkbox', id });
+        el.checked = r.sites.indexOf(s.id) >= 0;
+        el.onchange = () => { r.sites = el.checked ? r.sites.concat(s.id) : r.sites.filter(x => x !== s.id); sauver(); rendre(); };
+        return h('label', { class: 'case', for: id }, el, ' ', s.nom, s.sure ? '' : h('span', { class: 'petit' }, ' (adresse à confirmer)'));
+      }));
+      const contrats = h('div', { class: 'groupe-cases' }, h('div', { class: 'petit-titre' }, 'Contrat'), V.CONTRATS.map(ct => {
+        const id = 'r' + i + '-ct-' + ct.id;
+        const el = h('input', { type: 'checkbox', id });
+        el.checked = r.contrats.indexOf(ct.id) >= 0;
+        el.onchange = () => { r.contrats = el.checked ? r.contrats.concat(ct.id) : r.contrats.filter(x => x !== ct.id); sauver(); };
+        return h('label', { class: 'case', for: id }, el, ' ', ct.nom);
+      }));
+      const periode = h('select', { id: 'r' + i + '-jours' });
+      V.PERIODES.forEach(p => periode.appendChild(h('option', { value: String(p.jours) }, p.nom)));
+      periode.value = String(r.jours);
+      periode.onchange = () => { r.jours = Number(periode.value); sauver(); };
+      return h('div', { class: 'element' },
+        h('div', { class: 'element-tete' }, caseACocher(h('b', null, r.nom || r.motsCles || 'Nouvelle recherche'), r, 'active'),
+          h('div', { class: 'outils' }, bouton('Supprimer', () => { veille.recherches.splice(i, 1); sauver(true); rendre(); }, { confirmer: 'Confirmer ?' }))),
+        h('div', { class: 'grille' },
+          champ('Poste ou mots-clés', r, 'motsCles', { id: 'r' + i + '-mots', placeholder: 'ex. assistante commerciale' }),
+          champ('Ville', r, 'lieu', { id: 'r' + i + '-lieu', placeholder: 'ex. Lyon' }),
+          champ('Département (pour France Travail)', r, 'departement', { placeholder: 'ex. 69' }),
+          champ('Rayon (km)', r, 'rayon', { type: 'number' }),
+          h('label', { class: 'champ', for: 'r' + i + '-jours' }, h('span', null, 'Publiées depuis'), periode),
+          champ('Mots à exclure (séparés par des virgules)', r, 'exclure', { id: 'r' + i + '-exclure', placeholder: 'ex. stage, alternance, nuit' }),
+          champ('Nom de la recherche (facultatif)', r, 'nom')),
+        contrats, sites,
+        lignes("Tes propres adresses de recherche (facultatif) : fais une recherche sur n'importe quel site avec tous les filtres voulus, copie l'adresse de la page de résultats et colle-la ici (une par ligne)", r, 'urlsPerso', { rows: 2, id: 'r' + i + '-perso', placeholder: 'https://…' }),
+        adresses.length ? h('details', null, h('summary', null, 'Ouvrir sur les sites (' + adresses.length + ')'),
+          h('ul', { class: 'liens-recherche' }, adresses.map(a => h('li', null, h('a', { href: a.url, target: '_blank', rel: 'noopener' }, a.nom), a.sure ? '' : h('span', { class: 'petit' }, ' — adresse à confirmer, vérifie que la page affiche bien tes résultats'))))) : null);
+    });
+    main.appendChild(carte('Mes recherches', h('div', { id: 'liste-recherches' }, blocs.length ? blocs : h('p', { class: 'vide' }, 'Aucune recherche enregistrée.')),
+      bouton('+ Ajouter une recherche', () => {
+        const r = V.nouvelleRecherche();
+        if (D.profil.identite.titre) r.motsCles = D.profil.identite.titre;
+        if (D.profil.identite.ville) r.lieu = D.profil.identite.ville.replace(/\s*\(.*\)$/, '');
+        veille.recherches.push(r); sauver(true); rendre();
+      }, { id: 'ajout-recherche' })));
+  }
+
+  // Recherche automatique : au démarrage puis toutes les 30 minutes (une seule fois par jour).
+  function veilleAutomatique() {
+    try { if (V.rechercheDue(D.veille) && peutChercher().possible) lancerVeille(false); } catch (e) { /* on réessaiera */ }
+  }
+  setTimeout(veilleAutomatique, 4000);
+  setInterval(veilleAutomatique, 30 * 60 * 1000);
+
   // ---------- Vue : réglages ----------
   function vueReglages(main) {
     const R = D.reglages;
@@ -692,6 +871,7 @@
       try {
         const data = Core.migrate(JSON.parse(await f.text()));
         data.reglages.cleApi = D.reglages.cleApi; // la clé n'est jamais dans les sauvegardes
+        data.veille = V.migrerVeille(data.veille);
         D = data; sauver(true); notifier('Sauvegarde restaurée.', 'ok'); rendre();
       } catch (e) { notifier("Ce fichier n'est pas une sauvegarde valide.", 'erreur'); }
     };
@@ -700,7 +880,7 @@
       h('div', { class: 'ligne' },
         bouton('Exporter mes données', () => { const copie = JSON.parse(JSON.stringify(D)); copie.reglages.cleApi = ''; Docs.telecharger(new Blob([JSON.stringify(copie, null, 2)], { type: 'application/json' }), 'candidature-express-sauvegarde-' + Core.todayISO() + '.json'); }, { id: 'export-json' }),
         h('label', { class: 'champ' }, h('span', null, 'Restaurer une sauvegarde'), entreeSauvegarde)),
-      h('div', { class: 'ligne' }, bouton('Tout effacer', () => { const cle = D.reglages.cleApi; D = Core.defaultData(); D.reglages.cleApi = cle; sauver(true); notifier('Données effacées.', 'ok'); aller('profil'); }, { classe: 'danger', confirmer: 'Sûr ? Tout sera perdu' }))));
+      h('div', { class: 'ligne' }, bouton('Tout effacer', () => { const cle = D.reglages.cleApi; D = Core.defaultData(); D.veille = V.defautVeille(); D.reglages.cleApi = cle; sauver(true); notifier('Données effacées.', 'ok'); aller('profil'); }, { classe: 'danger', confirmer: 'Sûr ? Tout sera perdu' }))));
     main.appendChild(h('p', { class: 'petit version' }, 'Candidature Express ' + Core.VERSION));
   }
 

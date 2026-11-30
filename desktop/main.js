@@ -3,7 +3,7 @@
 const { app, BrowserWindow, ipcMain, shell, dialog, Menu } = require('electron');
 const path = require('path');
 const fs = require('fs');
-const { lireOffre } = require('./lecteur-offre');
+const { lireOffre, chercherOffres } = require('./lecteur-offre');
 
 const TEST = process.env.CE_TEST_DOSSIER || ''; // tests automatiques : enregistre sans boîte de dialogue
 let fenetre = null;
@@ -45,6 +45,17 @@ ipcMain.handle('ce:enregistrer-pdf', async (e, nom) => {
 });
 
 ipcMain.handle('ce:ouvrir-lien', (_e, url) => { if (estLienWeb(url)) shell.openExternal(url); });
+
+ipcMain.handle('ce:chercher-offres', async (_e, url) => {
+  try { return await chercherOffres(url); } catch (e) { return { liens: [], erreur: String(e && e.message || e) }; }
+});
+
+// Lancer le logiciel à l'ouverture de la session (pour la veille quotidienne).
+ipcMain.handle('ce:demarrage-auto', (_e, valeur) => {
+  if (TEST) return !!valeur;
+  if (typeof valeur === 'boolean') app.setLoginItemSettings({ openAtLogin: valeur });
+  return app.getLoginItemSettings().openAtLogin;
+});
 
 // Téléchargements (Word, CSV, sauvegarde) : boîte « Enregistrer sous » dans Documents.
 app.on('session-created', (s) => {
