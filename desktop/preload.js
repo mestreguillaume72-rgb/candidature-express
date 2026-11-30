@@ -10,6 +10,7 @@ contextBridge.exposeInMainWorld('CEDesktop', {
   coller: () => ipcRenderer.invoke('ce:coller'),
   ouvrirLien: (url) => ipcRenderer.invoke('ce:ouvrir-lien', String(url || '')),
   http: (req) => ipcRenderer.invoke('ce:http', req).then((r) => { if (r && r.status === 0) throw new Error(r.erreur || 'réseau'); return r; }),
+  debloquerSite: (url) => ipcRenderer.invoke('ce:debloquer-site', String(url || '')),
   chercherOffres: (url) => ipcRenderer.invoke('ce:chercher-offres', String(url || '')),
   demarrageAuto: (valeur) => ipcRenderer.invoke('ce:demarrage-auto', typeof valeur === 'boolean' ? valeur : null)
 });

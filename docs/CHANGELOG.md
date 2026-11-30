@@ -1,5 +1,28 @@
 # Journal des versions
 
+## 0.9.1 — correctif lecture des sites (étape 07)
+- Correction : le texte associé à chaque offre lue sur un site pouvait mélanger plusieurs
+  offres voisines (ex. listes LinkedIn) ; un mot exclu ou un contrat d'une voisine écartait
+  alors toutes les offres. L'extrait est maintenant limité à l'offre elle-même.
+
+## 0.9.0 — nouveau design et lecture des sites de secours (étape 07)
+- Design 2027 : barre de navigation latérale sur ordinateur, en-tête d'accueil en dégradé avec
+  anneau de progression du profil, cartes arrondies à relief doux, boutons en dégradé, tuiles
+  avec pictogrammes, notes de pertinence en anneaux ; deux colonnes de tuiles sur téléphone.
+- Pages de résultats non reconnues (ex. site collé à la main) : l'IA trie les liens de la page
+  pour garder les offres (adresses inventées refusées), sinon reconnaissance « large » sans IA
+  (liens du même site, liste de résultats).
+
+## 0.8.2 — lecture des sites plus fiable et rapport par site (étape 07)
+- « Résultat site par site » après chaque recherche : offres vues, nouvelles, pertinentes,
+  écartées par les filtres, déjà connues ; site bloqué, aucune offre reconnue (adresse de
+  recherche à corriger) ou erreur, avec boutons « Ouvrir » et « Débloquer ».
+- « Débloquer » (logiciel) : le site s'ouvre dans une vraie fenêtre pour accepter les cookies,
+  passer la vérification anti-robot ou se connecter ; cet accès est gardé pour les recherches
+  suivantes (session conservée sur l'ordinateur).
+- Lecture plus patiente des sites qui s'affichent en JavaScript (jusqu'à ~15 s, défilement) ;
+  offres Indeed reconnues par leur identifiant ; détection de blocage plus juste.
+
 ## 0.8.1 — supprimer et ajouter partout (étape 06, suite)
 - Croix × pour supprimer sur chaque élément : expériences, missions (une par une), formations,
   compétences, langues, certifications, projets, centres d'intérêt, champs d'identité et

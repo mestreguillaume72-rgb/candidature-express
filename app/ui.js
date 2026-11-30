@@ -189,7 +189,7 @@
     const nbNouvelles = D.veille.offres.filter(o => o.statut === 'nouvelle').length;
     const aRelancer = D.candidatures.filter(c => Core.relanceAFaire(c)).length;
     app.appendChild(h('header', { class: 'barre' },
-      h('div', { class: 'marque' }, h('span', { class: 'logo' }, icone('coche')), 'Candidature Express',
+      h('div', { class: 'marque' }, h('span', { class: 'logo' }, icone('coche')), h('span', { class: 'marque-nom' }, 'Candidature', h('em', null, 'Express')),
         etat.installation ? bouton('Installer', async () => { const ev = etat.installation; etat.installation = null; ev.prompt(); try { await ev.userChoice; } catch (e) { /* rien */ } rendre(); }, { classe: 'petit-btn installer', id: 'btn-installer' }) : null),
       h('nav', null, nav.map(([v, t]) => {
         const b = h('button', { type: 'button', class: 'onglet-nav' + ((etat.vue === v || (v === 'candidatures' && etat.vue === 'detail')) ? ' actif' : ''), id: 'nav-' + v }, icone(v), h('span', null, t), v === 'suivi' && aRelancer ? h('span', { class: 'pastille' }, String(aRelancer)) : null, v === 'veille' && nbNouvelles ? h('span', { class: 'pastille', id: 'pastille-veille' }, String(nbNouvelles)) : null);
@@ -307,9 +307,19 @@
     const pretes = D.candidatures.filter(x => x.statut === 'prete').length;
     const relances = D.candidatures.filter(x => Core.relanceAFaire(x)).length;
     const envoyees = D.candidatures.filter(x => ['envoyee', 'relancee', 'entretien', 'acceptee', 'refusee'].indexOf(x.statut) >= 0).length;
-    main.appendChild(h('div', { class: 'titre-vue' }, h('h1', { class: 'bonjour' }, 'Bonjour' + (p.identite.prenom ? ' ' + p.identite.prenom : '') + ' 👋'), h('p', null, "Voici où en est ta recherche d'emploi.")));
+    const pert0 = D.veille.offres.filter(o => o.statut === 'nouvelle' && V.estPertinente(o, D.veille)).length;
+    main.appendChild(h('section', { class: 'hero' },
+      h('div', { class: 'hero-texte' },
+        h('div', { class: 'hero-sur' }, new Date().toLocaleDateString('fr-FR', { weekday: 'long', day: 'numeric', month: 'long' })),
+        h('h1', { class: 'bonjour' }, 'Bonjour' + (p.identite.prenom ? ' ' + p.identite.prenom : '') + ' 👋'),
+        h('p', null, pert0 ? pert0 + " nouvelle(s) offre(s) pertinente(s) t'attendent. On s'y met ?" : "Voici où en est ta recherche d'emploi."),
+        h('div', { class: 'ligne' },
+          bouton('Voir les nouvelles offres', () => aller('veille'), { classe: 'principal' }),
+          bouton('Nouvelle candidature', () => aller('candidatures'), { classe: 'verre' }))),
+      h('div', { class: 'anneau', style: '--p:' + c.pourcent, title: 'Profil rempli à ' + c.pourcent + ' %' },
+        h('div', { class: 'anneau-centre' }, h('b', null, c.pourcent + ' %'), h('span', null, 'profil')))));
     const tuile = (cls, ic, titre, chiffre, detail, vue, id) => {
-      const b = h('button', { type: 'button', class: 'tuile ' + cls, id }, h('span', { class: 'tuile-titre' }, icone(ic), titre), h('span', { class: 'chiffre' }, chiffre), detail);
+      const b = h('button', { type: 'button', class: 'tuile ' + cls, id }, h('span', { class: 'tuile-titre' }, h('span', { class: 'tuile-icone' }, icone(ic)), titre), h('span', { class: 'chiffre' }, chiffre), detail);
       b.onclick = () => aller(vue);
       return b;
     };
@@ -916,7 +926,7 @@
 
   async function lancerVeille(manuel) {
     if (etat.veilleEnCours) return;
-    const veille = D.veille, m = moyensVeille();
+    const veille = D.veille, m = moyensVeille(), moyens = m;
     const actives = veille.recherches.filter(r => r.active && (V.liste(r.intitules).length || (r.urlsPerso || []).length));
     if (!actives.length && !(m.desktop && veille.sitesPerso.length)) { if (manuel) notifier("Ajoute d'abord une recherche (au moins un intitulé) ou un site à surveiller.", 'erreur'); return; }
     if (!m.possible) { if (manuel) notifier("Aucune source disponible ici : ajoute la clé Adzuna ou la clé API Claude (Réglages), ou utilise le logiciel pour ordinateur. Sinon, « Ouvrir sur les sites ».", 'erreur'); return; }
@@ -926,29 +936,47 @@
     const contexte = { profil: D.profil, candidatures: D.candidatures };
     let nouvelles = [], ecartees = 0, doublons = 0;
     const journal = [];
-    const ajouter = (offres, r, etiquette) => {
+    const rapport = [];
+    const ajouter = (offres, r, etiquette, info) => {
+      const vues = offres.filter(o => o.valide || V.estLienOffre(o.url)).length;
       const res = V.fusionnerOffres(veille, offres, r, Core.todayISO(), contexte);
       nouvelles = nouvelles.concat(res.nouvelles); ecartees += res.ecartees; doublons += res.doublons;
       journal.push(etiquette + ' : ' + res.nouvelles.length + ' nouvelle(s)');
+      rapport.push(Object.assign({ nom: etiquette, statut: vues ? 'ok' : 'vide', vues, nouvelles: res.nouvelles.length, pertinentes: res.nouvelles.filter(o => V.estPertinente(o, veille)).length, ecartees: res.ecartees, doublons: res.doublons, deja: Math.max(0, vues - res.nouvelles.length - res.ecartees - res.doublons) }, info || {}));
+    };
+    const lireSite = async (nom, url, r, perso) => {
+      let res;
+      try { res = await root.CEDesktop.chercherOffres(url); } catch (e) { res = { liens: [], erreur: String(e.message || e) }; }
+      if (res.erreur) { journal.push(nom + ' : erreur'); rapport.push({ nom, url, statut: 'erreur', detail: res.erreur, perso }); return; }
+      if (res.bloque) { journal.push(nom + ' : site bloqué ou connexion demandée'); rapport.push({ nom, url, statut: 'bloque', titrePage: res.titrePage, perso }); return; }
+      let liens = (res.liens || []).map(l => ({ url: l.url, titre: l.titre, extrait: l.extrait, source: 'site' }));
+      let methode = '';
+      if (!liens.some(l => V.estLienOffre(l.url)) && liens.length) {
+        // Rien de reconnu : l'IA trie les liens de la page (si une IA est branchée), sinon reconnaissance « large ».
+        if (moyens.cle) {
+          progression(nom + " : tri des liens de la page par l'IA…");
+          try { const tri = V.offresDepuisTriIA(await AI.tache(Object.assign({}, D.reglages, { mode: 'api' }), V.buildPromptTriLiens(liens, url), V.SCHEMA_TRI_LIENS, { maxTokens: 12000 }), liens); if (tri.length) { liens = tri; methode = 'ia'; } } catch (e) { journal.push(nom + ' (tri IA) : ' + (e.message || e)); }
+        }
+        if (!methode) { const larges = V.liensOffresLarges(liens, res.adresse || url); if (larges.length) { liens = larges; methode = 'large'; } }
+      }
+      ajouter(liens, r, nom, { url, titrePage: res.titrePage, perso, sure: true, methode });
     };
     try {
       for (const r of actives) {
         const nomR = r.nom || V.liste(r.intitules)[0] || 'recherche';
         if ((r.api || []).indexOf('api-adzuna') >= 0 && m.adzuna && V.liste(r.intitules).length) {
           progression('« ' + nomR + ' » : Adzuna…');
-          try { ajouter(await root.CESources.chercherAdzuna(r, D.reglages), r, 'Adzuna'); } catch (e) { journal.push(e.message); }
+          try { ajouter(await root.CESources.chercherAdzuna(r, D.reglages), r, 'Adzuna'); } catch (e) { journal.push(e.message); rapport.push({ nom: 'Adzuna', statut: 'erreur', detail: e.message }); }
         }
         if ((r.api || []).indexOf('api-francetravail') >= 0 && m.ft && V.liste(r.intitules).length) {
           progression('« ' + nomR + ' » : France Travail…');
-          try { ajouter(await root.CESources.chercherFranceTravail(r, D.reglages), r, 'France Travail'); } catch (e) { journal.push(e.message); }
+          try { ajouter(await root.CESources.chercherFranceTravail(r, D.reglages), r, 'France Travail (API)'); } catch (e) { journal.push(e.message); rapport.push({ nom: 'France Travail (API)', statut: 'erreur', detail: e.message }); }
         }
         if (m.desktop) {
           for (const a of V.adressesRecherche(r)) {
             progression('« ' + nomR + ' » : lecture de ' + a.nom + '…');
-            let res;
-            try { res = await root.CEDesktop.chercherOffres(a.url); } catch (e) { res = { liens: [], erreur: String(e.message || e) }; }
-            if (res.bloque) { journal.push(a.nom + ' : site bloqué ou connexion demandée'); continue; }
-            ajouter((res.liens || []).map(l => ({ url: l.url, titre: l.titre, extrait: l.extrait, source: 'site' })), r, a.nom);
+            await lireSite(a.nom, a.url, r, !!a.perso);
+            if (rapport.length && !rapport[rapport.length - 1].perso) rapport[rapport.length - 1].aConfirmer = !a.sure;
           }
         }
         if (m.ia) {
@@ -956,7 +984,7 @@
           try {
             const res = await AI.tache(Object.assign({}, D.reglages, { mode: 'api' }), V.buildPromptRecherche(r), V.SCHEMA_OFFRES, { lireUrl: true, domaines: V.domainesRecherche(r), maxTokens: 12000 });
             ajouter((res && Array.isArray(res.offres) ? res.offres : []).map(o => Object.assign({ source: 'ia' }, o)), r, 'IA');
-          } catch (e) { journal.push('IA : ' + (e.message || e)); }
+          } catch (e) { journal.push('IA : ' + (e.message || e)); rapport.push({ nom: 'IA', statut: 'erreur', detail: e.message }); }
         }
       }
       // Mes sites à surveiller : visités une fois, avec les filtres de la première recherche active.
@@ -964,10 +992,7 @@
         const rRef = actives[0] || V.nouvelleRecherche();
         for (const x of veille.sitesPerso) {
           progression('Mes sites : lecture de ' + x.nom + '…');
-          let res;
-          try { res = await root.CEDesktop.chercherOffres(x.url); } catch (e) { res = { liens: [], erreur: String(e.message || e) }; }
-          if (res.bloque) { journal.push(x.nom + ' : site bloqué ou connexion demandée'); continue; }
-          ajouter((res.liens || []).map(l => ({ url: l.url, titre: l.titre, extrait: l.extrait, source: 'site' })), rRef, x.nom);
+          await lireSite(x.nom + ' (mes sites)', x.url, rRef, true);
         }
       }
       // Notes par l'IA (facultatif) pour les nouvelles offres.
@@ -985,6 +1010,7 @@
       const pert = nouvelles.filter(o => V.estPertinente(o, veille)).length;
       veille.dernierBilan = new Date().toLocaleTimeString('fr-FR', { hour: '2-digit', minute: '2-digit' }) + ' — ' + nouvelles.length + ' nouvelle(s) offre(s), dont ' + pert + ' pertinente(s) ; ' + ecartees + ' écartée(s) par tes filtres, ' + doublons + ' doublon(s). ' + journal.join(' · ');
       etat.dernierPassage = { nouvelles: nouvelles.length, pertinentes: pert };
+      veille.rapport = rapport.slice(0, 60);
     } finally {
       etat.veilleEnCours = null;
       sauver(true);
@@ -1028,7 +1054,7 @@
     zoneRaison.appendChild(h('span', { class: 'petit' }, 'Pourquoi ? '));
     V.RAISONS_IGNORE.forEach(x => zoneRaison.appendChild(bouton(x.nom, () => { o.statut = 'ignoree'; o.raisonIgnore = x.id; sauver(true); rendre(); }, { classe: 'petit-btn' })));
     return h('div', { class: 'cand offre-trouvee' + (o.statut === 'nouvelle' ? ' nouvelle' : ''), 'data-cle': o.cle },
-      h('div', { class: 'note-offre ' + (note >= 70 ? 'haute' : note >= (veille.seuil || 0) ? 'moyenne' : 'basse'), title: 'Pertinence par rapport à ton profil' }, String(note)),
+      h('div', { class: 'note-offre ' + (note >= 70 ? 'haute' : note >= (veille.seuil || 0) ? 'moyenne' : 'basse'), style: '--p:' + note, title: 'Pertinence par rapport à ton profil' }, h('span', null, String(note))),
       h('div', { class: 'cand-info' },
         h('b', null, lienOffre),
         h('div', { class: 'petit' }, [o.reference ? 'Offre n° ' + o.reference + ' vue sur ' + o.site : o.site, o.entreprise, o.lieu, o.contrat, o.salaire, o.date ? 'publiée le ' + Core.dateCourte(o.date) : 'trouvée le ' + Core.dateCourte(o.trouveeLe)].filter(Boolean).join(' · ')),
@@ -1097,6 +1123,25 @@
       zoneEtat,
       h('div', { class: 'groupe-cases' }, options),
       h('p', { class: 'petit', id: 'sources-dispo' }, 'Sources : ' + sources.join(' · ') + '. ', lien('Réglages des sources', () => aller('reglages')))));
+
+    // Rapport site par site de la dernière recherche
+    if ((veille.rapport || []).length && !etat.veilleEnCours) {
+      const libelle = (x) => {
+        if (x.statut === 'bloque') return h('span', { class: 'rap-ko' }, '⚠ Le site a bloqué la lecture automatique' + (root.CEDesktop ? ' : clique « Débloquer », passe la vérification ou connecte-toi, ferme la fenêtre, puis relance la recherche.' : '.'));
+        if (x.statut === 'erreur') return h('span', { class: 'rap-ko' }, '⚠ Erreur : ' + (x.detail || 'inconnue'));
+        if (x.statut === 'vide') return h('span', { class: 'rap-ko' }, '⚠ Aucune offre reconnue sur la page' + (x.titrePage ? ' « ' + x.titrePage.slice(0, 60) + ' »' : '') + '. ' + (x.aConfirmer ? "L'adresse de recherche de ce site est peut-être incorrecte : ouvre-la, refais ta recherche sur le site, puis colle l'adresse de la page de résultats dans « Tes propres recherches »." : 'Ouvre la page pour vérifier qu\'elle affiche bien des offres.'));
+        return h('span', { class: 'rap-ok' }, (x.methode === 'ia' ? "✓ (offres repérées par l'IA) " : x.methode === 'large' ? '✓ (reconnaissance large) ' : '✓ ') + x.vues + ' offre(s) vue(s) : ' + x.nouvelles + ' nouvelle(s)' + (x.nouvelles ? ' (dont ' + x.pertinentes + ' pertinente(s))' : '') + ', ' + x.ecartees + ' écartée(s) par tes filtres, ' + x.deja + ' déjà connue(s)' + (x.doublons ? ', ' + x.doublons + ' doublon(s)' : ''));
+      };
+      main.appendChild(h('details', { class: 'carte rapport-sites', id: 'rapport-sites', open: veille.rapport.some(x => x.statut !== 'ok') },
+        h('summary', null, h('b', null, 'Résultat site par site'), ' ', h('span', { class: 'petit' }, veille.rapport.filter(x => x.statut === 'ok').length + ' site(s) OK, ' + veille.rapport.filter(x => x.statut !== 'ok').length + ' à vérifier')),
+        h('div', { class: 'tableau-scroll' }, h('table', { class: 'suivi' }, h('tbody', null, veille.rapport.map((x, i) => h('tr', { class: 'rap-' + x.statut },
+          h('td', { 'data-l': 'Site' }, h('b', null, x.nom)),
+          h('td', { 'data-l': 'Résultat' }, libelle(x)),
+          h('td', { 'data-l': '' }, h('div', { class: 'outils' },
+            x.url ? h('a', { class: 'btn petit-btn', href: x.url, target: '_blank', rel: 'noopener' }, 'Ouvrir ↗') : null,
+            x.url && root.CEDesktop && root.CEDesktop.debloquerSite && x.statut !== 'ok' ? bouton('Débloquer', async () => { await root.CEDesktop.debloquerSite(x.url); notifier('Fenêtre fermée : relance « Chercher maintenant » pour relire ce site.', 'ok'); }, { classe: 'principal petit-btn', id: 'debloquer-' + i }) : null))))))),
+        h('p', { class: 'petit' }, "« Écartée(s) par tes filtres » : offres trouvées mais exclues par tes mots exclus, ton contrat, ton salaire minimum… « Déjà connue(s) » : vues lors d'une recherche précédente. Les offres sous ta note minimum sont dans l'onglet « Peu pertinentes ».")));
+    }
 
     // Tri et pertinence (réglages globaux)
     const seuil = h('input', { type: 'range', min: '0', max: '100', step: '5', id: 'veille-seuil' });
