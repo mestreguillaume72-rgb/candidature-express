@@ -48,6 +48,24 @@ const SITE = 'http://127.0.0.1:' + PORT + '/tests/fixtures/';
   const d = await page.evaluate(() => window.CEDesktop.lireOffre('file:///etc/passwd'));
   assert.equal(d.texte, '');
   etape('Page bloquée et adresse non web refusées proprement');
+  const e = await page.evaluate((u) => window.CEDesktop.lireOffre(u), SITE + 'offre-connexion.html');
+  assert.ok(!e.erreur, 'un lien « Connectez-vous » ne veut pas dire page bloquée : ' + e.erreur);
+  assert.match(e.texte, /CACES 1, 3 et 5/);
+  etape('Offre avec « Connectez-vous pour postuler » lue (pas de faux blocage)');
+  const capture = page.evaluate((u) => window.CEDesktop.capturerPage(u), SITE + 'offre-connexion.html');
+  await appli.evaluate(async ({ BrowserWindow }) => {
+    for (let i = 0; i < 50; i++) {
+      const f = BrowserWindow.getAllWindows().find(w => /FERME cette fenêtre/.test(w.getTitle()));
+      if (f && !f.webContents.isLoading() && /offre-connexion/.test(f.webContents.getURL())) { await new Promise(r => setTimeout(r, 300)); f.close(); return; }
+      await new Promise(r => setTimeout(r, 200));
+    }
+    throw new Error('fenêtre de capture introuvable');
+  });
+  const cap = await capture;
+  assert.match(cap.texte, /GAMMA Logistique/);
+  assert.match(cap.adresse, /offre-connexion\.html$/);
+  assert.equal(await appli.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows().length), 1, 'fenêtre de capture fermée');
+  etape('Capture de la page affichée à la fermeture de la fenêtre OK');
 
   // Profil minimal, mode sans clé
   await page.evaluate(() => {
@@ -72,6 +90,7 @@ const SITE = 'http://127.0.0.1:' + PORT + '/tests/fixtures/';
   }));
   await page.click('#manuel-valider');
   await page.waitForSelector('#indicateur-page.bon');
+
 
   await page.click('#cv-pdf');
   await page.waitForSelector('.notif.ok');
@@ -99,6 +118,7 @@ const SITE = 'http://127.0.0.1:' + PORT + '/tests/fixtures/';
   await page.click('#nav-veille');
   await page.click('#ajout-recherche');
   await page.fill('#r0-intitules', '');
+  await page.evaluate(() => { const v = CEApp.donnees().veille; v.recherches[0].sites = []; v.recherches[0].api = []; CEApp.rendre(); }); // pages de test uniquement (pas d'Internet ici)
   await page.fill('#r0-perso', SITE + 'resultats.html');
   await page.fill('#r0-exclure', 'alternance');
   await page.click('#veille-lancer');
@@ -197,6 +217,19 @@ const SITE = 'http://127.0.0.1:' + PORT + '/tests/fixtures/';
   await new Promise(r => setTimeout(r, 500));
   assert.equal(appli.windows().length, 1, 'les liens externes partent dans le navigateur habituel');
   await page.screenshot({ path: path.join(__dirname, 'captures', '6-ordinateur.png') });
+
+  // Annonce en capture d'écran, sans clé : texte reconnu dans le logiciel (fichiers locaux, sans Internet)
+  await page.evaluate(() => { CEApp.donnees().reglages.mode = 'manuel'; CEApp.rendre(); });
+  await page.click('#nav-candidatures');
+  await page.setInputFiles('#nouvelles-captures-fichier', path.join(__dirname, 'fixtures/capture-annonce.png'));
+  await page.click('#btn-creer');
+  await page.waitForSelector('#manuel-prompt', { timeout: 120000 });
+  const promptCap = await page.inputValue('#manuel-prompt');
+  assert.match(promptCap, /GAMMA/i, 'texte de la capture reconnu dans le logiciel');
+  assert.match(promptCap, /CACES/i);
+  await page.click('.modal button:has-text("Annuler")');
+  await page.waitForSelector('#manuel-prompt', { state: 'detached' });
+  etape("Annonce en capture d'écran : texte reconnu dans le logiciel (sans clé, sans Internet)");
 
   assert.deepEqual(erreurs, [], 'aucune erreur JavaScript');
   await appli.close();

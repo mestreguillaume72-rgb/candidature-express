@@ -270,3 +270,14 @@ test('assistant : contexte, consigne honnête et actions appliquées', () => {
   assert.ok(!ok({ type: 'supprimer_tout' }), 'action inconnue refusée');
   assert.equal(Core.decrireAction({ type: 'profil_competence', valeur: 'SAP' }), 'Ajouter la compétence « SAP »');
 });
+
+test("capture d'écran d'une annonce : consigne de recopie et fusion du texte", () => {
+  const p = Core.buildTranscriptionOffrePrompt(2);
+  assert.match(p, /2 images ci-dessus sont des captures/);
+  assert.match(p, /n'invente rien/);
+  assert.match(p, /estOffre = false/);
+  assert.deepEqual(Core.SCHEMA_TRANSCRIPTION.required.sort(), ['estOffre', 'raison', 'texte']);
+  assert.equal(Core.fusionnerTexteOffre('', 'Vendeur H/F'), 'Vendeur H/F');
+  assert.equal(Core.fusionnerTexteOffre('Vendeur  H/F chez ACME', 'vendeur h/f'), 'Vendeur  H/F chez ACME', 'pas de doublon');
+  assert.match(Core.fusionnerTexteOffre('Offre collée', 'Texte de la capture'), /Offre collée\n\n— Texte lu sur la capture d'écran —\nTexte de la capture/);
+});

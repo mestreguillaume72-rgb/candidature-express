@@ -342,5 +342,42 @@
     return tache(reglages, Core.buildImportPrompt(texte), Core.SCHEMA_IMPORT, { titre: 'Analyser mon CV', maxTokens: 16000 });
   }
 
-  root.CEAI = { FOURNISSEURS: FOURNISSEURS, fournisseur: fournisseur, listerModeles: listerModeles, modeleParDefaut: modeleParDefaut, cleIA: cleIA, estClaude: estClaude, tache: tache, testerCle: testerCle, lireFichier: lireFichier, lireFichiers: lireFichiers, reconnaitreTexte: reconnaitreTexte, analyserCV: analyserCV, messageErreurApi: messageErreurApi };
+  // Annonce envoyée en capture d'écran (ou PDF / Word / texte) → texte de l'annonce.
+  // Avec une IA branchée : l'IA lit les images (meilleure qualité). Sinon, ou si l'IA échoue
+  // (ex. IA perso sans vision) : reconnaissance sur l'appareil, sans Internet.
+  async function lireCapturesOffre(reglages, fichiers, etapes) {
+    etapes = etapes || function () {};
+    var Core = root.CECore;
+    etapes("Lecture de la capture d'écran…");
+    var lu = await lireFichiers(fichiers);
+    var texte = lu.texte, viaIA = false;
+    if (lu.images.length) {
+      var lue = '';
+      if (cleIA(reglages)) {
+        etapes("Lecture de la capture par l'IA… (environ 20 secondes)");
+        try {
+          var contenu = lu.images.map(function (im) { return { type: 'image', source: { type: 'base64', media_type: im.media_type, data: im.data } }; });
+          contenu.push({ type: 'text', text: Core.buildTranscriptionOffrePrompt(lu.images.length) });
+          var r = await tache(reglages, contenu, Core.SCHEMA_TRANSCRIPTION, { titre: "Lire la capture de l'annonce", maxTokens: 8000 });
+          if (r && r.estOffre === false) throw new Error(r.raison ? 'La capture ne semble pas montrer une annonce : ' + r.raison : "La capture ne semble pas montrer une annonce d'emploi.");
+          lue = String(r && r.texte || '').trim();
+          viaIA = true;
+        } catch (e) {
+          if (/ne semble pas montrer/.test(e.message || '')) throw e;
+          lue = '';
+        }
+      }
+      if (lue.length < 80) {
+        etapes('Reconnaissance du texte de la capture sur ton appareil… (30 secondes à 1 minute)');
+        lue = await reconnaitreTexte(lu.images, function (p) { etapes('Reconnaissance du texte de la capture… ' + Math.round(p * 100) + ' %'); });
+        viaIA = false;
+      }
+      texte = (texte ? texte + '\n\n' : '') + lue;
+    }
+    texte = String(texte || '').trim();
+    if (texte.length < 80) throw new Error("Le texte de la capture n'a pas pu être lu. Fais une capture plus nette (texte bien visible, sans zoom excessif), ou colle le texte de l'annonce.");
+    return { texte: texte, viaIA: viaIA, nbImages: lu.images.length };
+  }
+
+  root.CEAI = { FOURNISSEURS: FOURNISSEURS, fournisseur: fournisseur, listerModeles: listerModeles, modeleParDefaut: modeleParDefaut, cleIA: cleIA, estClaude: estClaude, tache: tache, testerCle: testerCle, lireFichier: lireFichier, lireFichiers: lireFichiers, reconnaitreTexte: reconnaitreTexte, analyserCV: analyserCV, lireCapturesOffre: lireCapturesOffre, messageErreurApi: messageErreurApi };
 })(this);

@@ -181,9 +181,33 @@
   }
 
   // ---------- Rendu général ----------
+  function appliquerTheme() {
+    const t = D.reglages.theme || 'clair';
+    const sombre = t === 'sombre' || (t === 'auto' && root.matchMedia && root.matchMedia('(prefers-color-scheme: dark)').matches);
+    document.documentElement.dataset.theme = sombre ? 'sombre' : 'clair';
+  }
+  // Pastille ronde avec initiales (entreprise, personne), couleur stable selon le nom.
+  function pastilleNom(nom, classe) {
+    const n = String(nom || '?').trim();
+    const ini = (n.match(/[A-Za-zÀ-ÿ0-9]+/g) || ['?']).slice(0, 2).map(m => m[0].toUpperCase()).join('');
+    let x = 0; for (let i = 0; i < n.length; i++) x = (x * 31 + n.charCodeAt(i)) >>> 0;
+    return h('span', { class: 'pastille-nom ' + (classe || ''), style: '--teinte:' + (x % 360), 'aria-hidden': 'true' }, ini);
+  }
+  function animerChiffres(racine) {
+    if (root.matchMedia && root.matchMedia('(prefers-reduced-motion: reduce)').matches) return;
+    racine.querySelectorAll('[data-compte]').forEach(el => {
+      const fin = Number(el.dataset.compte) || 0, suffixe = el.dataset.suffixe || '';
+      if (!fin) return;
+      const t0 = performance.now(), duree = 700;
+      const pas = (t) => { const p = Math.min(1, (t - t0) / duree); el.textContent = Math.round(fin * (1 - Math.pow(1 - p, 3))) + suffixe; if (p < 1) requestAnimationFrame(pas); };
+      requestAnimationFrame(pas);
+    });
+  }
+
   function rendre() {
     const app = document.getElementById('app');
     app.textContent = '';
+    appliquerTheme();
     if (!D.veille || !Array.isArray(D.veille.recherches)) D.veille = V.migrerVeille(D.veille);
     const nav = [['accueil', 'Accueil'], ['profil', 'Profil'], ['veille', 'Offres'], ['candidatures', 'Candidatures'], ['suivi', 'Suivi'], ['reglages', 'Réglages']];
     const nbNouvelles = D.veille.offres.filter(o => o.statut === 'nouvelle').length;
@@ -195,14 +219,24 @@
         const b = h('button', { type: 'button', class: 'onglet-nav' + ((etat.vue === v || (v === 'candidatures' && etat.vue === 'detail')) ? ' actif' : ''), id: 'nav-' + v }, icone(v), h('span', null, t), v === 'suivi' && aRelancer ? h('span', { class: 'pastille' }, String(aRelancer)) : null, v === 'veille' && nbNouvelles ? h('span', { class: 'pastille', id: 'pastille-veille' }, String(nbNouvelles)) : null);
         b.onclick = () => aller(v);
         return b;
-      }))));
+      })),
+      (() => {
+        const c = Core.completude(D.profil), idt = D.profil.identite;
+        const nom = [idt.prenom, idt.nom].filter(Boolean).join(' ') || 'Mon profil';
+        const carteP = h('button', { type: 'button', class: 'carte-profil', id: 'carte-profil' },
+          D.profil.photo ? h('img', { src: D.profil.photo, alt: '', class: 'pastille-nom photo' }) : pastilleNom(nom, 'grande'),
+          h('span', { class: 'carte-profil-texte' }, h('b', null, nom), h('span', null, (idt.titre || 'Complète ton profil') + ' · ' + c.pourcent + ' %'), h('span', { class: 'jauge mini' }, h('span', { style: 'width:' + c.pourcent + '%' }))));
+        carteP.onclick = () => aller('profil');
+        return carteP;
+      })()));
     if (D.reglages.mode === 'api' && !AI.cleIA(D.reglages)) {
       app.appendChild(h('div', { class: 'bandeau' }, 'Aucune clé API : ajoute-la dans ', lien('Réglages', () => aller('reglages')), ', ou choisis le mode « sans clé » (copier-coller dans ChatGPT ou Claude).'));
     }
-    const main = h('main', { class: 'contenu' });
+    const main = h('main', { class: 'contenu', 'data-vue': etat.vue });
     app.appendChild(main);
     ({ accueil: vueAccueil, profil: vueProfil, veille: vueVeille, candidatures: vueCandidatures, detail: vueDetail, suivi: vueSuivi, reglages: vueReglages }[etat.vue] || vueProfil)(main);
     majAssistant();
+    animerChiffres(main);
   }
 
   // ---------- Assistant : discuter avec l'IA ----------
@@ -319,7 +353,8 @@
       h('div', { class: 'anneau', style: '--p:' + c.pourcent, title: 'Profil rempli à ' + c.pourcent + ' %' },
         h('div', { class: 'anneau-centre' }, h('b', null, c.pourcent + ' %'), h('span', null, 'profil')))));
     const tuile = (cls, ic, titre, chiffre, detail, vue, id) => {
-      const b = h('button', { type: 'button', class: 'tuile ' + cls, id }, h('span', { class: 'tuile-titre' }, h('span', { class: 'tuile-icone' }, icone(ic)), titre), h('span', { class: 'chiffre' }, chiffre), detail);
+      const m = /^(\d+)(.*)$/.exec(String(chiffre));
+      const b = h('button', { type: 'button', class: 'tuile ' + cls, id }, h('span', { class: 'tuile-titre' }, h('span', { class: 'tuile-icone' }, icone(ic)), titre), h('span', { class: 'chiffre', 'data-compte': m ? m[1] : null, 'data-suffixe': m ? m[2] : null }, chiffre), detail);
       b.onclick = () => aller(vue);
       return b;
     };
@@ -340,6 +375,21 @@
       h('ol', { class: 'etapes-accueil' }, etapes.map(([fait, texte, vue], i) => h('li', { class: fait ? 'fait' : '' },
         h('span', { class: 'puce' }, fait ? '✓' : String(i + 1)), h('span', null, texte),
         !fait && i === prochaine ? bouton('Y aller', () => aller(vue), { classe: 'principal petit-btn' }) : null)))));
+    // Activité des 7 derniers jours (candidatures préparées et envoyées)
+    const jours = [];
+    for (let i = 6; i >= 0; i--) jours.push(Core.addDays(Core.todayISO(), -i));
+    const prep = jours.map(j => D.candidatures.filter(x => x.creeLe === j).length);
+    const env = jours.map(j => D.candidatures.filter(x => x.dateEnvoi === j).length);
+    const max = Math.max(1, ...prep, ...env);
+    const nomsJ = ['dim.', 'lun.', 'mar.', 'mer.', 'jeu.', 'ven.', 'sam.'];
+    main.appendChild(carte('Ton activité cette semaine',
+      h('div', { class: 'legende' }, h('span', { class: 'puce-leg prep' }), ' préparées ', h('span', { class: 'puce-leg env' }), ' envoyées', h('span', { class: 'petit total-sem' }, prep.reduce((a, b) => a + b, 0) + ' préparée(s), ' + env.reduce((a, b) => a + b, 0) + ' envoyée(s) en 7 jours')),
+      h('div', { class: 'graphe-semaine', id: 'graphe-semaine' }, jours.map((j, i) => {
+        const d = new Date(j + 'T12:00:00');
+        return h('div', { class: 'colonne-jour' + (i === 6 ? ' aujourdhui' : ''), title: Core.dateCourte(j) + ' : ' + prep[i] + ' préparée(s), ' + env[i] + ' envoyée(s)' },
+          h('div', { class: 'barres' }, h('span', { class: 'barre-jour prep', style: 'height:' + Math.round(prep[i] / max * 100) + '%' }), h('span', { class: 'barre-jour env', style: 'height:' + Math.round(env[i] / max * 100) + '%' })),
+          h('span', { class: 'nom-jour' }, i === 6 ? "auj." : nomsJ[d.getDay()]));
+      }))));
     const recentes = D.candidatures.slice(0, 3);
     if (recentes.length) main.appendChild(carte('Dernières candidatures', h('div', { class: 'liste-cand' }, recentes.map(carteCandidature))));
   }
@@ -537,11 +587,83 @@
   // ---------- Vue : candidatures ----------
   function profilVide() { return !D.profil.experiences.length && !D.profil.formations.length; }
 
+  // Met à jour le texte d'avancement sans redessiner toute la page.
+  function majEtape(c, t) {
+    c.etape = t;
+    document.querySelectorAll('[data-etape]').forEach(el => { if (el.getAttribute('data-etape') === c.id) el.textContent = t; });
+  }
+
+  // Capture(s) d'écran de l'annonce → texte de l'annonce de la candidature.
+  async function lireCapturesPour(c, fichiers) {
+    if (etat.occupe[c.id] || !fichiers.length) return false;
+    etat.occupe[c.id] = true;
+    c.erreur = '';
+    c.etape = "Lecture de la capture d'écran…";
+    rendre();
+    try {
+      const res = await AI.lireCapturesOffre(D.reglages, fichiers, (t) => majEtape(c, t));
+      c.texteOffre = Core.fusionnerTexteOffre(c.texteOffre, res.texte);
+      c.offreDepuisCapture = true;
+      return true;
+    } catch (e) {
+      c.erreur = e.message || String(e);
+      return false;
+    } finally {
+      delete c.etape;
+      delete etat.occupe[c.id];
+      sauver(true);
+      rendre();
+    }
+  }
+
+  // Zone « capture(s) d'écran de l'annonce » : choisir, glisser-déposer ou coller (Cmd/Ctrl+V).
+  function zoneCaptures(id, cibleCollage) {
+    let fichiers = [];
+    const entree = h('input', { type: 'file', id: id + '-fichier', multiple: true, accept: 'image/*,.jpg,.jpeg,.png,.webp,.pdf,application/pdf,.docx,.txt' });
+    const apercus = h('div', { class: 'captures-apercus', id: id + '-apercus' });
+    const zone = h('label', { class: 'depot depot-compact', for: id + '-fichier', id },
+      h('div', { class: 'depot-icone', 'aria-hidden': 'true' }, '⧉'),
+      h('div', null, h('b', null, "Capture(s) d'écran de l'annonce")),
+      h('div', { class: 'petit' }, "Choisis, glisse ou colle (Cmd+V / Ctrl+V) une ou plusieurs captures : l'application lit le texte et fait le reste. PDF accepté aussi."),
+      entree);
+    const dessiner = () => {
+      apercus.textContent = '';
+      fichiers.forEach((f, i) => {
+        const vignette = h('div', { class: 'capture-vignette' });
+        if (/^image\//.test(f.type)) { const img = h('img', { alt: f.name || 'capture' }); const u = URL.createObjectURL(f); img.onload = () => URL.revokeObjectURL(u); img.src = u; vignette.appendChild(img); }
+        else vignette.appendChild(h('span', { class: 'petit' }, f.name || 'fichier'));
+        vignette.appendChild(croix(() => { fichiers.splice(i, 1); dessiner(); }, 'Retirer cette capture'));
+        apercus.appendChild(vignette);
+      });
+      zone.classList.toggle('rempli', fichiers.length > 0);
+    };
+    const ajouter = (liste) => {
+      Array.from(liste || []).forEach(f => { if (fichiers.length < 6) fichiers.push(f); });
+      if ((liste || []).length && fichiers.length >= 6) notifier('6 captures au plus par annonce.', '');
+      dessiner();
+    };
+    entree.onchange = () => { ajouter(entree.files); entree.value = ''; };
+    zone.addEventListener('dragover', (e) => { e.preventDefault(); zone.classList.add('survol'); });
+    zone.addEventListener('dragleave', () => zone.classList.remove('survol'));
+    zone.addEventListener('drop', (e) => { e.preventDefault(); zone.classList.remove('survol'); ajouter(e.dataTransfer && e.dataTransfer.files); });
+    const surCollage = (e) => {
+      const items = Array.from((e.clipboardData && e.clipboardData.items) || []).filter(it => it.kind === 'file' && /^image\//.test(it.type));
+      if (!items.length) return;
+      e.preventDefault();
+      ajouter(items.map((it, i) => { const f = it.getAsFile(); try { return new File([f], 'capture-collee-' + (fichiers.length + i + 1) + '.png', { type: f.type || 'image/png' }); } catch (err) { return f; } }).filter(Boolean));
+      notifier("Capture collée : elle sera lue à la création.", 'ok');
+    };
+    zone.tabIndex = 0;
+    zone.addEventListener('paste', surCollage);
+    (cibleCollage || []).forEach(el => el && el.addEventListener('paste', surCollage));
+    return { element: h('div', { class: 'champ large' }, zone, apercus), fichiers: () => fichiers.slice(), vider: () => { fichiers = []; dessiner(); } };
+  }
+
   async function generer(c) {
     if (etat.occupe[c.id]) return;
     if (profilVide()) throw new Error("Ton profil est vide : remplis-le d'abord (onglet Mon profil).");
     const api = D.reglages.mode === 'api';
-    if (!api && !String(c.texteOffre || '').trim() && !c.url) throw new Error("Colle le texte de l'annonce.");
+    if (!api && !String(c.texteOffre || '').trim() && !c.url) throw new Error("Colle le texte de l'annonce ou ajoute une capture d'écran.");
     etat.occupe[c.id] = true;
     c.erreur = '';
     rendre();
@@ -549,7 +671,13 @@
       if (root.CEDesktop && c.url && !String(c.texteOffre || '').trim()) {
         // Version ordinateur : l'application ouvre elle-même la page de l'offre.
         c.etape = "Lecture de l'offre sur le site…"; rendre();
-        const lu = await root.CEDesktop.lireOffre(Core.analyserUrl(c.url).url);
+        let lu = await root.CEDesktop.lireOffre(Core.analyserUrl(c.url).url);
+        if ((!lu || !lu.texte || lu.texte.length < 200) && root.CEDesktop.capturerPage) {
+          // Capture de secours : la page s'ouvre, la personne la ferme quand l'offre est affichée.
+          c.etape = "Le site n'a pas laissé lire l'offre automatiquement : elle s'ouvre dans une fenêtre. Attends qu'elle s'affiche (connecte-toi si besoin), puis ferme la fenêtre."; rendre();
+          notifier("Ferme la fenêtre de l'offre quand elle est affichée : son texte sera capturé.", '');
+          lu = await root.CEDesktop.capturerPage(c.url);
+        }
         if (lu && lu.texte && lu.texte.length >= 200) { c.texteOffre = lu.texte; c.offreLueParAppli = true; }
         c.etape = 'Rédaction du CV et de la lettre…'; rendre();
       }
@@ -561,7 +689,7 @@
       const brut = await AI.tache(D.reglages, prompt, Core.SCHEMA_GENERATION, { lireUrl, titre: 'Générer la candidature' + (c.url ? ' : ' + c.url.slice(0, 60) : ''), maxTokens: 20000 });
       const res = Core.applyGeneration(D.profil, brut, c);
       if (!res.offreLue) {
-        c.erreur = (res.erreurOffre || "L'offre n'a pas pu être lue.") + " Ouvre l'offre, copie son texte et colle-le dans la candidature, puis relance.";
+        c.erreur = (res.erreurOffre || "L'offre n'a pas pu être lue.") + " Ouvre l'offre, copie son texte (ou fais une capture d'écran) et ajoute-le à la candidature, puis relance.";
         c.statut = 'brouillon';
       } else {
         if (!res.cv.experiences.length && D.profil.experiences.length) res.cv = Object.assign(Core.cvComplet(D.profil), { titre: res.cv.titre, accroche: res.cv.accroche });
@@ -604,18 +732,22 @@
     detecter();
     const zTexte = h('textarea', { id: 'nouveau-texte', rows: 5, placeholder: "Intitulé, entreprise, missions, profil recherché…" });
     zTexte.oninput = () => { form.texte = zTexte.value; };
+    const captures = zoneCaptures('nouvelles-captures', [zTexte, zUrls]);
     const zPoints = h('input', { id: 'nouveaux-points', placeholder: 'ex. mon expérience en relation client, ma maîtrise d\'Excel' });
     zPoints.oninput = () => { form.points = zPoints.value; };
     const btn = bouton(api ? 'Créer et générer' : 'Créer la candidature', async () => {
       const urls = Core.extraireUrls(form.urls);
       const texte = form.texte.trim();
-      if (!urls.length && !texte) { notifier("Ajoute l'adresse d'une offre ou colle son texte.", 'erreur'); return; }
-      if (texte && urls.length > 1) { notifier("Le texte collé ne peut aller qu'avec une seule offre. Laisse une seule adresse, ou vide le texte.", 'erreur'); return; }
-      if (!api && !texte) notifier("Mode sans clé : si ChatGPT ou Claude n'arrive pas à ouvrir le lien, colle le texte de l'annonce dans la candidature.");
+      const caps = captures.fichiers();
+      if (!urls.length && !texte && !caps.length) { notifier("Ajoute l'adresse d'une offre, colle son texte ou ajoute une capture d'écran.", 'erreur'); return; }
+      if ((texte || caps.length) && urls.length > 1) { notifier("Le texte collé ou la capture ne peuvent aller qu'avec une seule offre. Laisse une seule adresse.", 'erreur'); return; }
+      if (!api && !texte && !caps.length) notifier("Mode sans clé : si ChatGPT ou Claude n'arrive pas à ouvrir le lien, colle le texte de l'annonce dans la candidature.");
       const liste = (urls.length ? urls : ['']).map(u => ({ id: Core.uid('cand'), url: u, texteOffre: texte, pointsForts: form.points.trim(), entreprise: '', poste: '', lieu: '', creeLe: Core.todayISO(), statut: 'brouillon', dateEnvoi: '', dateRelance: '', notes: '', resultat: null, erreur: '' }));
       D.candidatures = liste.concat(D.candidatures);
+      captures.vider();
       sauver(true);
       rendre();
+      if (caps.length && !(await lireCapturesPour(liste[0], caps))) { aller('detail', liste[0].id); return; }
       if (profilVide()) return;
       for (const c of liste) { await generer(c); }
       if (liste.length === 1) aller('detail', liste[0].id);
@@ -623,6 +755,7 @@
     main.appendChild(carte('Nouvelle(s) offre(s)',
       h('label', { class: 'champ large', for: 'nouvelles-urls' }, h('span', { class: 'titre-champ' }, 'Lien(s) des offres — un par ligne', boutonColler(zUrls)), zUrls),
       sitesDetectes,
+      captures.element,
       h('label', { class: 'champ large', for: 'nouveau-texte' }, h('span', null, api ? "Texte de l'annonce (facultatif, pour une seule offre — utile si le site demande une connexion, comme LinkedIn)" : "Texte de l'annonce (obligatoire en mode sans clé)"), zTexte),
       h('label', { class: 'champ large', for: 'nouveaux-points' }, h('span', null, 'Ce que tu veux mettre en avant (facultatif)'), zPoints),
       h('div', { class: 'ligne' }, btn, api ? h('span', { class: 'petit' }, 'Coût estimé : environ ' + Core.estimerCout(D.reglages.modele, 1).toFixed(2).replace('.', ',') + ' $ par offre. Compte 1 à 2 minutes par offre.') : h('span', { class: 'petit' }, 'Une fenêtre te guidera pour le copier-coller.'))));
@@ -656,10 +789,11 @@
     const occupe = !!etat.occupe[c.id];
     const titre = c.poste || c.entreprise ? [c.poste, c.entreprise].filter(Boolean).join(' — ') : (c.url || 'Offre sans adresse');
     return h('div', { class: 'cand', 'data-id': c.id },
+      pastilleNom(c.entreprise || c.poste || 'Offre'),
       h('div', { class: 'cand-info' },
         h('b', null, titre),
         h('div', { class: 'petit' }, h('span', { class: 'statut s-' + c.statut }, Core.nomStatut(c.statut)), ' Créée le ' + Core.dateCourte(c.creeLe), c.lieu ? ' · ' + c.lieu : '', ' · ', infoReference(c)),
-        occupe ? h('div', { class: 'petit occupe' }, c.etape || 'Génération en cours… (1 à 2 minutes)') : null,
+        occupe ? h('div', { class: 'petit occupe', 'data-etape': c.id }, c.etape || 'Génération en cours… (1 à 2 minutes)') : null,
         c.erreur ? h('div', { class: 'petit erreur-texte' }, c.erreur) : null),
       h('div', { class: 'outils' },
         c.resultat ? bouton('Ouvrir', () => aller('detail', c.id), { classe: 'principal' }) : null,
@@ -678,12 +812,19 @@
       h('h1', null, [c.poste, c.entreprise].filter(Boolean).join(' — ') || 'Candidature'),
       h('p', null, h('span', { class: 'statut s-' + c.statut }, Core.nomStatut(c.statut)), ' ', infoReference(c), ' ', /^https?:\/\//.test(c.url) ? h('a', { href: c.url, target: '_blank', rel: 'noopener' }, "Voir l'offre") : null)));
     if (c.erreur) main.appendChild(h('div', { class: 'bandeau erreur' }, c.erreur));
-    if (etat.occupe[c.id]) main.appendChild(h('div', { class: 'bandeau', id: 'etape-en-cours' }, c.etape || 'Génération en cours… (1 à 2 minutes)'));
+    if (etat.occupe[c.id]) main.appendChild(h('div', { class: 'bandeau', id: 'etape-en-cours', 'data-etape': c.id }, c.etape || 'Génération en cours… (1 à 2 minutes)'));
 
     if (!r) {
       main.appendChild(carte("Texte de l'offre",
         champ('Adresse', c, 'url', { id: 'd-url' }),
         champ("Texte de l'annonce", c, 'texteOffre', { zone: true, rows: 8, large: true, id: 'd-texte' }),
+        (() => {
+          const z = zoneCaptures('d-captures');
+          return h('div', null, z.element, h('div', { class: 'ligne' }, bouton("Lire la capture et ajouter son texte", async () => {
+            if (!z.fichiers().length) { notifier("Choisis ou colle d'abord une capture d'écran.", 'erreur'); return; }
+            if (await lireCapturesPour(c, z.fichiers())) notifier("Texte de la capture ajouté à l'annonce : vérifie-le, puis génère.", 'ok');
+          }, { id: 'd-lire-captures' })));
+        })(),
         champ('À mettre en avant (facultatif)', c, 'pointsForts', { large: true }),
         h('div', { class: 'ligne' },
           etat.occupe[c.id] ? h('span', { class: 'occupe' }, 'Génération en cours…') : bouton('Générer le CV et la lettre', () => generer(c), { classe: 'principal', id: 'd-generer' }),
@@ -927,8 +1068,9 @@
   async function lancerVeille(manuel) {
     if (etat.veilleEnCours) return;
     const veille = D.veille, m = moyensVeille(), moyens = m;
-    const actives = veille.recherches.filter(r => r.active && (V.liste(r.intitules).length || (r.urlsPerso || []).length));
-    if (!actives.length && !(m.desktop && veille.sitesPerso.length)) { if (manuel) notifier("Ajoute d'abord une recherche (au moins un intitulé) ou un site à surveiller.", 'erreur'); return; }
+    // Sans intitulé, la recherche porte sur les critères seuls (lieu, contrat, date…).
+    const actives = veille.recherches.filter(r => r.active);
+    if (!actives.length && !(m.desktop && veille.sitesPerso.length)) { if (manuel) notifier("Ajoute d'abord une recherche ou un site à surveiller.", 'erreur'); return; }
     if (!m.possible) { if (manuel) notifier("Aucune source disponible ici : ajoute la clé Adzuna ou la clé API Claude (Réglages), ou utilise le logiciel pour ordinateur. Sinon, « Ouvrir sur les sites ».", 'erreur'); return; }
     etat.veilleEnCours = { texte: 'Démarrage…' };
     if (etat.vue === 'veille') rendre();
@@ -937,18 +1079,31 @@
     let nouvelles = [], ecartees = 0, doublons = 0;
     const journal = [];
     const rapport = [];
-    const ajouter = (offres, r, etiquette, info) => {
+    // « entree » : ligne du rapport à compléter (pages suivantes d'un même site).
+    const ajouter = (offres, r, etiquette, info, entree) => {
       const vues = offres.filter(o => o.valide || V.estLienOffre(o.url)).length;
       const res = V.fusionnerOffres(veille, offres, r, Core.todayISO(), contexte);
       nouvelles = nouvelles.concat(res.nouvelles); ecartees += res.ecartees; doublons += res.doublons;
+      const chiffres = { vues, nouvelles: res.nouvelles.length, pertinentes: res.nouvelles.filter(o => V.estPertinente(o, veille)).length, ecartees: res.ecartees, doublons: res.doublons, deja: Math.max(0, vues - res.nouvelles.length - res.ecartees - res.doublons) };
+      if (entree) {
+        Object.keys(chiffres).forEach(k => { entree[k] = (entree[k] || 0) + chiffres[k]; });
+        if (entree.vues) entree.statut = 'ok';
+        return entree;
+      }
       journal.push(etiquette + ' : ' + res.nouvelles.length + ' nouvelle(s)');
-      rapport.push(Object.assign({ nom: etiquette, statut: vues ? 'ok' : 'vide', vues, nouvelles: res.nouvelles.length, pertinentes: res.nouvelles.filter(o => V.estPertinente(o, veille)).length, ecartees: res.ecartees, doublons: res.doublons, deja: Math.max(0, vues - res.nouvelles.length - res.ecartees - res.doublons) }, info || {}));
+      const e = Object.assign({ nom: etiquette, statut: vues ? 'ok' : 'vide' }, chiffres, info || {});
+      rapport.push(e);
+      return e;
     };
-    const lireSite = async (nom, url, r, perso) => {
+    // Lit une page de résultats. suite = { vus, entree, page } pour les pages suivantes.
+    // Renvoie le nombre d'offres jamais vues pendant cette lecture du site (0 = dernière page atteinte).
+    const lireSite = async (nom, url, r, perso, suite) => {
+      suite = suite || { vus: new Set(), page: 1 };
       let res;
       try { res = await root.CEDesktop.chercherOffres(url); } catch (e) { res = { liens: [], erreur: String(e.message || e) }; }
-      if (res.erreur) { journal.push(nom + ' : erreur'); rapport.push({ nom, url, statut: 'erreur', detail: res.erreur, perso }); return; }
-      if (res.bloque) { journal.push(nom + ' : site bloqué ou connexion demandée'); rapport.push({ nom, url, statut: 'bloque', titrePage: res.titrePage, perso }); return; }
+      if (suite.entree && (res.erreur || res.bloque)) { suite.entree.arret = 'page ' + suite.page + (res.bloque ? ' bloquée' : ' illisible'); return 0; }
+      if (res.erreur) { journal.push(nom + ' : erreur'); rapport.push({ nom, url, statut: 'erreur', detail: res.erreur, perso }); return 0; }
+      if (res.bloque) { journal.push(nom + ' : site bloqué ou connexion demandée'); rapport.push({ nom, url, statut: 'bloque', titrePage: res.titrePage, perso }); return 0; }
       let liens = (res.liens || []).map(l => ({ url: l.url, titre: l.titre, extrait: l.extrait, source: 'site' }));
       let methode = '';
       if (!liens.some(l => V.estLienOffre(l.url)) && liens.length) {
@@ -959,24 +1114,42 @@
         }
         if (!methode) { const larges = V.liensOffresLarges(liens, res.adresse || url); if (larges.length) { liens = larges; methode = 'large'; } }
       }
-      ajouter(liens, r, nom, { url, titrePage: res.titrePage, perso, sure: true, methode });
+      const offres = liens.filter(l => l.valide || V.estLienOffre(l.url));
+      const inedites = offres.filter(l => { const k = V.cleOffre(l.url); if (suite.vus.has(k)) return false; suite.vus.add(k); return true; });
+      if (suite.entree) { if (inedites.length) { ajouter(liens, r, nom, null, suite.entree); suite.entree.pages = suite.page; } }
+      else suite.entree = ajouter(liens, r, nom, { url, titrePage: res.titrePage, perso, sure: true, methode, pages: 1 });
+      return inedites.length;
+    };
+    // Lit la 1re page, puis les suivantes tant qu'elles apportent des offres (jusqu'à pagesMax).
+    const lireToutesPages = async (a, r, nomR) => {
+      const suite = { vus: new Set(), page: 1 };
+      const max = a.paginable ? Math.max(1, Number(veille.pagesMax) || V.PAGES_MAX) : 1;
+      for (let n = 1; n <= max; n++) {
+        const url = V.pageSuivante(a.site, a.url, n);
+        if (!url) break;
+        suite.page = n;
+        progression((nomR ? '« ' + nomR + ' » : ' : '') + 'lecture de ' + a.nom + (n > 1 ? ' — page ' + n : '') + '…');
+        const inedites = await lireSite(a.nom, url, r, !!a.perso, suite);
+        if (!inedites) break;
+      }
+      return suite.entree;
     };
     try {
       for (const r of actives) {
-        const nomR = r.nom || V.liste(r.intitules)[0] || 'recherche';
-        if ((r.api || []).indexOf('api-adzuna') >= 0 && m.adzuna && V.liste(r.intitules).length) {
+        const nomR = r.nom || V.liste(r.intitules)[0] || 'critères seuls';
+        if ((r.api || []).indexOf('api-adzuna') >= 0 && m.adzuna) {
           progression('« ' + nomR + ' » : Adzuna…');
           try { ajouter(await root.CESources.chercherAdzuna(r, D.reglages), r, 'Adzuna'); } catch (e) { journal.push(e.message); rapport.push({ nom: 'Adzuna', statut: 'erreur', detail: e.message }); }
         }
-        if ((r.api || []).indexOf('api-francetravail') >= 0 && m.ft && V.liste(r.intitules).length) {
+        if ((r.api || []).indexOf('api-francetravail') >= 0 && m.ft) {
           progression('« ' + nomR + ' » : France Travail…');
           try { ajouter(await root.CESources.chercherFranceTravail(r, D.reglages), r, 'France Travail (API)'); } catch (e) { journal.push(e.message); rapport.push({ nom: 'France Travail (API)', statut: 'erreur', detail: e.message }); }
         }
         if (m.desktop) {
           for (const a of V.adressesRecherche(r)) {
-            progression('« ' + nomR + ' » : lecture de ' + a.nom + '…');
-            await lireSite(a.nom, a.url, r, !!a.perso);
-            if (rapport.length && !rapport[rapport.length - 1].perso) rapport[rapport.length - 1].aConfirmer = !a.sure;
+            const avant = rapport.length;
+            await lireToutesPages(a, r, nomR);
+            if (rapport.length > avant && !a.perso) rapport[rapport.length - 1].aConfirmer = !a.sure;
           }
         }
         if (m.ia) {
@@ -991,8 +1164,8 @@
       if (m.desktop && veille.sitesPerso.length) {
         const rRef = actives[0] || V.nouvelleRecherche();
         for (const x of veille.sitesPerso) {
-          progression('Mes sites : lecture de ' + x.nom + '…');
-          await lireSite(x.nom + ' (mes sites)', x.url, rRef, true);
+          const info = Core.analyserUrl(x.url);
+          await lireToutesPages({ site: info.site, nom: x.nom + ' (mes sites)', url: x.url, perso: true, paginable: !!(V.pageSuivante(info.site, x.url, 2)) }, rRef, 'Mes sites');
         }
       }
       // Notes par l'IA (facultatif) pour les nouvelles offres.
@@ -1054,6 +1227,7 @@
     zoneRaison.appendChild(h('span', { class: 'petit' }, 'Pourquoi ? '));
     V.RAISONS_IGNORE.forEach(x => zoneRaison.appendChild(bouton(x.nom, () => { o.statut = 'ignoree'; o.raisonIgnore = x.id; sauver(true); rendre(); }, { classe: 'petit-btn' })));
     return h('div', { class: 'cand offre-trouvee' + (o.statut === 'nouvelle' ? ' nouvelle' : ''), 'data-cle': o.cle },
+      pastilleNom(o.entreprise || o.site || 'Offre'),
       h('div', { class: 'note-offre ' + (note >= 70 ? 'haute' : note >= (veille.seuil || 0) ? 'moyenne' : 'basse'), style: '--p:' + note, title: 'Pertinence par rapport à ton profil' }, h('span', null, String(note))),
       h('div', { class: 'cand-info' },
         h('b', null, lienOffre),
@@ -1130,7 +1304,7 @@
         if (x.statut === 'bloque') return h('span', { class: 'rap-ko' }, '⚠ Le site a bloqué la lecture automatique' + (root.CEDesktop ? ' : clique « Débloquer », passe la vérification ou connecte-toi, ferme la fenêtre, puis relance la recherche.' : '.'));
         if (x.statut === 'erreur') return h('span', { class: 'rap-ko' }, '⚠ Erreur : ' + (x.detail || 'inconnue'));
         if (x.statut === 'vide') return h('span', { class: 'rap-ko' }, '⚠ Aucune offre reconnue sur la page' + (x.titrePage ? ' « ' + x.titrePage.slice(0, 60) + ' »' : '') + '. ' + (x.aConfirmer ? "L'adresse de recherche de ce site est peut-être incorrecte : ouvre-la, refais ta recherche sur le site, puis colle l'adresse de la page de résultats dans « Tes propres recherches »." : 'Ouvre la page pour vérifier qu\'elle affiche bien des offres.'));
-        return h('span', { class: 'rap-ok' }, (x.methode === 'ia' ? "✓ (offres repérées par l'IA) " : x.methode === 'large' ? '✓ (reconnaissance large) ' : '✓ ') + x.vues + ' offre(s) vue(s) : ' + x.nouvelles + ' nouvelle(s)' + (x.nouvelles ? ' (dont ' + x.pertinentes + ' pertinente(s))' : '') + ', ' + x.ecartees + ' écartée(s) par tes filtres, ' + x.deja + ' déjà connue(s)' + (x.doublons ? ', ' + x.doublons + ' doublon(s)' : ''));
+        return h('span', { class: 'rap-ok' }, (x.methode === 'ia' ? "✓ (offres repérées par l'IA) " : x.methode === 'large' ? '✓ (reconnaissance large) ' : '✓ ') + x.vues + ' offre(s) vue(s) : ' + x.nouvelles + ' nouvelle(s)' + (x.nouvelles ? ' (dont ' + x.pertinentes + ' pertinente(s))' : '') + ', ' + x.ecartees + ' écartée(s) par tes filtres, ' + x.deja + ' déjà connue(s)' + (x.doublons ? ', ' + x.doublons + ' doublon(s)' : '') + (x.pages > 1 ? ' — ' + x.pages + ' pages lues' : '') + (x.arret ? ' (arrêt : ' + x.arret + ')' : ''));
       };
       main.appendChild(h('details', { class: 'carte rapport-sites', id: 'rapport-sites', open: veille.rapport.some(x => x.statut !== 'ok') },
         h('summary', null, h('b', null, 'Résultat site par site'), ' ', h('span', { class: 'petit' }, veille.rapport.filter(x => x.statut === 'ok').length + ' site(s) OK, ' + veille.rapport.filter(x => x.statut !== 'ok').length + ' à vérifier')),
@@ -1219,12 +1393,17 @@
   function blocRecherche(r, i) {
     const veille = D.veille;
     const adresses = V.adressesRecherche(r);
+    const postesCV = V.postesDuProfil(D.profil);
+    const douteuses = (r.urlsPerso || []).filter(V.adresseResultatsDouteuse);
     const p = 'r' + i;
     const section = (titre, ...contenu) => h('details', { class: 'section-filtres', open: true }, h('summary', null, titre), ...contenu);
     const bloc = h('details', { class: 'element recherche', open: etat.rechercheOuverte === r.id || veille.recherches.length === 1 },
       h('summary', null, h('b', null, r.nom || V.liste(r.intitules).join(', ') || 'Nouvelle recherche'), r.active ? '' : ' (en pause)'),
       h('div', { class: 'ligne' }, caseACocher('Recherche active', r, 'active'), champ('Nom (facultatif)', r, 'nom'), croix(() => supprimer('Recherche « ' + (r.nom || V.liste(r.intitules)[0] || 'sans titre') + ' »', () => veille.recherches.splice(i, 1)), 'Supprimer cette recherche')),
       section('Poste',
+        !V.liste(r.intitules).length ? h('div', { class: 'bandeau', id: p + '-alerte-intitules' },
+          "Aucun intitulé : la recherche prend toutes les offres qui respectent tes critères (lieu, contrat, date, salaire…), tous métiers confondus. Pour des offres plus ciblées, écris un ou plusieurs intitulés.",
+          postesCV.length ? h('div', { class: 'ligne' }, bouton('Utiliser les postes de mon CV (' + postesCV.join(', ') + ')', () => { r.intitules = postesCV.slice(); etat.rechercheOuverte = r.id; sauver(true); rendre(); }, { id: p + '-postes-cv' })) : null) : null,
         lignes('Intitulés recherchés (un par ligne) — ex. assistante commerciale, assistante ADV, chargée de clientèle', r, 'intitules', { id: p + '-intitules', rows: 3 }),
         h('div', { class: 'grille' },
           champ("Mots obligatoires dans l'intitulé (au moins un, séparés par des virgules)", r, 'motsObligatoires', { id: p + '-obligatoires' }),
@@ -1260,6 +1439,8 @@
         h('div', { class: 'groupe-cases' }, h('div', { class: 'petit-titre' }, 'API officielles'), casesListe(p + '-api', V.SOURCES_API, () => r.api)),
         h('div', { class: 'groupe-cases' }, h('div', { class: 'petit-titre' }, root.CEDesktop ? 'Sites lus par le logiciel' : 'Sites (lus par le logiciel ; ici : liens à ouvrir)'), casesListe(p + '-site', V.SITES_RECHERCHE, () => r.sites, () => { etat.rechercheOuverte = r.id; rendre(); })),
         (() => { const l = lignes("Tes propres recherches : fais une recherche sur n'importe quel site avec tous ses filtres, copie l'adresse de la page de résultats et colle-la ici (une par ligne)", r, 'urlsPerso', { rows: 2, id: p + '-perso', placeholder: 'https://…' }); l.querySelector('span').appendChild(boutonColler(l.querySelector('textarea'))); return l; })(),
+        douteuses.length ? h('div', { class: 'bandeau erreur' }, '⚠ Ces adresses ressemblent à une page de formulaire, pas à une liste d\'offres : ' + douteuses.join(', ') + ". Fais ta recherche sur le site, attends que la liste d'offres s'affiche, puis copie l'adresse de cette page (elle contient en général un « ? »).") : null,
+        h('label', { class: 'champ' }, h('span', null, 'Pages de résultats lues par site (arrêt automatique à la dernière page)'), choix(p + '-pages', [[V.PAGES_MAX, 'Toutes (jusqu\'à ' + V.PAGES_MAX + ')'], [30, '30 pages au plus'], [10, '10 pages au plus'], [3, '3 pages au plus'], [1, '1 page']], veille, 'pagesMax')),
         adresses.length ? h('details', null, h('summary', null, 'Ouvrir sur les sites (' + adresses.length + ')'),
           h('ul', { class: 'liens-recherche' }, adresses.map(a => h('li', null, h('a', { href: a.url, target: '_blank', rel: 'noopener' }, a.nom), a.sure ? '' : h('span', { class: 'petit' }, ' — adresse à confirmer'))))) : null));
     bloc.addEventListener('toggle', () => { if (bloc.open) etat.rechercheOuverte = r.id; else if (etat.rechercheOuverte === r.id) etat.rechercheOuverte = null; });
@@ -1367,6 +1548,11 @@
         h('li', null, "Une fois l'accès accordé, copie l'identifiant client et la clé secrète ici.")),
       h('div', { class: 'grille' }, champ('Identifiant client', R, 'ftId', { id: 'ft-id' }), champ('Clé secrète', R, 'ftSecret', { type: 'password', id: 'ft-secret' })),
       h('div', { class: 'ligne' }, bouton('Tester France Travail', tester('api-francetravail', etatFt)), etatFt)));
+    const themeSel = h('select', { id: 'theme' });
+    [['clair', 'Clair'], ['sombre', 'Sombre'], ['auto', 'Automatique (comme l\'ordinateur)']].forEach(([v, t]) => themeSel.appendChild(h('option', { value: v }, t)));
+    themeSel.value = R.theme || 'clair';
+    themeSel.onchange = () => { R.theme = themeSel.value; sauver(true); rendre(); };
+    main.appendChild(carte('Apparence', h('label', { class: 'champ', for: 'theme' }, h('span', null, 'Thème'), themeSel)));
     main.appendChild(carte('Lettre et CV', h('div', { class: 'grille' },
       h('label', { class: 'champ', for: 'ton' }, h('span', null, 'Ton de la lettre'), ton),
       h('label', { class: 'champ', for: 'longueur' }, h('span', null, 'Longueur de la lettre'), longueur),
@@ -1422,6 +1608,7 @@
     window.addEventListener('load', () => { navigator.serviceWorker.register('sw.js').catch(() => { /* hors ligne indisponible */ }); });
   }
 
+  if (root.matchMedia) { try { root.matchMedia('(prefers-color-scheme: dark)').addEventListener('change', () => { if ((D.reglages.theme || 'clair') === 'auto') rendre(); }); } catch (e) { /* ancien Safari */ } }
   root.CEApp = { rendre, donnees: () => D };
   document.addEventListener('DOMContentLoaded', rendre);
 })(this);

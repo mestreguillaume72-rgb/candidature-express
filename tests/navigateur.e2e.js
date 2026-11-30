@@ -308,6 +308,82 @@ function reponseApi(obj) {
   assert.match(requetes[requetes.length - 1].corps.messages[0].content, /Tu rédiges une lettre de motivation/);
   etape('Lettre vide : rédaction automatique OK');
 
+  // Annonce envoyée en capture d'écran
+  const capturePng = path.join(__dirname, 'fixtures/capture-annonce.png'); // capture de offre-connexion.html
+  const TEXTE_CAPTURE = "Magasinier cariste H/F\nOffre n° 199ABCD — Publiée le 28 novembre 2026 — 69 - LYON 07\nEntreprise : GAMMA Logistique. Contrat à durée indéterminée, 35 h par semaine, salaire mensuel de 2 000 € brut.\nProfil : CACES 1, 3 et 5 en cours de validité exigés.";
+  // a) Avec clé : l'IA lit la capture, puis la candidature est générée à partir de ce texte
+  await page.click('#nav-candidatures');
+  await page.setInputFiles('#nouvelles-captures-fichier', capturePng);
+  assert.equal(await page.locator('#nouvelles-captures-apercus .capture-vignette').count(), 1, 'vignette de la capture');
+  const nCap = requetes.length;
+  prochaine = (corps) => Array.isArray(corps.messages[0].content) ? reponseApi({ estOffre: true, texte: TEXTE_CAPTURE, raison: '' }) : reponseApi(Object.assign(generation(ids), { entreprise: 'GAMMA Logistique', poste: 'Magasinier cariste' }));
+  await page.click('#btn-creer');
+  await page.waitForSelector('#indicateur-page');
+  const reqCap = requetes[nCap].corps.messages[0].content;
+  assert.equal(reqCap.filter(b => b.type === 'image').length, 1, 'la capture part en image');
+  assert.match(reqCap.find(b => b.type === 'text').text, /Recopie FIDÈLEMENT/);
+  assert.match(requetes[nCap + 1].corps.messages[0].content, /GAMMA Logistique/, 'génération faite avec le texte lu sur la capture');
+  assert.ok(!requetes[nCap + 1].corps.tools, "pas de lecture d'URL : le texte vient de la capture");
+  const cCap = await page.evaluate(() => CEApp.donnees().candidatures[0]);
+  assert.match(cCap.texteOffre, /CACES 1, 3 et 5/);
+  assert.ok(cCap.offreDepuisCapture);
+  assert.equal(cCap.entreprise, 'GAMMA Logistique');
+  etape("Capture d'écran de l'annonce lue par l'IA, candidature générée OK");
+  // b) Capture qui ne montre pas une annonce : message clair, rien d'inventé
+  await page.click('#nav-candidatures');
+  await page.setInputFiles('#nouvelles-captures-fichier', path.join(__dirname, 'fixtures/cv-photo.jpg'));
+  prochaine = () => reponseApi({ estOffre: false, texte: '', raison: "c'est un CV, pas une offre" });
+  await page.click('#btn-creer');
+  await page.waitForSelector('.bandeau.erreur');
+  assert.match(await page.textContent('.bandeau.erreur'), /ne semble pas montrer une annonce : c'est un CV/);
+  assert.ok(await page.isVisible('#d-captures'), 'on peut ajouter une autre capture depuis la candidature');
+  await page.setInputFiles('#d-captures-fichier', capturePng);
+  prochaine = () => reponseApi({ estOffre: true, texte: TEXTE_CAPTURE, raison: '' });
+  await page.click('#d-lire-captures');
+  await page.waitForFunction(() => /GAMMA Logistique/.test((document.querySelector('#d-texte') || {}).value || ''));
+  assert.ok(!(await page.$('.bandeau.erreur')), 'erreur effacée après une bonne capture');
+  // c) Capture collée (Cmd+V) dans la case du texte
+  await page.click('#nav-candidatures');
+  const b64 = fs.readFileSync(capturePng).toString('base64');
+  await page.evaluate((d) => {
+    const octets = Uint8Array.from(atob(d), ch => ch.charCodeAt(0));
+    const dt = new DataTransfer();
+    dt.items.add(new File([octets], 'image.png', { type: 'image/png' }));
+    document.querySelector('#nouveau-texte').dispatchEvent(new ClipboardEvent('paste', { clipboardData: dt, bubbles: true, cancelable: true }));
+  }, b64);
+  assert.equal(await page.locator('#nouvelles-captures-apercus .capture-vignette').count(), 1, 'capture collée ajoutée');
+  await page.click('#nouvelles-captures-apercus .btn-croix');
+  assert.equal(await page.locator('#nouvelles-captures-apercus .capture-vignette').count(), 0, 'capture retirée avec la croix');
+  etape('Capture collée (Cmd+V) et retirée (×) OK ; capture sans annonce refusée proprement');
+  // d) L'IA ne sait pas lire les images (erreur) : reconnaissance sur l'appareil à la place
+  await page.setInputFiles('#nouvelles-captures-fichier', capturePng);
+  const nOcr = requetes.length;
+  prochaine = (corps) => Array.isArray(corps.messages[0].content)
+    ? { status: 400, contentType: 'application/json', headers: { 'access-control-allow-origin': '*' }, body: JSON.stringify({ type: 'error', error: { type: 'invalid_request_error', message: 'images non prises en charge' } }) }
+    : reponseApi(Object.assign(generation(ids), { entreprise: 'GAMMA Logistique' }));
+  await page.click('#btn-creer');
+  await page.waitForSelector('#indicateur-page', { timeout: 120000 });
+  const genOcr = requetes.slice(nOcr).find(r => typeof r.corps.messages[0].content === 'string').corps.messages[0].content;
+  assert.match(genOcr, /GAMMA/i, 'texte reconnu sur l\'appareil envoyé pour la génération');
+  assert.match(genOcr, /CACES/i);
+  etape("IA sans lecture d'images : texte de la capture reconnu sur l'appareil, candidature générée OK");
+  // e) Mode sans clé : capture reconnue sur l'appareil, puis copier-coller guidé
+  await page.click('#nav-reglages');
+  await page.check('#mode-manuel');
+  await page.click('#nav-candidatures');
+  await page.setInputFiles('#nouvelles-captures-fichier', capturePng);
+  await page.click('#btn-creer');
+  await page.waitForSelector('#manuel-prompt', { timeout: 120000 });
+  const promptCap = await page.inputValue('#manuel-prompt');
+  assert.match(promptCap, /Magasinier/i);
+  assert.match(promptCap, /GAMMA/i);
+  await page.fill('#manuel-reponse', JSON.stringify(Object.assign(generation(ids), { entreprise: 'GAMMA Logistique' })));
+  await page.click('#manuel-valider');
+  await page.waitForSelector('#indicateur-page');
+  etape("Sans clé : capture reconnue sur l'appareil, demande prête à copier-coller OK");
+  await page.click('#nav-reglages');
+  await page.check('#mode-api');
+
   // Veille des nouvelles offres (version web : Adzuna + IA, filtres, note, apprentissage)
   await page.click('#nav-reglages');
   await page.fill('#adzuna-id', 'ID-TEST');
@@ -322,6 +398,7 @@ function reponseApi(obj) {
   });
   await page.click('#nav-veille');
   await page.click('#ajout-recherche');
+  assert.match(await page.textContent('#r0-alerte-intitules'), /tous métiers confondus/, 'alerte intitulés vides : critères seuls');
   await page.fill('#r0-intitules', 'chargé de clientèle\nconseiller clientèle');
   await page.fill('#r0-exclure', 'alternance');
   await page.fill('#r0-salaire', '1800');
@@ -506,6 +583,18 @@ function reponseApi(obj) {
   etape('ChatGPT : liste des modèles, génération JSON, objet avec référence, lettre modifiable, garde-fou liens OK');
   await page.click('#nav-reglages');
   await page.selectOption('#fournisseur', 'claude');
+
+  // Thème sombre, graphique de la semaine, carte profil
+  await page.click('#nav-reglages');
+  await page.selectOption('#theme', 'sombre');
+  assert.equal(await page.evaluate(() => document.documentElement.dataset.theme), 'sombre');
+  await page.click('#nav-accueil');
+  assert.equal(await page.locator('#graphe-semaine .colonne-jour').count(), 7);
+  await page.click('#carte-profil');
+  assert.ok(await page.isVisible('#p-prenom'), 'la carte profil mène au profil');
+  await page.click('#nav-reglages');
+  await page.selectOption('#theme', 'clair');
+  etape('Thème sombre, activité de la semaine, carte profil OK');
 
   // Persistance après rechargement
   await page.reload();

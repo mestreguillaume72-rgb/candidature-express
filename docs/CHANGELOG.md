@@ -1,5 +1,43 @@
 # Journal des versions
 
+## 1.2.0 — annonce en capture d'écran (étape 08)
+- Nouvelle offre : zone « Capture(s) d'écran de l'annonce » (choisir, glisser-déposer ou
+  coller avec Cmd+V / Ctrl+V, jusqu'à 6 captures, PDF accepté). L'application lit le texte
+  de l'annonce puis génère le CV et la lettre comme d'habitude.
+- Avec une IA branchée : l'IA recopie fidèlement l'annonce (sans rien inventer) ; si l'image
+  ne montre pas une annonce, message clair. Si l'IA ne sait pas lire les images (ex. IA perso),
+  ou en mode sans clé : reconnaissance du texte sur l'appareil, sans Internet.
+- Dans une candidature existante : bouton « Lire la capture et ajouter son texte ».
+
+## 1.1.0 — toutes les pages, recherche sans intitulé, lecture des offres (étape 08)
+- Recherche : toutes les pages de résultats sont lues, une par une, jusqu'à la dernière
+  (arrêt automatique quand une page n'apporte plus d'offre nouvelle, est vide ou bloquée).
+  Réglable : toutes (jusqu'à 100), 30, 10, 3 ou 1 page par site. Le rapport indique le nombre
+  de pages lues par site. Fonctionne aussi pour les adresses collées des sites connus.
+- API Adzuna et France Travail : pages suivantes lues aussi (au plus 500 / 1 500 offres par intitulé).
+- Sans intitulé : la recherche se fait quand même, sur les critères seuls (lieu, contrat,
+  date, salaire…), tous métiers confondus. Bouton « Utiliser les postes de mon CV ».
+- Lien d'une offre (ex. France Travail) : correction d'un faux « site bloqué » causé par le
+  lien « Connectez-vous pour postuler » ; attente plus longue des pages lentes ; si la lecture
+  automatique échoue, l'offre s'ouvre dans une fenêtre et son texte est capturé quand on la ferme
+  (plus besoin de copier-coller).
+
+## 1.0.0 — design « haut de gamme » (étape 08)
+- Police Inter intégrée (même rendu sur Mac et Windows, chiffres alignés).
+- Mode sombre complet (Réglages → Apparence : clair, sombre ou automatique).
+- Cartes en verre dépoli sur fond en dégradés doux ; apparition animée des blocs ; chiffres
+  animés sur l'accueil ; reflet sur les boutons principaux ; indicateur lumineux du menu actif.
+- Pastilles colorées aux initiales des entreprises (offres, candidatures) ; carte profil
+  (photo ou initiales, titre, % rempli) en bas de la barre latérale.
+- Accueil : graphique « Ton activité cette semaine » (candidatures préparées et envoyées).
+
+## 0.9.2 — intitulés, pages multiples, adresses collées (étape 08)
+- Correction majeure : une recherche sans « Intitulés recherchés » n'interrogeait aucun site
+  (Indeed, LinkedIn, France Travail…). Les postes du CV sont désormais utilisés à la place,
+  avec une alerte claire ; s'il n'y en a pas non plus, le rapport le dit.
+- Plusieurs pages de résultats lues par site (1 à 5, 3 par défaut) : beaucoup plus d'offres.
+- Adresse collée qui ressemble à un formulaire vide (sans « ? ») : alerte avec la marche à suivre.
+
 ## 0.9.1 — correctif lecture des sites (étape 07)
 - Correction : le texte associé à chaque offre lue sur un site pouvait mélanger plusieurs
   offres voisines (ex. listes LinkedIn) ; un mot exclu ou un contrat d'une voisine écartait

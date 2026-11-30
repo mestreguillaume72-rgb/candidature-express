@@ -62,6 +62,8 @@ Onglet **Nouvelles offres**. Trois façons de chercher, combinables :
 | Sites (Indeed, LinkedIn, HelloWork…) | Lus par le logiciel pour ordinateur. Ni Indeed ni LinkedIn n'ont d'API publique de recherche d'offres. Sur le web : bouton « Ouvrir sur les sites ». |
 | IA (clé API Claude) | Recherche limitée aux sites choisis, et note fine des offres en option. |
 
+**Toutes les pages** : le logiciel lit les pages de résultats une par une jusqu'à la dernière (arrêt automatique), jusqu'à 100 pages par site. Sans intitulé, il cherche quand même, sur tes critères seuls (lieu, contrat, date…).
+
 **Automatique** : le logiciel peut s'ouvrir au démarrage de l'ordinateur et chercher une fois par jour. La version web cherche quand tu l'ouvres.
 
 ## Sites d'offres pris en charge
@@ -88,7 +90,7 @@ La clé reste dans ton navigateur. Elle n'est jamais dans les sauvegardes ni dan
 
 ## Utilisation
 1. **Profil** : importe ton CV — **PDF, Word, photo (JPG, PNG) ou scan**, en un ou plusieurs fichiers. L'application reconnaît ce qui est écrit et remplit tout ton profil (identité, expériences, diplômes, compétences, langues). Avec la clé API, Claude lit directement le document ; sans clé, le texte des photos est reconnu sur ton appareil (sans Internet) puis analysé par copier-coller. Si ton profil existe déjà, tu peux le **compléter** sans doublon.
-2. **Candidatures** : colle un ou plusieurs liens d'offres (un par ligne).
+2. **Candidatures** : colle un ou plusieurs liens d'offres (un par ligne), le texte de l'annonce, ou **une capture d'écran de l'annonce** (choisie, glissée ou collée avec Cmd+V) : l'application en lit le texte.
 3. Relis le **CV** (l'indicateur dit s'il tient sur une page) et la **lettre**, puis **Enregistrer en PDF** (fenêtre d'impression → « Enregistrer au format PDF ») ou **Télécharger en Word**.
 4. **Vérifier et envoyer** : coche les vérifications, postule sur le site, puis « J'ai envoyé ma candidature ».
 5. **Suivi** : statut, relance (7 jours par défaut), notes, export Excel.
@@ -106,6 +108,6 @@ Le dépôt ne contient aucune donnée personnelle ni clé : tes CV et ta clé re
 - La version Word du CV est plus simple que le PDF et peut dépasser légèrement une page.
 
 ## Pour les développeurs
-- HTML + JavaScript sans étape de construction ; bibliothèques dans `app/vendor/` (SDK Anthropic Apache-2.0, pdf.js Apache-2.0, mammoth BSD-2, docx MIT, Tesseract.js et données françaises Apache-2.0 dans `app/vendor/ocr/`).
+- HTML + JavaScript sans étape de construction ; bibliothèques dans `app/vendor/` (SDK Anthropic Apache-2.0, pdf.js Apache-2.0, mammoth BSD-2, docx MIT, Tesseract.js et données françaises Apache-2.0 dans `app/vendor/ocr/`, police Inter OFL-1.1 dans `app/vendor/polices/`).
 - Vérifications : `bash scripts/verifier.sh` (tests unitaires, contrôle de secrets, test navigateur si Playwright est présent, test du logiciel si Electron est installé dans `desktop/`).
 - Logiciel : `desktop/` (Electron **43**, dernière version compatible macOS 12 — ne pas monter à 44+ sans abandonner Monterey). Fabriqué par GitHub Actions (`.github/workflows/logiciel.yml`) sur macOS et Windows ; publication d'une Release à chaque mise à jour de `main`.
