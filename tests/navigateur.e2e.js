@@ -146,6 +146,45 @@ function reponseApi(obj) {
   await page.waitForFunction(() => document.querySelector('#exp-entreprise-1') && document.querySelector('#exp-entreprise-1').value === 'Maison & Déco');
   etape('Import PDF + mode sans clé OK');
 
+  // Photo du CV, sans clé : texte reconnu sur l'appareil puis copier-coller
+  await page.setInputFiles('#import-fichier', path.join(__dirname, 'fixtures/cv-photo.jpg'));
+  await page.click('#btn-import');
+  await page.waitForSelector('#manuel-prompt', { timeout: 120000 });
+  const promptPhoto = await page.inputValue('#manuel-prompt');
+  assert.match(promptPhoto, /Rh[oô]ne Distribution/, 'texte de la photo reconnu');
+  assert.match(promptPhoto, /Gestion de 120 comptes clients/);
+  await page.fill('#manuel-reponse', JSON.stringify(IMPORT));
+  await page.click('#manuel-valider');
+  await page.waitForSelector('#import-completer');
+  await page.click('#import-completer');
+  await page.waitForSelector('#exp-poste-0');
+  assert.equal(await page.locator('[id^=exp-poste-]').count(), 3, 'compléter : pas de doublon');
+  etape('Photo de CV sans clé : texte reconnu sur l\'appareil, profil complété sans doublon');
+
+  // PDF scanné, avec clé : envoyé en image à Claude
+  await page.click('#nav-reglages');
+  await page.check('#mode-api');
+  await page.click('#nav-profil');
+  await page.setInputFiles('#import-fichier', path.join(__dirname, 'fixtures/cv-scanne.pdf'));
+  const nScan = requetes.length;
+  prochaine = () => reponseApi(Object.assign({}, IMPORT, { certifications: [{ nom: 'SST', organisme: 'INRS', date: '2023' }] }));
+  await page.click('#btn-import');
+  await page.waitForSelector('#import-completer');
+  const contenuScan = requetes[nScan].corps.messages[0].content;
+  assert.ok(Array.isArray(contenuScan) && contenuScan.filter(b => b.type === 'image').length === 1, 'le scan part en image');
+  assert.equal(contenuScan[0].source.media_type, 'image/jpeg');
+  await page.click('#import-completer');
+  await page.waitForFunction(() => CEApp.donnees().profil.certifications.length === 1);
+  etape('PDF scanné avec clé : lu par Claude en image, profil complété');
+  await page.click('#nav-accueil');
+  await page.waitForSelector('#tuile-profil');
+  assert.match(await page.textContent('#tuile-profil'), /\d+ %/);
+  await page.screenshot({ path: path.join(CAPTURES, '8-accueil.png') });
+  await page.click('#nav-profil');
+  await page.screenshot({ path: path.join(CAPTURES, '9-import.png') });
+  await page.click('#nav-reglages');
+  await page.check('#mode-manuel');
+
   // Retour mode API, nouvelle candidature par URL
   await page.click('#nav-reglages');
   await page.check('#mode-api');
@@ -269,6 +308,74 @@ function reponseApi(obj) {
   assert.match(requetes[requetes.length - 1].corps.messages[0].content, /Tu rédiges une lettre de motivation/);
   etape('Lettre vide : rédaction automatique OK');
 
+  // Veille des nouvelles offres (version web : Adzuna + IA, filtres, note, apprentissage)
+  await page.click('#nav-reglages');
+  await page.fill('#adzuna-id', 'ID-TEST');
+  await page.fill('#adzuna-cle', 'CLE-TEST');
+  const appelsAdzuna = [];
+  await page.route('https://api.adzuna.com/**', (route) => {
+    appelsAdzuna.push(route.request().url());
+    route.fulfill({ status: 200, contentType: 'application/json', headers: { 'access-control-allow-origin': '*' }, body: JSON.stringify({ results: [
+      { redirect_url: 'https://www.adzuna.fr/land/ad/1111111111', title: 'Chargé de clientèle H/F', company: { display_name: 'OMEGA' }, location: { display_name: 'Lyon, Rhône' }, description: 'Relation client, Salesforce et Excel au quotidien. '.repeat(6), contract_type: 'permanent', salary_min: 26000, created: '2026-11-30T08:00:00Z' },
+      { redirect_url: 'https://www.adzuna.fr/land/ad/2222222222', title: 'Conseiller clientèle', company: { display_name: 'PETITSALAIRE' }, location: { display_name: 'Lyon' }, description: 'Accueil. '.repeat(30), salary_min: 15000, created: '2026-11-30T08:00:00Z' }
+    ] }) });
+  });
+  await page.click('#nav-veille');
+  await page.click('#ajout-recherche');
+  await page.fill('#r0-intitules', 'chargé de clientèle\nconseiller clientèle');
+  await page.fill('#r0-exclure', 'alternance');
+  await page.fill('#r0-salaire', '1800');
+  prochaine = () => reponseApi({ offres: [
+    { titre: 'Chargé de clientèle H/F', entreprise: 'OMEGA', lieu: 'Lyon', url: 'https://fr.indeed.com/viewjob?jk=abcdef123456', date: '' },
+    { titre: 'Même offre, autre lien', entreprise: 'OMEGA', lieu: 'Lyon', url: 'https://fr.indeed.com/rc/clk?jk=abcdef123456', date: '' },
+    { titre: 'Chargé de clientèle en alternance', entreprise: 'X', lieu: 'Lyon', url: 'https://www.linkedin.com/jobs/view/3900000009', date: '' },
+    { titre: 'Page de recherche', entreprise: '', lieu: '', url: 'https://fr.indeed.com/jobs?q=x', date: '' },
+    { titre: 'Conseiller clientèle', entreprise: 'SIGMA', lieu: 'Bron', url: 'https://candidat.francetravail.fr/offres/recherche/detail/199XYZ', date: '' }
+  ] });
+  const nv = requetes.length;
+  await page.click('#veille-lancer');
+  await page.waitForSelector('#veille-bilan');
+  assert.equal(appelsAdzuna.length, 2, 'une requête Adzuna par intitulé');
+  assert.match(appelsAdzuna[0], /app_id=ID-TEST&app_key=CLE-TEST.*what=charg%C3%A9%20de%20client%C3%A8le.*salary_min=21600/);
+  const reqVeille = requetes[nv].corps;
+  assert.ok(reqVeille.tools.find(t => t.type === 'web_search_20260209').allowed_domains.includes('indeed.fr'), 'recherche IA limitée aux sites choisis');
+  await page.click('#filtre-toutes');
+  const titres = await page.locator('#liste-offres .offre-trouvee b').allTextContents();
+  assert.deepEqual(titres.sort(), ['Chargé de clientèle H/F', 'Conseiller clientèle'], 'salaire trop bas, alternance, page de recherche et doublons écartés : ' + titres.join(' | '));
+  assert.match(await page.textContent('#liste-offres'), /Aussi sur Indeed/, 'même offre trouvée sur Adzuna et Indeed regroupée');
+  assert.match(await page.textContent('#veille-bilan'), /écartée/);
+  assert.match(await page.textContent('#resume-jour'), /Aujourd'hui : \d offre\(s\) pertinente\(s\)/);
+  const notes = await page.locator('#liste-offres .note-offre').allTextContents();
+  assert.ok(notes.every(n => /^\d+$/.test(n)), 'chaque offre a une note');
+  await page.click('#filtre-pertinentes');
+  await page.screenshot({ path: path.join(CAPTURES, '7-veille.png') });
+  etape('Veille : Adzuna + IA, filtres (salaire, exclusion), doublons entre sites, note, résumé OK');
+
+  // Ignorer avec raison → filtre proposé
+  await page.click('#filtre-toutes');
+  const sigma = page.locator('#liste-offres .offre-trouvee', { hasText: 'SIGMA' });
+  await sigma.locator('text=Ignorer').click();
+  await sigma.locator('text=Entreprise').click();
+  await page.waitForSelector('#filtres-proposes');
+  assert.match(await page.textContent('#filtres-proposes'), /SIGMA/);
+  await page.click('#filtres-proposes >> text=Oui');
+  assert.equal(await page.inputValue('#veille-noire'), 'SIGMA');
+  etape('Ignorer avec raison → filtre proposé et ajouté OK');
+
+  prochaine = () => reponseApi(Object.assign(generation(ids), { entreprise: 'OMEGA' }));
+  await page.click('#liste-offres >> text=Préparer la candidature');
+  await page.waitForSelector('#indicateur-page');
+  assert.match(await page.textContent('h1'), /OMEGA/);
+  const derniere = requetes[requetes.length - 1].corps.messages[0].content;
+  assert.match(derniere, /Salesforce et Excel au quotidien/, "la description venue d'Adzuna sert directement à la candidature");
+  // Relancer : rien de nouveau
+  await page.click('#nav-veille');
+  prochaine = () => reponseApi({ offres: [] });
+  await page.click('#veille-lancer');
+  await page.waitForFunction(() => !document.querySelector('#veille-progression') && document.querySelector('#veille-bilan'));
+  assert.match(await page.textContent('#veille-bilan'), /— 0 nouvelle/);
+  etape('Candidature depuis une offre + 2e passage sans doublon OK');
+
   // Persistance après rechargement
   await page.reload();
   await page.waitForSelector('#nav-suivi');
@@ -278,6 +385,8 @@ function reponseApi(obj) {
 
   // Affichage étroit
   await page.setViewportSize({ width: 390, height: 844 });
+  await page.click('#nav-accueil');
+  await page.screenshot({ path: path.join(CAPTURES, '10-accueil-telephone.png') });
   await page.click('#nav-profil');
   const debord = await page.evaluate(() => document.documentElement.scrollWidth - window.innerWidth);
   assert.ok(debord <= 1, 'pas de défilement horizontal (' + debord + ')');

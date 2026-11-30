@@ -95,8 +95,25 @@ const SITE = 'http://127.0.0.1:' + PORT + '/tests/fixtures/';
   assert.ok(fs.existsSync(path.join(dossier, 'Lettre-Camille-Martin-ACME-Services.pdf')));
   etape('Lettre enregistrée en PDF');
 
+  // Veille : le logiciel lit lui-même une page de résultats (sans clé)
+  await page.click('#nav-veille');
+  await page.click('#ajout-recherche');
+  await page.fill('#r0-intitules', '');
+  await page.fill('#r0-perso', SITE + 'resultats.html');
+  await page.fill('#r0-exclure', 'alternance');
+  await page.click('#veille-lancer');
+  await page.waitForSelector('#veille-bilan', { timeout: 90000 });
+  await page.click('#filtre-toutes');
+  const titres = await page.locator('#liste-offres .offre-trouvee b').allTextContents();
+  assert.deepEqual(titres.sort(), ['Assistant commercial H/F', 'Assistante ADV H/F', 'Chargé de clientèle B2B'].sort(), 'offres lues, alternance exclue, liens de navigation ignorés');
+  await page.click('#veille-lancer');
+  await page.waitForFunction(() => /0 nouvelle/.test((document.querySelector('#veille-bilan') || {}).textContent || ''), null, { timeout: 90000 });
+  assert.equal(await page.locator('#liste-offres .offre-trouvee').count(), 3, 'aucun doublon au 2e passage');
+  etape('Veille : page de résultats lue par le logiciel, pas de doublon au 2e passage');
+
   // Lien externe : ne doit pas ouvrir de fenêtre dans le logiciel
-  await page.click('#onglet-cv');
+  await page.click('#nav-candidatures');
+  await page.click('#liste-cand >> text=Ouvrir');
   await page.click("text=Voir l'offre");
   await new Promise(r => setTimeout(r, 500));
   assert.equal(appli.windows().length, 1, 'les liens externes partent dans le navigateur habituel');

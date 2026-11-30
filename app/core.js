@@ -5,7 +5,7 @@
 (function (root) {
   'use strict';
 
-  var VERSION = '0.3.0';
+  var VERSION = '0.6.0';
 
   var MODELES = [
     { id: 'claude-opus-5-5', nom: 'Claude Opus 5.5 (meilleure qualité)', entree: 4, sortie: 20 },
@@ -69,6 +69,7 @@
     var out = {
       version: 1,
       reglages: Object.assign({}, base.reglages, data.reglages || {}),
+      veille: data.veille && typeof data.veille === 'object' ? data.veille : null,
       profil: normalizeProfil(data.profil || {}, true),
       candidatures: arr(data.candidatures).filter(function (c) { return c && typeof c === 'object'; }).map(function (c) {
         return Object.assign({ id: uid('cand'), url: '', texteOffre: '', pointsForts: '', entreprise: '', poste: '', lieu: '', creeLe: todayISO(), statut: 'brouillon', dateEnvoi: '', dateRelance: '', notes: '', resultat: null, erreur: '' }, c);
@@ -115,6 +116,43 @@
     }).filter(function (x) { return x.titre || x.description; });
     e.interets = strList(p.interets);
     return e;
+  }
+
+  // Complète un profil existant avec un profil importé, sans rien effacer ni dupliquer.
+  function completerProfil(existant, nouveau) {
+    var p = JSON.parse(JSON.stringify(existant));
+    var n = nouveau || emptyProfil();
+    Object.keys(p.identite).forEach(function (k) { if (!str(p.identite[k]) && str(n.identite[k])) p.identite[k] = n.identite[k]; });
+    if (!str(p.accroche)) p.accroche = n.accroche;
+    var cle = function (x, champs) { return champs.map(function (c) { return String(x[c] || '').toLowerCase().replace(/\s+/g, ' ').trim(); }).join('|'); };
+    var ajouter = function (liste, champs) {
+      var vus = {};
+      p[liste].forEach(function (x) { vus[cle(x, champs)] = true; });
+      (n[liste] || []).forEach(function (x) { var k = cle(x, champs); if (!vus[k]) { vus[k] = true; p[liste].push(x); } });
+    };
+    ajouter('experiences', ['poste', 'entreprise']);
+    ajouter('formations', ['diplome', 'etablissement']);
+    ajouter('competences', ['nom']);
+    ajouter('langues', ['langue']);
+    ajouter('certifications', ['nom']);
+    ajouter('projets', ['titre']);
+    var vusI = {};
+    p.interets.forEach(function (i) { vusI[i.toLowerCase()] = 1; });
+    (n.interets || []).forEach(function (i) { if (!vusI[i.toLowerCase()]) { vusI[i.toLowerCase()] = 1; p.interets.push(i); } });
+    return p;
+  }
+
+  // Pourcentage de remplissage du profil (pour l'accueil).
+  function completude(p) {
+    var i = p.identite || {};
+    var points = [
+      [!!(str(i.prenom) && str(i.nom)), 'Prénom et nom'], [!!(str(i.email) || str(i.telephone)), 'E-mail ou téléphone'], [!!str(i.ville), 'Ville'],
+      [!!str(i.titre), 'Titre / métier'], [!!str(p.accroche), 'Accroche'], [p.experiences.length > 0, 'Au moins une expérience'],
+      [p.experiences.some(function (e) { return e.missions.length > 0; }), 'Missions des expériences'], [p.formations.length > 0, 'Une formation'],
+      [p.competences.length >= 3, 'Au moins 3 compétences'], [p.langues.length > 0, 'Une langue']
+    ];
+    var faits = points.filter(function (x) { return x[0]; }).length;
+    return { pourcent: Math.round(faits / points.length * 100), manque: points.filter(function (x) { return !x[0]; }).map(function (x) { return x[1]; }) };
   }
 
   // Lit une réponse d'IA qui doit contenir du JSON (même entourée de texte ou de ```).
@@ -540,7 +578,7 @@
   var api = {
     VERSION: VERSION, SITES_EMPLOI: SITES_EMPLOI, analyserUrl: analyserUrl, lienDansTexte: lienDansTexte, MODELES: MODELES, STATUTS: STATUTS, NIVEAUX_LANGUE: NIVEAUX_LANGUE, LIMITES: LIMITES,
     SCHEMA_IMPORT: SCHEMA_IMPORT, SCHEMA_GENERATION: SCHEMA_GENERATION, SCHEMA_LETTRE: SCHEMA_LETTRE,
-    uid: uid, emptyProfil: emptyProfil, defaultData: defaultData, migrate: migrate, normalizeProfil: normalizeProfil,
+    uid: uid, emptyProfil: emptyProfil, completerProfil: completerProfil, completude: completude, defaultData: defaultData, migrate: migrate, normalizeProfil: normalizeProfil,
     parseJSONLenient: parseJSONLenient, buildImportPrompt: buildImportPrompt, buildGenerationPrompt: buildGenerationPrompt,
     buildLettrePrompt: buildLettrePrompt, applyGeneration: applyGeneration, cvComplet: cvComplet, resolveCV: resolveCV,
     periode: periode, todayISO: todayISO, addDays: addDays, dateLongue: dateLongue, dateCourte: dateCourte,

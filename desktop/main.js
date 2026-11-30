@@ -3,10 +3,11 @@
 const { app, BrowserWindow, ipcMain, shell, dialog, Menu } = require('electron');
 const path = require('path');
 const fs = require('fs');
-const { lireOffre } = require('./lecteur-offre');
+const { lireOffre, chercherOffres } = require('./lecteur-offre');
 
 const TEST = process.env.CE_TEST_DOSSIER || ''; // tests automatiques : enregistre sans boîte de dialogue
 let fenetre = null;
+if (TEST) app.setPath('userData', path.join(TEST, 'profil')); // tests : profil vierge à chaque fois
 
 function estLienWeb(u) { return typeof u === 'string' && /^https?:\/\//i.test(u); }
 
@@ -45,6 +46,31 @@ ipcMain.handle('ce:enregistrer-pdf', async (e, nom) => {
 });
 
 ipcMain.handle('ce:ouvrir-lien', (_e, url) => { if (estLienWeb(url)) shell.openExternal(url); });
+
+// Appels aux API officielles d'offres (liste fermée d'adresses autorisées).
+const HOTES_API = ['api.adzuna.com', 'entreprise.francetravail.fr', 'api.francetravail.io'];
+ipcMain.handle('ce:http', async (_e, req) => {
+  try {
+    const u = new URL(String(req && req.url || ''));
+    if (u.protocol !== 'https:' || !HOTES_API.includes(u.hostname)) return { status: 0, body: '', erreur: 'Adresse non autorisée.' };
+    const methode = req.method === 'POST' ? 'POST' : 'GET';
+    const entetes = {};
+    for (const [k, v] of Object.entries(req.headers || {})) if (/^(authorization|accept|content-type)$/i.test(k)) entetes[k] = String(v);
+    const rep = await fetch(u.toString(), { method: methode, headers: entetes, body: methode === 'POST' ? String(req.body || '') : undefined, signal: AbortSignal.timeout(30000) });
+    return { status: rep.status, body: (await rep.text()).slice(0, 5000000) };
+  } catch (e) { return { status: 0, body: '', erreur: String(e && e.message || e) }; }
+});
+
+ipcMain.handle('ce:chercher-offres', async (_e, url) => {
+  try { return await chercherOffres(url); } catch (e) { return { liens: [], erreur: String(e && e.message || e) }; }
+});
+
+// Lancer le logiciel à l'ouverture de la session (pour la veille quotidienne).
+ipcMain.handle('ce:demarrage-auto', (_e, valeur) => {
+  if (TEST) return !!valeur;
+  if (typeof valeur === 'boolean') app.setLoginItemSettings({ openAtLogin: valeur });
+  return app.getLoginItemSettings().openAtLogin;
+});
 
 // Téléchargements (Word, CSV, sauvegarde) : boîte « Enregistrer sous » dans Documents.
 app.on('session-created', (s) => {

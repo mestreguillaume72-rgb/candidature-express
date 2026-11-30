@@ -31,6 +31,39 @@ Téléchargement : page **Releases** du dépôt GitHub (colonne de droite), dern
 En plus de la version en ligne, le logiciel **ouvre lui-même la page de l'offre** (même les sites qui s'affichent avec JavaScript), y compris en mode sans clé, et **enregistre les PDF directement**.
 Les données du logiciel sont séparées de celles du navigateur : utilise Exporter / Restaurer pour passer de l'un à l'autre.
 
+## Nouvelles offres (veille quotidienne)
+Onglet **Nouvelles offres**. Trois façons de chercher, combinables :
+1. **Selon mes filtres** : un formulaire avec plusieurs intitulés et une grande liste de filtres.
+2. **Selon mes recherches** : colle l'adresse d'une recherche faite sur n'importe quel site, avec tous ses filtres.
+3. **Selon mon profil** : une recherche créée à partir de ton CV (postes, ville, mobilité), que tu ajustes.
+
+**Filtres** :
+- Poste : intitulés, mots obligatoires et mots exclus, niveau cadre ou non, expérience maximum.
+- Lieu : ville, département, rayon, villes exclues, télétravail, permis.
+- Contrat : CDI, CDD, intérim, alternance, stage, saisonnier, indépendant ; durée minimum d'un CDD ; temps plein ou partiel ; horaires exclus (nuit, week-end, 3×8, grands déplacements).
+- Salaire : minimum par mois, an ou heure ; option pour cacher les offres sans salaire.
+- Entreprise : exclure les agences d'intérim et les cabinets, liste noire, favorites.
+- Annonce : date de publication, annonces sans description, accessibilité aux travailleurs handicapés.
+
+**Pour éviter les annonces inutiles** :
+- une **note de pertinence** de 0 à 100 par rapport à ton CV, gratuite, ou plus fine avec l'IA ;
+- un seuil réglable, qui sépare les onglets « Pertinentes » et « Peu pertinentes » ;
+- les doublons regroupés, même entre sites différents ;
+- un signal « Déjà postulé dans cette entreprise » ;
+- « Ignorer » avec une raison, puis des **filtres proposés** (jamais ajoutés sans ton accord) ;
+- un **résumé du jour** et une notification.
+
+**Sources** :
+
+| Source | Fonctionnement |
+|---|---|
+| Adzuna (API officielle) | Clé gratuite sur developer.adzuna.com, à coller dans Réglages. |
+| France Travail (API officielle) | Accès à demander sur francetravail.io (d'après des informations récentes, l'accès se fait sur demande). |
+| Sites (Indeed, LinkedIn, HelloWork…) | Lus par le logiciel pour ordinateur. Ni Indeed ni LinkedIn n'ont d'API publique de recherche d'offres. Sur le web : bouton « Ouvrir sur les sites ». |
+| IA (clé API Claude) | Recherche limitée aux sites choisis, et note fine des offres en option. |
+
+**Automatique** : le logiciel peut s'ouvrir au démarrage de l'ordinateur et chercher une fois par jour. La version web cherche quand tu l'ouvres.
+
 ## Sites d'offres pris en charge
 Il suffit de **copier le lien de l'offre** (bouton Partager → Copier le lien) et de le coller. L'application reconnaît notamment :
 France Travail (ex-Pôle emploi), Indeed, LinkedIn, Welcome to the Jungle, HelloWork (ex-RegionsJob), Apec, Cadremploi, Monster, Meteojob, JobTeaser, leboncoin Emploi, Glassdoor, Choisir le service public, Jobijoba / Jooble / Optioncarrière / Talent.com / Keljob, et les agences d'intérim (Adecco, Randstad, Manpower, Qapa, StaffMe…). Tout autre site marche aussi.
@@ -51,7 +84,7 @@ Avec la clé API, l'application lit l'offre elle-même ; si le site la bloque, e
 La clé reste dans ton navigateur. Elle n'est jamais dans les sauvegardes ni dans ce dépôt.
 
 ## Utilisation
-1. **Mon profil** : importe ton CV (Word `.docx` ou PDF) ou remplis tout à la main. Mets **toutes** tes expériences.
+1. **Profil** : importe ton CV — **PDF, Word, photo (JPG, PNG) ou scan**, en un ou plusieurs fichiers. L'application reconnaît ce qui est écrit et remplit tout ton profil (identité, expériences, diplômes, compétences, langues). Avec la clé API, Claude lit directement le document ; sans clé, le texte des photos est reconnu sur ton appareil (sans Internet) puis analysé par copier-coller. Si ton profil existe déjà, tu peux le **compléter** sans doublon.
 2. **Candidatures** : colle un ou plusieurs liens d'offres (un par ligne).
 3. Relis le **CV** (l'indicateur dit s'il tient sur une page) et la **lettre**, puis **Enregistrer en PDF** (fenêtre d'impression → « Enregistrer au format PDF ») ou **Télécharger en Word**.
 4. **Vérifier et envoyer** : coche les vérifications, postule sur le site, puis « J'ai envoyé ma candidature ».
@@ -70,6 +103,6 @@ Le dépôt ne contient aucune donnée personnelle ni clé : tes CV et ta clé re
 - La version Word du CV est plus simple que le PDF et peut dépasser légèrement une page.
 
 ## Pour les développeurs
-- HTML + JavaScript sans étape de construction ; bibliothèques dans `app/vendor/` (SDK Anthropic Apache-2.0, pdf.js Apache-2.0, mammoth BSD-2, docx MIT).
+- HTML + JavaScript sans étape de construction ; bibliothèques dans `app/vendor/` (SDK Anthropic Apache-2.0, pdf.js Apache-2.0, mammoth BSD-2, docx MIT, Tesseract.js et données françaises Apache-2.0 dans `app/vendor/ocr/`).
 - Vérifications : `bash scripts/verifier.sh` (tests unitaires, contrôle de secrets, test navigateur si Playwright est présent, test du logiciel si Electron est installé dans `desktop/`).
 - Logiciel : `desktop/` (Electron **43**, dernière version compatible macOS 12 — ne pas monter à 44+ sans abandonner Monterey). Fabriqué par GitHub Actions (`.github/workflows/logiciel.yml`) sur macOS et Windows ; publication d'une Release à chaque mise à jour de `main`.

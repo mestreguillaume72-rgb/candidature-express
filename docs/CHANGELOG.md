@@ -1,5 +1,31 @@
 # Journal des versions
 
+## 0.6.0 — CV en photo ou scanné, nouveau design (étape 04, suite)
+- Import du CV en PDF, Word, photo (JPG, PNG) ou PDF scanné, en un ou plusieurs fichiers ;
+  reconnaissance du texte : par Claude (clé API) ou sur l'appareil sans Internet (Tesseract,
+  français) ; profil rempli automatiquement, ou complété sans doublon.
+- Nouveau design : accueil avec tableau de bord (profil, offres pertinentes, candidatures prêtes,
+  relances) et étapes guidées ; icônes ; barre d'onglets en bas sur téléphone ; cartes, boutons
+  et champs retravaillés ; zone de dépôt du CV.
+
+## 0.5.0 — filtres complets, pertinence et sources officielles (étape 04, suite)
+- Plusieurs intitulés par recherche, mots obligatoires, grande liste de filtres (lieu, télétravail,
+  permis, contrats, durée de CDD, temps de travail, horaires, salaire, expérience, niveau, intérim,
+  cabinets, liste noire, favoris, description, handicap).
+- Recherche selon le profil (créée depuis le CV).
+- Note de pertinence 0-100 (gratuite, ou par l'IA avec explication), seuil, tri.
+- Doublons entre sites regroupés, « déjà postulé », ignorer avec raison et filtres proposés,
+  résumé du jour.
+- Sources officielles : Adzuna (clé gratuite) et France Travail (accès sur demande).
+
+## 0.4.0 — veille des nouvelles offres (étape 04)
+- Onglet « Nouvelles offres » : recherches enregistrées (mots-clés, ville, rayon, département,
+  contrat, période, mots exclus, sites, adresses de recherche collées).
+- Recherche à la demande ou automatique une fois par jour ; offres dédoublonnées (même offre
+  vue par plusieurs liens), mots exclus filtrés ; « Préparer la candidature » en un clic.
+- Logiciel : lecture des pages de résultats sans clé, ouverture au démarrage, notification.
+- Web : recherche par l'IA limitée aux sites choisis (clé API) ; sans clé, liens directs.
+
 ## 0.3.0 — logiciel Mac et Windows (étape 03)
 - La lettre est toujours rédigée par l’application (offre + profil) ; si elle manque, bouton
   « Rédiger la lettre ». La modifier reste facultatif.
