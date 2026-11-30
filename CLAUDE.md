@@ -31,6 +31,10 @@
   l'interface compatible OpenAI `appelerAutre`, JSON `response_format`). Les liens d'offres et la
   recherche web ne marchent qu'avec Claude. Dans le logiciel, `ce:http` accepte aussi …/models et
   …/chat/completions en https ou en http local (IA perso).
+- Assistant : `contexteAssistant`, `buildPromptAssistant`, `appliquerActionAssistant` (liste
+  fermée d'actions, appliquées seulement sur clic) dans `core.js` ; panneau dans `ui.js`.
+  Corrections : `developperAbreviations` (automatique, sans IA), `buildCorrectionPrompt` /
+  `comparerCorrections` (refus si le texte change trop ou si un chiffre change).
 - `app/core.js` : logique pure (testée par `node --test tests/*.test.js`). `app/ai.js` : IA et lecture
   des fichiers. `app/documents.js` : CV/lettre A4, PDF, Word. `app/ui.js` : interface.
 - Bibliothèques figées dans `app/vendor/` (SDK Anthropic regroupé avec esbuild en IIFE,

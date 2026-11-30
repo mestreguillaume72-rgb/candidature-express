@@ -145,7 +145,98 @@
     const main = h('main', { class: 'contenu' });
     app.appendChild(main);
     ({ accueil: vueAccueil, profil: vueProfil, veille: vueVeille, candidatures: vueCandidatures, detail: vueDetail, suivi: vueSuivi, reglages: vueReglages }[etat.vue] || vueProfil)(main);
+    majAssistant();
   }
+
+  // ---------- Assistant : discuter avec l'IA ----------
+  function cleDiscussion() { return etat.vue === 'detail' && etat.candId ? 'cand:' + etat.candId : 'general'; }
+  function discussion() {
+    D.discussions = D.discussions && typeof D.discussions === 'object' ? D.discussions : {};
+    const k = cleDiscussion();
+    if (!Array.isArray(D.discussions[k])) D.discussions[k] = [];
+    return D.discussions[k];
+  }
+  function nomIA() { return D.reglages.mode === 'manuel' ? 'ChatGPT ou Claude (copier-coller)' : AI.FOURNISSEURS[AI.fournisseur(D.reglages)].nom.replace(/ —.*$/, ''); }
+  function majAssistant() {
+    let bulle = document.getElementById('btn-assistant');
+    if (!bulle) {
+      bulle = h('button', { type: 'button', id: 'btn-assistant', class: 'bulle-assistant', 'aria-label': "Ouvrir l'assistant" }, h('span', { 'aria-hidden': 'true' }, '💬'), h('span', { class: 'bulle-texte' }, 'Assistant'));
+      bulle.onclick = () => { etat.assistantOuvert = !etat.assistantOuvert; majAssistant(); };
+      document.body.appendChild(bulle);
+    }
+    let panneau = document.getElementById('panneau-assistant');
+    if (!etat.assistantOuvert) { if (panneau) panneau.remove(); bulle.hidden = false; return; }
+    bulle.hidden = true;
+    if (panneau) panneau.remove();
+    const c = etat.vue === 'detail' ? D.candidatures.find(x => x.id === etat.candId) : null;
+    const contexte = c && c.resultat ? 'Candidature : ' + ([c.poste, c.entreprise].filter(Boolean).join(' — ') || 'offre') + ' (CV, lettre et profil)' : 'Ton profil (ouvre une candidature pour travailler sa lettre et son CV)';
+    const liste = h('div', { class: 'messages', id: 'messages-assistant' });
+    const msgs = discussion();
+    if (!msgs.length) liste.appendChild(h('div', { class: 'message ia' }, "Bonjour ! Je peux modifier ta lettre, ton CV adapté ou ton profil, et répondre à tes questions. Dis-moi ce que tu veux changer : je te propose les modifications, et tu choisis de les appliquer ou non."));
+    msgs.forEach((m, i) => {
+      const bloc = h('div', { class: 'message ' + (m.role === 'ia' ? 'ia' : 'moi') }, m.texte);
+      if (m.role === 'ia' && (m.actions || []).length) {
+        const zone = h('div', { class: 'actions-ia' });
+        m.actions.forEach((a, j) => {
+          const fait = (m.appliquees || []).indexOf(j) >= 0;
+          zone.appendChild(h('div', { class: 'action-ia' + (fait ? ' faite' : '') }, h('span', null, Core.decrireAction(a)),
+            fait ? h('span', { class: 'petit' }, '✓ Appliquée') : bouton('Appliquer', () => appliquerAction(m, j), { classe: 'principal petit-btn', id: 'appliquer-' + i + '-' + j })));
+        });
+        const restantes = m.actions.map((_, j) => j).filter(j => (m.appliquees || []).indexOf(j) < 0);
+        if (restantes.length > 1) zone.appendChild(bouton('Tout appliquer', () => restantes.forEach(j => appliquerAction(m, j, true)) || finAppliquer(), { classe: 'petit-btn' }));
+        bloc.appendChild(zone);
+      }
+      liste.appendChild(bloc);
+    });
+    if (etat.assistantOccupe) liste.appendChild(h('div', { class: 'message ia occupe', id: 'assistant-attente' }, 'Je réfléchis…'));
+    const champ = h('textarea', { id: 'message-assistant', rows: 2, placeholder: 'Ex. raccourcis ma lettre, insiste sur mon expérience client…' });
+    champ.value = etat.brouillonAssistant || '';
+    champ.oninput = () => { etat.brouillonAssistant = champ.value; };
+    const envoyer = () => envoyerAssistant(champ.value);
+    champ.addEventListener('keydown', (e) => { if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); envoyer(); } });
+    const idees = c && c.resultat ? ['Raccourcis ma lettre', 'Rends la lettre plus percutante', "Améliore l'accroche du CV", 'Quels points forts mettre en avant ?'] : ['Améliore mon accroche', 'Quelles compétences ajouter à mon profil ?', 'Corrige les fautes de mon profil'];
+    panneau = h('aside', { id: 'panneau-assistant', class: 'panneau-assistant', role: 'dialog', 'aria-label': 'Assistant' },
+      h('div', { class: 'assistant-tete' }, h('div', null, h('b', null, 'Assistant'), h('div', { class: 'petit' }, nomIA())),
+        h('div', { class: 'outils' }, msgs.length ? bouton('Effacer', () => { D.discussions[cleDiscussion()] = []; sauver(true); majAssistant(); }, { classe: 'petit-btn' }) : null,
+          bouton('✕', () => { etat.assistantOuvert = false; majAssistant(); }, { classe: 'petit-btn', titre: 'Fermer' }))),
+      h('div', { class: 'assistant-contexte petit' }, contexte),
+      liste,
+      h('div', { class: 'etiquettes idees' }, idees.map(t => bouton(t, () => envoyerAssistant(t), { classe: 'petit-btn' }))),
+      h('div', { class: 'assistant-saisie' }, champ, bouton('Envoyer', envoyer, { classe: 'principal', id: 'envoyer-assistant' })));
+    document.body.appendChild(panneau);
+    liste.scrollTop = liste.scrollHeight;
+  }
+  async function envoyerAssistant(texte) {
+    texte = String(texte || '').trim();
+    if (!texte || etat.assistantOccupe) return;
+    if (D.reglages.mode === 'api' && !AI.cleIA(D.reglages)) { notifier("Ajoute ta clé d'IA dans Réglages, ou choisis le mode « sans clé ».", 'erreur'); return; }
+    const msgs = discussion();
+    const candId = etat.vue === 'detail' ? etat.candId : null;
+    const ctx = Core.contexteAssistant(D, candId);
+    const prompt = Core.buildPromptAssistant(ctx, msgs, texte);
+    msgs.push({ role: 'moi', texte });
+    etat.brouillonAssistant = '';
+    etat.assistantOccupe = true;
+    majAssistant();
+    try {
+      const rep = await AI.tache(D.reglages, prompt, Core.SCHEMA_ASSISTANT, { titre: 'Assistant', maxTokens: 12000 });
+      msgs.push({ role: 'ia', texte: String(rep && rep.reponse || '(pas de réponse)'), actions: Array.isArray(rep && rep.actions) ? rep.actions.filter(a => a && a.type) : [], appliquees: [], candId });
+    } catch (e) {
+      msgs.push({ role: 'ia', texte: 'Désolé : ' + (e.message || e) });
+    } finally {
+      if (msgs.length > 40) msgs.splice(0, msgs.length - 40);
+      etat.assistantOccupe = false;
+      sauver(true);
+      majAssistant();
+    }
+  }
+  function appliquerAction(m, j, groupe) {
+    const ok = Core.appliquerActionAssistant(D, m.candId, m.actions[j]);
+    m.appliquees = (m.appliquees || []).concat(j);
+    if (!ok) notifier("Cette modification n'a pas pu être appliquée (élément introuvable ou déjà présent).", 'erreur');
+    if (!groupe) finAppliquer();
+  }
+  function finAppliquer() { sauver(true); rendre(); notifier('Modification appliquée.', 'ok'); }
   function lien(texte, action) {
     const a = h('a', { href: '#' }, texte);
     a.onclick = (e) => { e.preventDefault(); action(); };
@@ -252,6 +343,31 @@
       champ('Disponibilité', idt, 'disponibilite', { placeholder: 'ex. Immédiate' })),
       blocPhoto(p)));
 
+    const etatCorr = h('div', { class: 'etat-import', id: 'etat-correction' });
+    main.appendChild(carte('Orthographe et abréviations',
+      h('p', { class: 'petit' }, "Les abréviations de dates (« févr. » → « février »…) sont développées automatiquement. Pour corriger aussi les fautes d'orthographe de tout ton profil, demande une relecture par l'IA : chaque correction t'est montrée avant d'être appliquée."),
+      h('div', { class: 'ligne' }, bouton('Corriger les fautes de mon profil', async () => {
+        etatCorr.className = 'etat-import en-cours'; etatCorr.textContent = 'Relecture en cours… (environ 30 secondes)';
+        try {
+          const rep = await AI.tache(D.reglages, Core.buildCorrectionPrompt(D.profil), Core.SCHEMA_CORRECTION, { titre: 'Corriger les fautes', maxTokens: 12000 });
+          const corr = Core.comparerCorrections(D.profil, rep);
+          const sures = corr.filter(x => x.sur), douteuses = corr.filter(x => !x.sur);
+          etatCorr.textContent = '';
+          if (!corr.length) { etatCorr.className = 'etat-import ok'; etatCorr.textContent = 'Aucune faute trouvée.'; return; }
+          etatCorr.className = 'etat-import ok';
+          const choix = new Set(sures.map((_, i) => i));
+          etatCorr.appendChild(h('div', null, h('b', null, sures.length + ' correction(s) proposée(s)'), douteuses.length ? h('span', { class: 'petit' }, ' — ' + douteuses.length + ' écartée(s) car elles changeaient trop le texte') : null));
+          etatCorr.appendChild(h('ul', { class: 'liste-corrections' }, sures.map((x, i) => {
+            const cb = h('input', { type: 'checkbox', id: 'corr-' + i }); cb.checked = true;
+            cb.onchange = () => { if (cb.checked) choix.add(i); else choix.delete(i); };
+            return h('li', null, h('label', { class: 'case', for: 'corr-' + i }, cb, h('span', null, h('del', null, x.avant), ' → ', h('ins', null, x.apres))));
+          })));
+          etatCorr.appendChild(h('div', { class: 'ligne' }, bouton('Appliquer les corrections cochées', () => {
+            D.profil = Core.appliquerCorrections(D.profil, sures.filter((_, i) => choix.has(i)));
+            sauver(true); notifier(choix.size + ' correction(s) appliquée(s).', 'ok'); rendre();
+          }, { classe: 'principal', id: 'appliquer-corrections' })));
+        } catch (e) { etatCorr.className = 'etat-import erreur'; etatCorr.textContent = e.message || String(e); }
+      }, { id: 'btn-corriger' })), etatCorr));
     main.appendChild(carte('Accroche générale', h('p', { class: 'petit' }, 'Quelques phrases qui te présentent. Elle sera réécrite pour chaque offre.'), champ('Accroche', p, 'accroche', { zone: true, rows: 3, large: true, id: 'p-accroche' })));
 
     // Expériences
@@ -655,7 +771,7 @@
       try {
         const res = await AI.tache(D.reglages, Core.buildLettrePrompt(D.profil, c, texte, { longueurLettre: D.reglages.longueurLettre, ton: D.reglages.ton }), Core.SCHEMA_LETTRE, { titre: 'Améliorer la lettre', maxTokens: 8000 });
         if (res && typeof res.corps === 'string' && res.corps.trim()) {
-          r.lettre = { objet: String(res.objet || l.objet), corps: res.corps.trim() };
+          r.lettre = { objet: Core.developperAbreviations(String(res.objet || l.objet)), corps: Core.developperAbreviations(res.corps.trim()) };
           sauver(true); rendre();
           notifier('Lettre réécrite. Relis-la.', 'ok');
         } else etatIA.textContent = 'Réponse inutilisable, réessaie.';

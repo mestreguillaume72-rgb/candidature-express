@@ -5,7 +5,7 @@
 (function (root) {
   'use strict';
 
-  var VERSION = '0.7.0';
+  var VERSION = '0.8.0';
 
   var MODELES = [
     { id: 'claude-opus-5-5', nom: 'Claude Opus 5.5 (meilleure qualité)', entree: 4, sortie: 20 },
@@ -79,6 +79,24 @@
   }
 
   // Met n'importe quel objet « profil » (import IA, ancienne sauvegarde) au bon format.
+  // ---------- Abréviations développées automatiquement (sans IA) ----------
+  // Uniquement des abréviations sans ambiguïté (mois, jours, quelques mots courants).
+  var ABREVIATIONS = [
+    [/\bjanv\b\.?/gi, 'janvier'], [/\bf[ée]vr?\b\.?/gi, 'février'], [/\bavr\b\.?/gi, 'avril'], [/\bjuil\b\.?/gi, 'juillet'],
+    [/\bsept\b\.?(?=\s*(\d|$|[,;)\-–]))/gi, 'septembre'], [/\boct\b\.?(?=\s*(\d|$|[,;)\-–]))/gi, 'octobre'], [/\bnov\b\.?(?=\s*(\d|$|[,;)\-–]))/gi, 'novembre'], [/\bd[ée]c\b\.?(?=\s*(\d|$|[,;)\-–]))/gi, 'décembre'],
+    [/\baout\b(?=\s*(\d|$|[,;)\-–]))/gi, 'août'],
+    [/\blun\b\./gi, 'lundi'], [/\bmar\b\./gi, 'mardi'], [/\bmer\b\./gi, 'mercredi'], [/\bjeu\b\./gi, 'jeudi'], [/\bven\b\./gi, 'vendredi'], [/\bsam\b\./gi, 'samedi'], [/\bdim\b\./gi, 'dimanche'],
+    [/\bst[ée]\.?(?=\s)/gi, 'société'], [/\bd[ée]p(ar)?t\b\.?(?=\s|$)/gi, 'département'], [/\benv\b\.(?=\s*\d)/gi, 'environ'],
+    [/\bauj\b\.?/gi, "aujourd'hui"], [/\baujourd hui\b/gi, "aujourd'hui"], [/\bqqn\b/gi, "quelqu'un"], [/\bqqch\b/gi, 'quelque chose'], [/\bpdt\b/gi, 'pendant'], [/\bds\b(?=\s+(le|la|les|l'|un|une)\b)/gi, 'dans']
+  ];
+  function garderCasse(modele, mot) { return modele && modele[0] === modele[0].toUpperCase() && modele[0] !== modele[0].toLowerCase() ? mot[0].toUpperCase() + mot.slice(1) : mot; }
+  function developperAbreviations(t) {
+    if (typeof t !== 'string' || !t) return t;
+    var out = t;
+    ABREVIATIONS.forEach(function (a) { out = out.replace(a[0], function (m) { return garderCasse(m, a[1]); }); });
+    return out;
+  }
+
   function normalizeProfil(p, garderIds) {
     p = p && typeof p === 'object' ? p : {};
     var e = emptyProfil();
@@ -115,6 +133,14 @@
       return { id: id(x, 'proj'), titre: str(x.titre), description: str(x.description), date: str(x.date) };
     }).filter(function (x) { return x.titre || x.description; });
     e.interets = strList(p.interets);
+    // Abréviations développées partout où la personne écrit du texte.
+    var D = developperAbreviations;
+    e.accroche = D(e.accroche);
+    e.experiences.forEach(function (x) { x.debut = D(x.debut); x.fin = D(x.fin); x.poste = D(x.poste); x.missions = x.missions.map(D); });
+    e.formations.forEach(function (x) { x.debut = D(x.debut); x.fin = D(x.fin); x.details = D(x.details); });
+    e.certifications.forEach(function (x) { x.date = D(x.date); });
+    e.projets.forEach(function (x) { x.date = D(x.date); x.description = D(x.description); });
+    ['disponibilite', 'mobilite'].forEach(function (k) { e.identite[k] = D(e.identite[k]); });
     return e;
   }
 
@@ -244,6 +270,7 @@
       '- Une information absente = chaîne vide "" (ou liste vide).',
       '- Dates : garde le format du CV (ex. "03/2021", "2021"). Poste actuel : enCours = true et fin = "".',
       '- missions : une phrase courte par élément, telles qu\'écrites dans le CV.',
+      '- Corrige au passage les fautes d\'orthographe et de frappe évidentes, et écris les mots en entier au lieu des abréviations (ex. « févr. » → « février », « sté » → « société »), sans rien changer au sens ni aux faits.',
       '- competences.categorie : "logiciel" pour les outils et logiciels, "savoir-etre" pour les qualités humaines, sinon "technique".',
       '- titre : le titre ou métier affiché en haut du CV s\'il existe.',
       '',
@@ -278,6 +305,7 @@
       'RÈGLE N°1 — HONNÊTETÉ ABSOLUE :',
       "- N'invente AUCUN fait : ni expérience, ni diplôme, ni compétence, ni outil, ni chiffre, ni date, ni employeur.",
       '- Tu peux reformuler les missions avec le vocabulaire de l\'offre UNIQUEMENT si le sens reste vrai.',
+      '- Orthographe et grammaire impeccables ; mots écrits en entier, sans abréviations (« février » et non « févr. »).',
       '- Ce qui manque au profil va dans competencesManquantes et suggestions, JAMAIS dans le CV ni la lettre.',
       '',
       'LE CV DOIT TENIR SUR UNE PAGE A4 :',
@@ -383,7 +411,7 @@
       vues[x.id] = true;
       return true;
     }).slice(0, LIMITES.experiences).map(function (x) {
-      var m = strList(x.missions).slice(0, LIMITES.missions).map(function (t) { return couper(t, 160); });
+      var m = strList(x.missions).slice(0, LIMITES.missions).map(function (t) { return couper(developperAbreviations(t), 160); });
       if (!m.length) m = connues[x.id].missions.slice(0, 2);
       return { id: x.id, inclus: true, missions: m };
     });
@@ -538,6 +566,151 @@
     });
   }
 
+  // ---------- Correction des fautes du profil (par l'IA, avec contrôle) ----------
+  // On envoie les textes avec un chemin ; l'IA renvoie les mêmes chemins corrigés.
+  function textesProfil(p) {
+    var t = [];
+    var ajouter = function (chemin, v) { if (str(v)) t.push({ chemin: chemin, texte: str(v) }); };
+    ajouter('identite.titre', p.identite.titre); ajouter('accroche', p.accroche);
+    p.experiences.forEach(function (x, i) { ajouter('experiences.' + i + '.poste', x.poste); x.missions.forEach(function (m, j) { ajouter('experiences.' + i + '.missions.' + j, m); }); });
+    p.formations.forEach(function (x, i) { ajouter('formations.' + i + '.diplome', x.diplome); ajouter('formations.' + i + '.details', x.details); });
+    p.competences.forEach(function (x, i) { ajouter('competences.' + i + '.nom', x.nom); });
+    p.projets.forEach(function (x, i) { ajouter('projets.' + i + '.titre', x.titre); ajouter('projets.' + i + '.description', x.description); });
+    p.interets.forEach(function (x, i) { ajouter('interets.' + i, x); });
+    return t;
+  }
+  var SCHEMA_CORRECTION = { type: 'object', additionalProperties: false, required: ['corrections'], properties: { corrections: { type: 'array', items: { type: 'object', additionalProperties: false, required: ['chemin', 'texte'], properties: { chemin: { type: 'string' }, texte: { type: 'string' } } } } } };
+  function buildCorrectionPrompt(profil) {
+    return [
+      "Corrige l'orthographe, la grammaire, la ponctuation et les fautes de frappe de ces textes de CV, en français.",
+      "Écris aussi en entier les abréviations (ex. « févr. » → « février », « sté » → « société », « resp. » → « responsable »).",
+      "RÈGLES : ne change NI le sens, NI les faits, NI les chiffres, NI les noms propres (entreprises, logiciels, écoles). Ne reformule pas, n'ajoute rien. Les sigles connus (BTS, CDI, SST, CACES, Excel…) restent tels quels.",
+      "Renvoie UNIQUEMENT les textes qui changent, avec le même « chemin ».",
+      'TEXTES : ' + JSON.stringify(textesProfil(profil)),
+      'Réponds UNIQUEMENT avec un objet JSON : {"corrections":[{"chemin":"","texte":""}]}'
+    ].join('\n');
+  }
+  // Distance d'édition (pour refuser une « correction » qui changerait trop le texte).
+  function distance(a, b) {
+    var m = a.length, n = b.length, d = [], i, j;
+    for (i = 0; i <= n; i++) d[i] = i;
+    for (i = 1; i <= m; i++) { var prec = d[0]; d[0] = i; for (j = 1; j <= n; j++) { var t = d[j]; d[j] = Math.min(d[j] + 1, d[j - 1] + 1, prec + (a[i - 1] === b[j - 1] ? 0 : 1)); prec = t; } }
+    return d[n];
+  }
+  function comparerCorrections(profil, reponse) {
+    var avant = {};
+    textesProfil(profil).forEach(function (x) { avant[x.chemin] = x.texte; });
+    var out = [];
+    ((reponse && reponse.corrections) || []).forEach(function (c) {
+      var a = avant[c.chemin], b = str(c.texte);
+      if (!a || !b || a === b) return;
+      var ecart = distance(a.toLowerCase(), b.toLowerCase()) / Math.max(a.length, 1);
+      var chiffresA = (a.match(/\d+/g) || []).join(','), chiffresB = (b.match(/\d+/g) || []).join(',');
+      out.push({ chemin: c.chemin, avant: a, apres: b, sur: ecart <= 0.35 && chiffresA === chiffresB });
+    });
+    return out;
+  }
+  function appliquerCorrections(profil, corrections) {
+    var p = JSON.parse(JSON.stringify(profil));
+    (corrections || []).forEach(function (c) {
+      var parts = c.chemin.split('.'), o = p;
+      for (var i = 0; i < parts.length - 1; i++) { o = o[/^\d+$/.test(parts[i]) ? Number(parts[i]) : parts[i]]; if (!o) return; }
+      var k = parts[parts.length - 1];
+      o[/^\d+$/.test(k) ? Number(k) : k] = c.apres;
+    });
+    return p;
+  }
+
+  // ---------- Assistant (discussion avec l'IA, modifications proposées) ----------
+  var TYPES_ACTIONS = ['lettre_objet', 'lettre_corps', 'cv_titre', 'cv_accroche', 'cv_missions', 'profil_titre', 'profil_accroche', 'profil_competence', 'profil_mission', 'profil_interet'];
+  var SCHEMA_ASSISTANT = {
+    type: 'object', additionalProperties: false, required: ['reponse', 'actions'],
+    properties: {
+      reponse: { type: 'string' },
+      actions: { type: 'array', items: { type: 'object', additionalProperties: false, required: ['type', 'cible', 'valeur', 'liste'], properties: { type: { type: 'string', enum: TYPES_ACTIONS }, cible: { type: 'string' }, valeur: { type: 'string' }, liste: { type: 'array', items: { type: 'string' } } } } }
+    }
+  };
+
+  function contexteAssistant(D, candId) {
+    var profil = JSON.parse(JSON.stringify(D.profil)); delete profil.photo;
+    var ctx = { profil: profil };
+    var c = candId && (D.candidatures || []).filter(function (x) { return x.id === candId; })[0];
+    if (c && c.resultat) {
+      var cv = resolveCV(D.profil, c.resultat.cv);
+      ctx.candidature = {
+        poste: c.poste, entreprise: c.entreprise, reference: c.resultat.reference || '',
+        offre: String(c.texteOffre || '').slice(0, 6000),
+        cv: { titre: cv.titre, accroche: cv.accroche, experiences: cv.experiences.map(function (e) { return { id: e.id, poste: e.poste, entreprise: e.entreprise, missions: e.missions }; }) },
+        lettre: c.resultat.lettre
+      };
+    }
+    return ctx;
+  }
+
+  function buildPromptAssistant(ctx, historique, message) {
+    var avecCand = !!ctx.candidature;
+    return [
+      "Tu es l'assistant de l'application Candidature Express. Tu aides une personne en recherche d'emploi à améliorer son CV, sa lettre de motivation et son profil, et tu réponds à ses questions. Tu parles français, tu tutoies, tu es clair et concret.",
+      'RÈGLES :',
+      "- N'invente jamais de fait (expérience, diplôme, chiffre, compétence). Tu ne peux ajouter au profil que ce que la personne t'a dit elle-même dans cette discussion.",
+      "- Quand la personne demande une modification, propose-la dans « actions » (elle sera appliquée seulement si elle clique « Appliquer ») et explique-la en une ou deux phrases dans « reponse ».",
+      "- Orthographe impeccable, mots écrits en entier (pas d'abréviations).",
+      'ACTIONS POSSIBLES (type → champs utilisés) :',
+      avecCand ? '- lettre_objet → valeur ; lettre_corps → valeur (lettre complète : formule d\'appel, paragraphes séparés par une ligne vide, formule de politesse, sans en-tête ni signature)' : '- (pas de candidature ouverte : pas d\'actions sur la lettre ou le CV adapté)',
+      avecCand ? '- cv_titre → valeur ; cv_accroche → valeur ; cv_missions → cible = id de l\'expérience du CV, liste = missions (4 maximum, 130 caractères maximum chacune)' : '',
+      '- profil_titre → valeur ; profil_accroche → valeur ; profil_competence → valeur = compétence, cible = "technique", "logiciel" ou "savoir-etre" ; profil_mission → cible = id de l\'expérience du profil, valeur = mission ; profil_interet → valeur',
+      "- Pour une simple question, actions = [].",
+      'CONTEXTE (JSON) : ' + JSON.stringify(ctx),
+      'DISCUSSION :',
+      (historique || []).slice(-12).map(function (m) { return (m.role === 'ia' ? 'Assistant : ' : 'Personne : ') + m.texte; }).join('\n'),
+      'Personne : ' + message,
+      'Réponds UNIQUEMENT avec un objet JSON : {"reponse":"","actions":[{"type":"","cible":"","valeur":"","liste":[]}]}'
+    ].filter(Boolean).join('\n');
+  }
+
+  function decrireAction(a) {
+    var court = function (t) { t = str(t); return t.length > 90 ? t.slice(0, 88) + '…' : t; };
+    return ({
+      lettre_objet: 'Objet de la lettre → « ' + court(a.valeur) + ' »', lettre_corps: 'Remplacer le texte de la lettre',
+      cv_titre: 'Titre du CV → « ' + court(a.valeur) + ' »', cv_accroche: 'Accroche du CV → « ' + court(a.valeur) + ' »',
+      cv_missions: 'Missions de l\'expérience sur le CV (' + (a.liste || []).length + ')', profil_titre: 'Titre du profil → « ' + court(a.valeur) + ' »',
+      profil_accroche: 'Accroche du profil → « ' + court(a.valeur) + ' »', profil_competence: 'Ajouter la compétence « ' + court(a.valeur) + ' »',
+      profil_mission: 'Ajouter la mission « ' + court(a.valeur) + ' »', profil_interet: 'Ajouter le centre d\'intérêt « ' + court(a.valeur) + ' »'
+    })[a.type] || a.type;
+  }
+
+  // Applique une action proposée par l'assistant. Renvoie true si appliquée.
+  function appliquerActionAssistant(D, candId, a) {
+    if (!a || TYPES_ACTIONS.indexOf(a.type) < 0) return false;
+    var p = D.profil, v = developperAbreviations(str(a.valeur));
+    var c = candId && (D.candidatures || []).filter(function (x) { return x.id === candId; })[0];
+    var r = c && c.resultat;
+    switch (a.type) {
+      case 'lettre_objet': if (!r || !v) return false; r.lettre.objet = v; return true;
+      case 'lettre_corps': if (!r || !v) return false; r.lettre.corps = v; return true;
+      case 'cv_titre': if (!r || !v) return false; r.cv.titre = couper(v, 80); return true;
+      case 'cv_accroche': if (!r || !v) return false; r.cv.accroche = couper(v, 420); return true;
+      case 'cv_missions':
+        if (!r) return false;
+        var e = r.cv.experiences.filter(function (x) { return x.id === a.cible; })[0];
+        if (!e) return false;
+        e.missions = strList(a.liste).slice(0, LIMITES.missions).map(function (t) { return couper(developperAbreviations(t), 160); });
+        return true;
+      case 'profil_titre': if (!v) return false; p.identite.titre = v; return true;
+      case 'profil_accroche': if (!v) return false; p.accroche = v; return true;
+      case 'profil_competence':
+        if (!v || p.competences.some(function (x) { return x.nom.toLowerCase() === v.toLowerCase(); })) return false;
+        p.competences.push({ id: uid('comp'), nom: v, categorie: ['technique', 'logiciel', 'savoir-etre'].indexOf(a.cible) >= 0 ? a.cible : 'technique' }); return true;
+      case 'profil_mission':
+        var x = p.experiences.filter(function (y) { return y.id === a.cible; })[0];
+        if (!x || !v) return false; x.missions.push(v); return true;
+      case 'profil_interet':
+        if (!v || p.interets.some(function (y) { return y.toLowerCase() === v.toLowerCase(); })) return false;
+        p.interets.push(v); return true;
+    }
+    return false;
+  }
+
   // ---------- Sites d'offres d'emploi en France ----------
   // lecture : « bonne » = page publique généralement lisible ; « variable » = parfois bloquée ;
   // « difficile » = souvent bloquée ou réservée aux connectés (coller le texte).
@@ -620,7 +793,7 @@
     buildLettrePrompt: buildLettrePrompt, applyGeneration: applyGeneration, cvComplet: cvComplet, resolveCV: resolveCV,
     periode: periode, todayISO: todayISO, addDays: addDays, dateLongue: dateLongue, dateCourte: dateCourte,
     relanceAFaire: relanceAFaire, marquerEnvoyee: marquerEnvoyee, nomStatut: nomStatut, toCSV: toCSV,
-    estimerCout: estimerCout, referenceOffre: referenceOffre, objetLettre: objetLettre, nomFichier: nomFichier, extraireUrls: extraireUrls
+    estimerCout: estimerCout, SCHEMA_ASSISTANT: SCHEMA_ASSISTANT, contexteAssistant: contexteAssistant, buildPromptAssistant: buildPromptAssistant, decrireAction: decrireAction, appliquerActionAssistant: appliquerActionAssistant, developperAbreviations: developperAbreviations, buildCorrectionPrompt: buildCorrectionPrompt, comparerCorrections: comparerCorrections, appliquerCorrections: appliquerCorrections, SCHEMA_CORRECTION: SCHEMA_CORRECTION, referenceOffre: referenceOffre, objetLettre: objetLettre, nomFichier: nomFichier, extraireUrls: extraireUrls
   };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   else root.CECore = api;

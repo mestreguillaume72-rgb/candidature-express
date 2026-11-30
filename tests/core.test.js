@@ -212,3 +212,61 @@ test('référence de l’offre (lien ou texte) et objet de la lettre', () => {
   const r2 = Core.applyGeneration(p, { poste: 'Vendeur', reference: 'REF-99', lettre: { objet: '', corps: 'x' } }, { texteOffre: 'Offre…' });
   assert.equal(r2.lettre.objet, "Réponse à l'annonce n° REF-99 concernant le poste de Vendeur");
 });
+
+test('abréviations développées automatiquement (dates, mots courants)', () => {
+  const D = Core.developperAbreviations;
+  assert.equal(D('févr. 2021'), 'février 2021');
+  assert.equal(D('Janv. 2019 - déc. 2020'), 'Janvier 2019 - décembre 2020');
+  assert.equal(D('sept 2018'), 'septembre 2018');
+  assert.equal(D('Sté Dupont'), 'Société Dupont');
+  assert.equal(D('env. 30 clients'), 'environ 30 clients');
+  assert.equal(D('Assistante commerciale'), 'Assistante commerciale', 'rien à changer');
+  assert.equal(D('Logiciel Octave'), 'Logiciel Octave', 'pas de faux positif');
+  const p = Core.normalizeProfil({ experiences: [{ poste: 'Vendeuse', debut: 'févr. 2021', fin: 'oct. 2022', missions: ['Suivi de 50 clients depuis janv. 2022'] }] }, false);
+  assert.equal(p.experiences[0].debut, 'février 2021');
+  assert.equal(p.experiences[0].fin, 'octobre 2022');
+  assert.match(p.experiences[0].missions[0], /janvier 2022/);
+});
+
+test('correction des fautes : seules les corrections sûres sont proposées', () => {
+  const p = Core.normalizeProfil({ accroche: 'Assistante comerciale rigoureuse', experiences: [{ id: 'e1', poste: 'Vendeuse', missions: ['Gestion de 120 compte clients', 'Accueil'] }] }, true);
+  const prompt = Core.buildCorrectionPrompt(p);
+  assert.match(prompt, /experiences\.0\.missions\.0/);
+  const corr = Core.comparerCorrections(p, { corrections: [
+    { chemin: 'accroche', texte: 'Assistante commerciale rigoureuse' },
+    { chemin: 'experiences.0.missions.0', texte: 'Gestion de 150 comptes clients' },
+    { chemin: 'experiences.0.missions.1', texte: 'Accueil et conseil de la clientèle en magasin' },
+    { chemin: 'inexistant', texte: 'x' }
+  ] });
+  assert.deepEqual(corr.map(c => [c.chemin, c.sur]), [['accroche', true], ['experiences.0.missions.0', false], ['experiences.0.missions.1', false]]);
+  const p2 = Core.appliquerCorrections(p, corr.filter(c => c.sur));
+  assert.equal(p2.accroche, 'Assistante commerciale rigoureuse');
+  assert.equal(p2.experiences[0].missions[0], 'Gestion de 120 compte clients', 'chiffre modifié = refusé');
+  assert.equal(p.accroche, 'Assistante comerciale rigoureuse', "l'original n'est pas modifié");
+});
+
+test('assistant : contexte, consigne honnête et actions appliquées', () => {
+  const D = { profil: Core.normalizeProfil({ identite: { titre: 'Vendeuse' }, experiences: [{ id: 'e1', poste: 'Vendeuse', entreprise: 'X', missions: ['Accueil'] }], competences: [{ id: 'c1', nom: 'Excel', categorie: 'logiciel' }] }, true), candidatures: [] };
+  const c = { id: 'k1', poste: 'Conseillère', entreprise: 'ACME', texteOffre: 'Offre ACME', resultat: Core.applyGeneration(D.profil, { poste: 'Conseillère', experiences: [{ id: 'e1', missions: ['Accueil client'] }], lettre: { objet: 'O', corps: 'C' } }, {}) };
+  D.candidatures.push(c);
+  const ctx = Core.contexteAssistant(D, 'k1');
+  assert.equal(ctx.candidature.entreprise, 'ACME');
+  assert.ok(!('photo' in ctx.profil));
+  const pr = Core.buildPromptAssistant(ctx, [{ role: 'moi', texte: 'Bonjour' }, { role: 'ia', texte: 'Salut' }], 'Raccourcis ma lettre');
+  assert.match(pr, /N'invente jamais de fait/);
+  assert.match(pr, /Personne : Raccourcis ma lettre/);
+  assert.match(pr, /lettre_corps/);
+  assert.ok(!/lettre_corps/.test(Core.buildPromptAssistant(Core.contexteAssistant(D, null), [], 'x')), 'sans candidature : pas d’action lettre');
+  const ok = (a) => Core.appliquerActionAssistant(D, 'k1', a);
+  assert.ok(ok({ type: 'lettre_objet', valeur: 'Nouvel objet' }));
+  assert.ok(ok({ type: 'lettre_corps', valeur: 'Madame,\n\nTexte depuis févr. 2021.' }));
+  assert.match(c.resultat.lettre.corps, /février 2021/, 'abréviations développées');
+  assert.ok(ok({ type: 'cv_missions', cible: 'e1', liste: ['Accueil', 'Conseil', 'Vente', 'Caisse', 'Trop'] }));
+  assert.equal(c.resultat.cv.experiences[0].missions.length, 4);
+  assert.ok(!ok({ type: 'cv_missions', cible: 'inconnue', liste: ['x'] }));
+  assert.ok(ok({ type: 'profil_competence', valeur: 'SAP', cible: 'logiciel' }));
+  assert.ok(!ok({ type: 'profil_competence', valeur: 'excel' }), 'déjà présente');
+  assert.ok(ok({ type: 'profil_mission', cible: 'e1', valeur: 'Inventaire mensuel' }));
+  assert.ok(!ok({ type: 'supprimer_tout' }), 'action inconnue refusée');
+  assert.equal(Core.decrireAction({ type: 'profil_competence', valeur: 'SAP' }), 'Ajouter la compétence « SAP »');
+});

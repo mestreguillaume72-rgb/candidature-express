@@ -380,6 +380,58 @@ function reponseApi(obj) {
   assert.match(await page.textContent('#veille-bilan'), /— 0 nouvelle/);
   etape('Candidature depuis une offre + 2e passage sans doublon OK');
 
+  // Abréviations développées automatiquement, relecture des fautes, assistant
+  await page.click('#nav-profil');
+  await page.fill('#exp-debut-0', 'févr. 2021');
+  await page.waitForTimeout(400);
+  await page.reload();
+  await page.waitForSelector('#nav-profil');
+  await page.click('#nav-profil');
+  assert.equal(await page.inputValue('#exp-debut-0'), 'février 2021');
+  const accrocheAvant = await page.inputValue('#p-accroche');
+  prochaine = () => reponseApi({ corrections: [
+    { chemin: 'accroche', texte: accrocheAvant.replace('rigoureuse', 'très rigoureuse') },
+    { chemin: 'experiences.0.missions.0', texte: 'Gestion de 999 comptes clients' }
+  ] });
+  await page.click('#btn-corriger');
+  await page.waitForSelector('#appliquer-corrections');
+  assert.equal(await page.locator('.liste-corrections li').count(), 1, 'la correction qui change un chiffre est écartée');
+  await page.click('#appliquer-corrections');
+  await page.waitForFunction(() => /très rigoureuse/.test(document.querySelector('#p-accroche').value));
+  etape('Abréviations développées, relecture des fautes contrôlée OK');
+
+  await page.click('#nav-candidatures');
+  await page.locator('#liste-cand .cand', { hasText: 'ACME Services' }).locator('text=Ouvrir').click();
+  await page.waitForSelector('#indicateur-page');
+  const idExp = await page.evaluate(() => CEApp.donnees().candidatures.find(c => c.entreprise === 'ACME Services').resultat.cv.experiences[0].id);
+  await page.click('#btn-assistant');
+  await page.waitForSelector('#panneau-assistant');
+  assert.match(await page.textContent('.assistant-contexte'), /ACME Services/);
+  prochaine = () => reponseApi({ reponse: "Voici une lettre plus courte et une accroche plus percutante. J'ajoute aussi la compétence que tu m'as citée.", actions: [
+    { type: 'lettre_corps', cible: '', valeur: 'Madame, Monsieur,\n\nLettre raccourcie par l\'assistant.\n\nCordialement.', liste: [] },
+    { type: 'cv_accroche', cible: '', valeur: 'Six ans de relation client, prête à rejoindre ACME.', liste: [] },
+    { type: 'cv_missions', cible: idExp, liste: ['Suivi de 120 comptes clients', 'Relances et devis'], valeur: '' },
+    { type: 'profil_competence', cible: 'logiciel', valeur: 'SAP', liste: [] }
+  ] });
+  const nA = requetes.length;
+  await page.fill('#message-assistant', "Raccourcis ma lettre. J'ai aussi utilisé SAP chez Rhône Distribution.");
+  await page.click('#envoyer-assistant');
+  await page.waitForSelector('.actions-ia');
+  const promptA = requetes[nA].corps.messages[0].content;
+  assert.match(promptA, /CONTEXTE \(JSON\)/);
+  assert.match(promptA, /ACME Services/);
+  assert.match(promptA, /J'ai aussi utilisé SAP/);
+  assert.equal(await page.locator('.action-ia').count(), 4);
+  await page.click('text=Tout appliquer');
+  await page.waitForFunction(() => /Lettre raccourcie/.test(JSON.stringify(CEApp.donnees().candidatures)));
+  const apres = await page.evaluate(() => { const D = CEApp.donnees(); const c = D.candidatures.find(x => x.entreprise === 'ACME Services'); return { accroche: c.resultat.cv.accroche, missions: c.resultat.cv.experiences[0].missions, sap: D.profil.competences.some(x => x.nom === 'SAP') }; });
+  assert.match(apres.accroche, /prête à rejoindre ACME/);
+  assert.deepEqual(apres.missions, ['Suivi de 120 comptes clients', 'Relances et devis']);
+  assert.ok(apres.sap);
+  await page.screenshot({ path: path.join(CAPTURES, '11-assistant.png') });
+  await page.click('#panneau-assistant >> text=✕');
+  etape('Assistant : contexte de la candidature, modifications proposées puis appliquées OK');
+
   // Autre IA : ChatGPT (OpenAI) avec liste des modèles, JSON, et garde-fou sur les liens
   const appelsOpenAI = [];
   await page.route('https://api.openai.com/**', async (route) => {
