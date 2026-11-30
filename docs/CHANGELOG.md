@@ -1,5 +1,14 @@
 # Journal des versions
 
+## 1.0.0 — design « haut de gamme » (étape 08)
+- Police Inter intégrée (même rendu sur Mac et Windows, chiffres alignés).
+- Mode sombre complet (Réglages → Apparence : clair, sombre ou automatique).
+- Cartes en verre dépoli sur fond en dégradés doux ; apparition animée des blocs ; chiffres
+  animés sur l'accueil ; reflet sur les boutons principaux ; indicateur lumineux du menu actif.
+- Pastilles colorées aux initiales des entreprises (offres, candidatures) ; carte profil
+  (photo ou initiales, titre, % rempli) en bas de la barre latérale.
+- Accueil : graphique « Ton activité cette semaine » (candidatures préparées et envoyées).
+
 ## 0.9.2 — intitulés, pages multiples, adresses collées (étape 08)
 - Correction majeure : une recherche sans « Intitulés recherchés » n'interrogeait aucun site
   (Indeed, LinkedIn, France Travail…). Les postes du CV sont désormais utilisés à la place,

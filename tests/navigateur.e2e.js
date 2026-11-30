@@ -508,6 +508,18 @@ function reponseApi(obj) {
   await page.click('#nav-reglages');
   await page.selectOption('#fournisseur', 'claude');
 
+  // Thème sombre, graphique de la semaine, carte profil
+  await page.click('#nav-reglages');
+  await page.selectOption('#theme', 'sombre');
+  assert.equal(await page.evaluate(() => document.documentElement.dataset.theme), 'sombre');
+  await page.click('#nav-accueil');
+  assert.equal(await page.locator('#graphe-semaine .colonne-jour').count(), 7);
+  await page.click('#carte-profil');
+  assert.ok(await page.isVisible('#p-prenom'), 'la carte profil mène au profil');
+  await page.click('#nav-reglages');
+  await page.selectOption('#theme', 'clair');
+  etape('Thème sombre, activité de la semaine, carte profil OK');
+
   // Persistance après rechargement
   await page.reload();
   await page.waitForSelector('#nav-suivi');

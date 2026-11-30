@@ -106,6 +106,6 @@ Le dépôt ne contient aucune donnée personnelle ni clé : tes CV et ta clé re
 - La version Word du CV est plus simple que le PDF et peut dépasser légèrement une page.
 
 ## Pour les développeurs
-- HTML + JavaScript sans étape de construction ; bibliothèques dans `app/vendor/` (SDK Anthropic Apache-2.0, pdf.js Apache-2.0, mammoth BSD-2, docx MIT, Tesseract.js et données françaises Apache-2.0 dans `app/vendor/ocr/`).
+- HTML + JavaScript sans étape de construction ; bibliothèques dans `app/vendor/` (SDK Anthropic Apache-2.0, pdf.js Apache-2.0, mammoth BSD-2, docx MIT, Tesseract.js et données françaises Apache-2.0 dans `app/vendor/ocr/`, police Inter OFL-1.1 dans `app/vendor/polices/`).
 - Vérifications : `bash scripts/verifier.sh` (tests unitaires, contrôle de secrets, test navigateur si Playwright est présent, test du logiciel si Electron est installé dans `desktop/`).
 - Logiciel : `desktop/` (Electron **43**, dernière version compatible macOS 12 — ne pas monter à 44+ sans abandonner Monterey). Fabriqué par GitHub Actions (`.github/workflows/logiciel.yml`) sur macOS et Windows ; publication d'une Release à chaque mise à jour de `main`.

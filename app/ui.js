@@ -181,9 +181,33 @@
   }
 
   // ---------- Rendu général ----------
+  function appliquerTheme() {
+    const t = D.reglages.theme || 'clair';
+    const sombre = t === 'sombre' || (t === 'auto' && root.matchMedia && root.matchMedia('(prefers-color-scheme: dark)').matches);
+    document.documentElement.dataset.theme = sombre ? 'sombre' : 'clair';
+  }
+  // Pastille ronde avec initiales (entreprise, personne), couleur stable selon le nom.
+  function pastilleNom(nom, classe) {
+    const n = String(nom || '?').trim();
+    const ini = (n.match(/[A-Za-zÀ-ÿ0-9]+/g) || ['?']).slice(0, 2).map(m => m[0].toUpperCase()).join('');
+    let x = 0; for (let i = 0; i < n.length; i++) x = (x * 31 + n.charCodeAt(i)) >>> 0;
+    return h('span', { class: 'pastille-nom ' + (classe || ''), style: '--teinte:' + (x % 360), 'aria-hidden': 'true' }, ini);
+  }
+  function animerChiffres(racine) {
+    if (root.matchMedia && root.matchMedia('(prefers-reduced-motion: reduce)').matches) return;
+    racine.querySelectorAll('[data-compte]').forEach(el => {
+      const fin = Number(el.dataset.compte) || 0, suffixe = el.dataset.suffixe || '';
+      if (!fin) return;
+      const t0 = performance.now(), duree = 700;
+      const pas = (t) => { const p = Math.min(1, (t - t0) / duree); el.textContent = Math.round(fin * (1 - Math.pow(1 - p, 3))) + suffixe; if (p < 1) requestAnimationFrame(pas); };
+      requestAnimationFrame(pas);
+    });
+  }
+
   function rendre() {
     const app = document.getElementById('app');
     app.textContent = '';
+    appliquerTheme();
     if (!D.veille || !Array.isArray(D.veille.recherches)) D.veille = V.migrerVeille(D.veille);
     const nav = [['accueil', 'Accueil'], ['profil', 'Profil'], ['veille', 'Offres'], ['candidatures', 'Candidatures'], ['suivi', 'Suivi'], ['reglages', 'Réglages']];
     const nbNouvelles = D.veille.offres.filter(o => o.statut === 'nouvelle').length;
@@ -195,14 +219,24 @@
         const b = h('button', { type: 'button', class: 'onglet-nav' + ((etat.vue === v || (v === 'candidatures' && etat.vue === 'detail')) ? ' actif' : ''), id: 'nav-' + v }, icone(v), h('span', null, t), v === 'suivi' && aRelancer ? h('span', { class: 'pastille' }, String(aRelancer)) : null, v === 'veille' && nbNouvelles ? h('span', { class: 'pastille', id: 'pastille-veille' }, String(nbNouvelles)) : null);
         b.onclick = () => aller(v);
         return b;
-      }))));
+      })),
+      (() => {
+        const c = Core.completude(D.profil), idt = D.profil.identite;
+        const nom = [idt.prenom, idt.nom].filter(Boolean).join(' ') || 'Mon profil';
+        const carteP = h('button', { type: 'button', class: 'carte-profil', id: 'carte-profil' },
+          D.profil.photo ? h('img', { src: D.profil.photo, alt: '', class: 'pastille-nom photo' }) : pastilleNom(nom, 'grande'),
+          h('span', { class: 'carte-profil-texte' }, h('b', null, nom), h('span', null, (idt.titre || 'Complète ton profil') + ' · ' + c.pourcent + ' %'), h('span', { class: 'jauge mini' }, h('span', { style: 'width:' + c.pourcent + '%' }))));
+        carteP.onclick = () => aller('profil');
+        return carteP;
+      })()));
     if (D.reglages.mode === 'api' && !AI.cleIA(D.reglages)) {
       app.appendChild(h('div', { class: 'bandeau' }, 'Aucune clé API : ajoute-la dans ', lien('Réglages', () => aller('reglages')), ', ou choisis le mode « sans clé » (copier-coller dans ChatGPT ou Claude).'));
     }
-    const main = h('main', { class: 'contenu' });
+    const main = h('main', { class: 'contenu', 'data-vue': etat.vue });
     app.appendChild(main);
     ({ accueil: vueAccueil, profil: vueProfil, veille: vueVeille, candidatures: vueCandidatures, detail: vueDetail, suivi: vueSuivi, reglages: vueReglages }[etat.vue] || vueProfil)(main);
     majAssistant();
+    animerChiffres(main);
   }
 
   // ---------- Assistant : discuter avec l'IA ----------
@@ -319,7 +353,8 @@
       h('div', { class: 'anneau', style: '--p:' + c.pourcent, title: 'Profil rempli à ' + c.pourcent + ' %' },
         h('div', { class: 'anneau-centre' }, h('b', null, c.pourcent + ' %'), h('span', null, 'profil')))));
     const tuile = (cls, ic, titre, chiffre, detail, vue, id) => {
-      const b = h('button', { type: 'button', class: 'tuile ' + cls, id }, h('span', { class: 'tuile-titre' }, h('span', { class: 'tuile-icone' }, icone(ic)), titre), h('span', { class: 'chiffre' }, chiffre), detail);
+      const m = /^(\d+)(.*)$/.exec(String(chiffre));
+      const b = h('button', { type: 'button', class: 'tuile ' + cls, id }, h('span', { class: 'tuile-titre' }, h('span', { class: 'tuile-icone' }, icone(ic)), titre), h('span', { class: 'chiffre', 'data-compte': m ? m[1] : null, 'data-suffixe': m ? m[2] : null }, chiffre), detail);
       b.onclick = () => aller(vue);
       return b;
     };
@@ -340,6 +375,21 @@
       h('ol', { class: 'etapes-accueil' }, etapes.map(([fait, texte, vue], i) => h('li', { class: fait ? 'fait' : '' },
         h('span', { class: 'puce' }, fait ? '✓' : String(i + 1)), h('span', null, texte),
         !fait && i === prochaine ? bouton('Y aller', () => aller(vue), { classe: 'principal petit-btn' }) : null)))));
+    // Activité des 7 derniers jours (candidatures préparées et envoyées)
+    const jours = [];
+    for (let i = 6; i >= 0; i--) jours.push(Core.addDays(Core.todayISO(), -i));
+    const prep = jours.map(j => D.candidatures.filter(x => x.creeLe === j).length);
+    const env = jours.map(j => D.candidatures.filter(x => x.dateEnvoi === j).length);
+    const max = Math.max(1, ...prep, ...env);
+    const nomsJ = ['dim.', 'lun.', 'mar.', 'mer.', 'jeu.', 'ven.', 'sam.'];
+    main.appendChild(carte('Ton activité cette semaine',
+      h('div', { class: 'legende' }, h('span', { class: 'puce-leg prep' }), ' préparées ', h('span', { class: 'puce-leg env' }), ' envoyées', h('span', { class: 'petit total-sem' }, prep.reduce((a, b) => a + b, 0) + ' préparée(s), ' + env.reduce((a, b) => a + b, 0) + ' envoyée(s) en 7 jours')),
+      h('div', { class: 'graphe-semaine', id: 'graphe-semaine' }, jours.map((j, i) => {
+        const d = new Date(j + 'T12:00:00');
+        return h('div', { class: 'colonne-jour' + (i === 6 ? ' aujourdhui' : ''), title: Core.dateCourte(j) + ' : ' + prep[i] + ' préparée(s), ' + env[i] + ' envoyée(s)' },
+          h('div', { class: 'barres' }, h('span', { class: 'barre-jour prep', style: 'height:' + Math.round(prep[i] / max * 100) + '%' }), h('span', { class: 'barre-jour env', style: 'height:' + Math.round(env[i] / max * 100) + '%' })),
+          h('span', { class: 'nom-jour' }, i === 6 ? "auj." : nomsJ[d.getDay()]));
+      }))));
     const recentes = D.candidatures.slice(0, 3);
     if (recentes.length) main.appendChild(carte('Dernières candidatures', h('div', { class: 'liste-cand' }, recentes.map(carteCandidature))));
   }
@@ -656,6 +706,7 @@
     const occupe = !!etat.occupe[c.id];
     const titre = c.poste || c.entreprise ? [c.poste, c.entreprise].filter(Boolean).join(' — ') : (c.url || 'Offre sans adresse');
     return h('div', { class: 'cand', 'data-id': c.id },
+      pastilleNom(c.entreprise || c.poste || 'Offre'),
       h('div', { class: 'cand-info' },
         h('b', null, titre),
         h('div', { class: 'petit' }, h('span', { class: 'statut s-' + c.statut }, Core.nomStatut(c.statut)), ' Créée le ' + Core.dateCourte(c.creeLe), c.lieu ? ' · ' + c.lieu : '', ' · ', infoReference(c)),
@@ -1057,6 +1108,7 @@
     zoneRaison.appendChild(h('span', { class: 'petit' }, 'Pourquoi ? '));
     V.RAISONS_IGNORE.forEach(x => zoneRaison.appendChild(bouton(x.nom, () => { o.statut = 'ignoree'; o.raisonIgnore = x.id; sauver(true); rendre(); }, { classe: 'petit-btn' })));
     return h('div', { class: 'cand offre-trouvee' + (o.statut === 'nouvelle' ? ' nouvelle' : ''), 'data-cle': o.cle },
+      pastilleNom(o.entreprise || o.site || 'Offre'),
       h('div', { class: 'note-offre ' + (note >= 70 ? 'haute' : note >= (veille.seuil || 0) ? 'moyenne' : 'basse'), style: '--p:' + note, title: 'Pertinence par rapport à ton profil' }, h('span', null, String(note))),
       h('div', { class: 'cand-info' },
         h('b', null, lienOffre),
@@ -1375,6 +1427,11 @@
         h('li', null, "Une fois l'accès accordé, copie l'identifiant client et la clé secrète ici.")),
       h('div', { class: 'grille' }, champ('Identifiant client', R, 'ftId', { id: 'ft-id' }), champ('Clé secrète', R, 'ftSecret', { type: 'password', id: 'ft-secret' })),
       h('div', { class: 'ligne' }, bouton('Tester France Travail', tester('api-francetravail', etatFt)), etatFt)));
+    const themeSel = h('select', { id: 'theme' });
+    [['clair', 'Clair'], ['sombre', 'Sombre'], ['auto', 'Automatique (comme l\'ordinateur)']].forEach(([v, t]) => themeSel.appendChild(h('option', { value: v }, t)));
+    themeSel.value = R.theme || 'clair';
+    themeSel.onchange = () => { R.theme = themeSel.value; sauver(true); rendre(); };
+    main.appendChild(carte('Apparence', h('label', { class: 'champ', for: 'theme' }, h('span', null, 'Thème'), themeSel)));
     main.appendChild(carte('Lettre et CV', h('div', { class: 'grille' },
       h('label', { class: 'champ', for: 'ton' }, h('span', null, 'Ton de la lettre'), ton),
       h('label', { class: 'champ', for: 'longueur' }, h('span', null, 'Longueur de la lettre'), longueur),
@@ -1430,6 +1487,7 @@
     window.addEventListener('load', () => { navigator.serviceWorker.register('sw.js').catch(() => { /* hors ligne indisponible */ }); });
   }
 
+  if (root.matchMedia) { try { root.matchMedia('(prefers-color-scheme: dark)').addEventListener('change', () => { if ((D.reglages.theme || 'clair') === 'auto') rendre(); }); } catch (e) { /* ancien Safari */ } }
   root.CEApp = { rendre, donnees: () => D };
   document.addEventListener('DOMContentLoaded', rendre);
 })(this);
