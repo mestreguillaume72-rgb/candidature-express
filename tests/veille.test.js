@@ -202,3 +202,26 @@ test('IA : consignes honnêtes', () => {
   assert.match(p, /"cle":"k1"/);
   assert.match(p, /Assistante ADV/);
 });
+
+test('mes sites à surveiller : ajout, doublon, page d’accueil', () => {
+  const v = V.defautVeille();
+  const a = V.ajouterSitePerso(v, 'https://www.gojob.com/fr/recherche?q=vendeur&l=Lyon', 'Gojob');
+  assert.equal(a.site.nom, 'Gojob');
+  assert.equal(a.avertissement, '');
+  assert.match(V.ajouterSitePerso(v, 'https://www.gojob.com/fr/recherche?q=vendeur&l=Lyon/').erreur, /déjà/);
+  assert.match(V.ajouterSitePerso(v, 'gojob').erreur, /https/);
+  assert.match(V.ajouterSitePerso(v, 'https://www.exemple-emploi.fr/').avertissement, /page d'accueil/);
+  assert.equal(v.sitesPerso.length, 2);
+  assert.equal(Core.analyserUrl('https://www.gojob.com/fr/x').site, 'interim');
+  const m = V.migrerVeille({ sitesPerso: [{ url: 'https://a.fr/recherche' }, { url: 'pas un lien' }] });
+  assert.equal(m.sitesPerso.length, 1);
+  assert.equal(V.rechercheDue(m, '2026-11-30'), true, 'un site suffit pour la recherche automatique');
+});
+
+test('estLienOffre : autres sites (missions, adresses lisibles)', () => {
+  assert.ok(V.estLienOffre('https://www.gojob.com/fr/missions/12345-preparateur-de-commandes'));
+  assert.ok(V.estLienOffre('https://www.entreprise.fr/carrieres/offres/assistant-commercial-h-f-lyon'));
+  assert.ok(!V.estLienOffre('https://www.entreprise.fr/carrieres/offres/'));
+  assert.ok(!V.estLienOffre('https://www.gojob.com/fr/recherche?q=vendeur'));
+  assert.ok(!V.estLienOffre('https://www.entreprise.fr/offres/qui-sommes-nous'));
+});

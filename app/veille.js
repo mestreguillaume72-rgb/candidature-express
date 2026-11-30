@@ -87,7 +87,7 @@
     return {
       recherches: [], offres: [], auto: true, ia: false, iaNotes: false,
       seuil: 40, tri: 'note', entreprisesExclues: '', entreprisesFavorites: '', cacherDejaPostule: false,
-      filtresRefuses: [], derniereRecherche: '', dernierBilan: '', resumeDuJour: null
+      filtresRefuses: [], sitesPerso: [], derniereRecherche: '', dernierBilan: '', resumeDuJour: null
     };
   }
 
@@ -110,6 +110,7 @@
     out.ia = !!v.ia; out.iaNotes = !!v.iaNotes;
     out.seuil = Math.max(0, Math.min(100, Number(v.seuil == null ? d.seuil : v.seuil) || 0));
     out.filtresRefuses = Array.isArray(v.filtresRefuses) ? v.filtresRefuses : [];
+    out.sitesPerso = (Array.isArray(v.sitesPerso) ? v.sitesPerso : []).filter(function (x) { return x && /^https?:\/\//i.test(str(x.url)); });
     return out;
   }
 
@@ -216,7 +217,25 @@
     if (!/^https?:\/\//i.test(url)) return false;
     for (var i = 0; i < MOTIFS_OFFRE.length; i++) if (MOTIFS_OFFRE[i].test(url)) return true;
     var chemin = url.replace(/^https?:\/\/[^\/]+/, '').split('#')[0];
-    return /(offre|offres|job|jobs|emploi|emplois|annonce|poste)[\/_-][^?]*\d{3,}/i.test(chemin) && !/recherche|search|liste|list\b/i.test(chemin.split('?')[0].slice(-25));
+    var sansQuery = chemin.split('?')[0];
+    if (/recherche|search|liste|list\b|resultats|results/i.test(sansQuery.slice(-25))) return false;
+    var mots = '(offre|offres|job|jobs|emploi|emplois|annonce|annonces|poste|postes|mission|missions|career|careers|carriere|carrieres|vacancy|vacancies|position|positions|recrutement)';
+    if (new RegExp(mots + '[\\/_-][^?]*\\d{3,}', 'i').test(chemin)) return true;
+    // Adresse « lisible » sans numéro : /offres/assistant-commercial-h-f-lyon (au moins 3 tirets).
+    return new RegExp('\\/' + mots + '\\/[a-z0-9]+(-[a-z0-9]+){3,}\\/?$', 'i').test(sansQuery);
+  }
+
+  // Ajoute un site à surveiller (n'importe quel lien de page de résultats).
+  function ajouterSitePerso(veille, url, nom) {
+    url = str(url);
+    if (!/^https?:\/\/[^\s]+\.[^\s]+/i.test(url)) return { erreur: 'Colle une adresse complète qui commence par https://' };
+    var cle = url.replace(/\/+$/, '').toLowerCase();
+    if (veille.sitesPerso.some(function (x) { return x.url.replace(/\/+$/, '').toLowerCase() === cle; })) return { erreur: 'Ce lien est déjà dans ta liste.' };
+    var info = Core.analyserUrl(url);
+    var accueil = /^https?:\/\/[^\/]+\/?([a-z]{2}(-[a-z]{2})?\/?)?$/i.test(url);
+    var site = { id: Core.uid('site'), url: url, nom: str(nom) || info.nom };
+    veille.sitesPerso.push(site);
+    return { site: site, avertissement: accueil ? "C'est la page d'accueil du site : pour de meilleurs résultats, fais une recherche sur le site (poste, ville) et colle plutôt l'adresse de la page de résultats." : '' };
   }
   function cleOffre(url) {
     var u = Core.analyserUrl(url).url;
@@ -394,11 +413,12 @@
       }
       var info = Core.analyserUrl(t.url);
       var n = notePertinence(o, r, contexte.profil, ctx);
+      var rf = Core.referenceOffre(t.url, [o.description, o.extrait].join(' '));
       var offre = Object.assign(o, {
         id: Core.uid('off'), url: info.url, titre: titre || 'Offre ' + info.nom, empreinte: emp,
         site: t.source === 'adzuna' ? 'Adzuna' : t.source === 'francetravail' ? 'France Travail' : info.nom,
         source: t.source || 'site', rechercheId: r.id, trouveeLe: aujourdhui, statut: 'nouvelle',
-        note: n.note, raisonsNote: n.raisons, dejaPostule: dejaPostule(o, contexte.candidatures)
+        note: n.note, raisonsNote: n.raisons, dejaPostule: dejaPostule(o, contexte.candidatures), reference: rf.reference
       });
       parCle[cle] = offre;
       if (emp) parEmpreinte[emp] = offre;
@@ -420,7 +440,7 @@
 
   function rechercheDue(veille, aujourdhui) {
     aujourdhui = aujourdhui || Core.todayISO();
-    return !!veille.auto && veille.recherches.some(function (r) { return r.active; }) && veille.derniereRecherche !== aujourdhui;
+    return !!veille.auto && (veille.recherches.some(function (r) { return r.active; }) || (veille.sitesPerso || []).length > 0) && veille.derniereRecherche !== aujourdhui;
   }
 
   // ---------- Apprentissage : filtres proposés d'après les offres ignorées ----------
@@ -557,7 +577,7 @@
     SCHEMA_OFFRES: SCHEMA_OFFRES, SCHEMA_NOTES: SCHEMA_NOTES, FT_JETON: FT_JETON, FT_SCOPE: FT_SCOPE,
     nouvelleRecherche: nouvelleRecherche, defautVeille: defautVeille, migrerVeille: migrerVeille, migrerRecherche: migrerRecherche, rechercheDepuisProfil: rechercheDepuisProfil,
     adressesRecherche: adressesRecherche, requeteAdzuna: requeteAdzuna, requeteFranceTravail: requeteFranceTravail, depuisAdzuna: depuisAdzuna, depuisFranceTravail: depuisFranceTravail,
-    estLienOffre: estLienOffre, cleOffre: cleOffre, empreinteOffre: empreinteOffre, salaireAnnuelDemande: salaireAnnuelDemande, salaireAnnuelOffre: salaireAnnuelOffre,
+    estLienOffre: estLienOffre, ajouterSitePerso: ajouterSitePerso, cleOffre: cleOffre, empreinteOffre: empreinteOffre, salaireAnnuelDemande: salaireAnnuelDemande, salaireAnnuelOffre: salaireAnnuelOffre,
     anneesExperience: anneesExperience, raisonsExclusion: raisonsExclusion, notePertinence: notePertinence, dejaPostule: dejaPostule,
     fusionnerOffres: fusionnerOffres, noteAffichee: noteAffichee, estPertinente: estPertinente, trierOffres: trierOffres, rechercheDue: rechercheDue,
     suggestionsFiltres: suggestionsFiltres, appliquerSuggestion: appliquerSuggestion, resumeDuJour: resumeDuJour,

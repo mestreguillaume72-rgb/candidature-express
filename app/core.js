@@ -5,7 +5,7 @@
 (function (root) {
   'use strict';
 
-  var VERSION = '0.6.0';
+  var VERSION = '0.7.0';
 
   var MODELES = [
     { id: 'claude-opus-5-5', nom: 'Claude Opus 5.5 (meilleure qualité)', entree: 4, sortie: 20 },
@@ -56,7 +56,7 @@
   function defaultData() {
     return {
       version: 1,
-      reglages: { mode: 'api', cleApi: '', modele: 'claude-opus-5-5', ton: 'professionnel et chaleureux', longueurLettre: 300, couleur: '#1f4e79', delaiRelance: 7 },
+      reglages: { mode: 'api', cleApi: '', modele: 'claude-opus-5-5', ton: 'professionnel et chaleureux', longueurLettre: 300, couleur: '#1f4e79', delaiRelance: 7, fournisseur: 'claude', autreCle: '', autreModele: '', autreBase: '' },
       profil: emptyProfil(),
       candidatures: []
     };
@@ -212,6 +212,7 @@
 
   var SCHEMA_GENERATION = obj({
     offreLue: { type: 'boolean' },
+    reference: S,
     erreurOffre: S,
     entreprise: S,
     poste: S,
@@ -290,11 +291,12 @@
       '- Environ ' + mots + ' mots, ton ' + (str(options.ton) || 'professionnel') + ', en français soigné, sans formule creuse ni cliché.',
       '- 3 ou 4 paragraphes : 1) pourquoi cette entreprise et ce poste (éléments précis tirés de l\'offre), 2) ce que la personne apporte, avec des exemples concrets tirés de son profil, 3) motivation et adéquation, 4) conclusion avec proposition d\'entretien.',
       '- corps : commence par la formule d\'appel ("Madame, Monsieur," si aucun nom de recruteur n\'est donné) et finit par une formule de politesse complète. Paragraphes séparés par une ligne vide. Sans en-tête, sans adresse, sans date, sans signature (l\'application les ajoute).',
-      '- objet : "Candidature au poste de …" (+ référence de l\'offre si elle existe).',
+      '- objet : "Réponse à l\'annonce n° [référence] de [site] concernant le poste de [intitulé]" si la référence est connue, sinon "Candidature au poste de [intitulé]".',
       str(options.pointsForts) ? '- La personne veut mettre en avant : ' + str(options.pointsForts) : '',
       '',
       'AUTRES CHAMPS :',
       '- entreprise, poste, lieu : tirés de l\'offre ("" si inconnu).',
+      '- reference : le numéro ou la référence de l\'offre tel qu\'écrit dans l\'annonce (ex. "185QWXY", "Réf. 2024-123") ; "" si absent.',
       '- motsCles : jusqu\'à 10 mots-clés importants de l\'offre que le CV adapté reprend vraiment.',
       '- competencesManquantes : compétences ou exigences de l\'offre absentes du profil.',
       '- suggestions : jusqu\'à 6 conseils concrets, formulés au conditionnel, sur ce que la personne pourrait ajouter à son profil SI c\'est vrai (ex. "Si tu as déjà utilisé SAP, ajoute-le dans tes logiciels").',
@@ -344,8 +346,35 @@
     return t.length > n ? t.slice(0, n - 1).replace(/\s+\S*$/, '') + '…' : t;
   }
 
-  function applyGeneration(profil, ia) {
+  // ---------- Référence de l'offre et objet de la lettre ----------
+  var SITES_NOMS_COURTS = { adzuna: 'Adzuna', francetravail: 'France Travail', indeed: 'Indeed', linkedin: 'LinkedIn', hellowork: 'HelloWork', wttj: 'Welcome to the Jungle', apec: 'l\'Apec', cadremploi: 'Cadremploi', monster: 'Monster', meteojob: 'Meteojob', jobteaser: 'JobTeaser', leboncoin: 'leboncoin', glassdoor: 'Glassdoor', servicepublic: 'Choisir le service public' };
+  function referenceOffre(url, texte) {
+    url = str(url);
+    var info = analyserUrl(url);
+    var ref = '', m;
+    var u = info.url || url;
+    if ((m = /\/offres\/recherche\/detail\/([A-Za-z0-9]+)/.exec(u))) ref = m[1];
+    else if ((m = /[?&](?:jk|vjk)=([a-z0-9]+)/i.exec(u))) ref = m[1];
+    else if ((m = /linkedin\.com\/jobs\/view\/(?:[^\/?#]*-)?(\d{6,})/i.exec(u))) ref = m[1];
+    else if ((m = /hellowork\.com\/fr-fr\/emplois\/(\d+)\.html/i.exec(u))) ref = m[1];
+    else if ((m = /adzuna\.[a-z.]+\/(?:land\/)?(?:ad|details)\/(\d+)/i.exec(u))) ref = m[1];
+    var t = str(texte);
+    var mt = /(?:r[ée]f[ée]rence(?:\s+de\s+l'offre)?|r[ée]f\.?|n°\s*(?:d['’]\s*)?offre|offre\s*n°|num[ée]ro\s+(?:de\s+l['’]\s*|d['’]\s*)?offre)\s*[:#]?\s*(?:n°\s*)?([A-Z0-9][A-Z0-9\-\/_.]{3,24})/i.exec(t);
+    if (mt && /\d/.test(mt[1])) ref = mt[1].replace(/[.\-\/_]+$/, '');
+    if (!ref && ['indeed', 'linkedin', 'francetravail', 'wttj'].indexOf(info.site) < 0) { var mn = /\/(\d{5,})(?:[\/\-.?#]|$)/.exec(url.replace(/^https?:\/\/[^\/]+/, '')); if (mn) ref = mn[1]; }
+    return { reference: ref, site: info.site, nomSite: SITES_NOMS_COURTS[info.site] || (info.site === 'autre' ? info.nom : info.nom) };
+  }
+  function objetLettre(ref, nomSite, poste) {
+    poste = str(poste);
+    var de = function (n) { return /^[aeiouyéèêàâîôûh]/i.test(n) && !/^l'/i.test(n) ? " d'" + n : ' de ' + n; };
+    if (str(ref)) return 'Réponse à l\'annonce n° ' + str(ref) + (str(nomSite) ? de(str(nomSite)) : '') + (poste ? ' concernant le poste de ' + poste : '');
+    return poste ? 'Candidature au poste de ' + poste : '';
+  }
+
+  function applyGeneration(profil, ia, cand) {
     ia = ia || {};
+    cand = cand || {};
+    var res;
     var connues = {};
     profil.experiences.forEach(function (x) { connues[x.id] = x; });
     var vues = {};
@@ -360,7 +389,7 @@
     });
     var interetsProfil = profil.interets.map(function (i) { return i.toLowerCase(); });
     var interets = strList(ia.interets).filter(function (i) { return interetsProfil.indexOf(i.toLowerCase()) >= 0; }).slice(0, LIMITES.interets);
-    return {
+    res = {
       offreLue: ia.offreLue !== false,
       erreurOffre: str(ia.erreurOffre),
       entreprise: str(ia.entreprise),
@@ -378,11 +407,17 @@
         interets: interets
       },
       lettre: { objet: str(ia.lettre && ia.lettre.objet), corps: str(ia.lettre && ia.lettre.corps) },
+      reference: '', nomSite: '',
       motsCles: strList(ia.motsCles).slice(0, 10),
       competencesManquantes: strList(ia.competencesManquantes).slice(0, 12),
       suggestions: strList(ia.suggestions).slice(0, 6),
       genereLe: todayISO()
     };
+    var refUrl = referenceOffre(cand.url, cand.texteOffre);
+    res.reference = str(ia.reference) || refUrl.reference;
+    res.nomSite = refUrl.nomSite;
+    if (res.reference || !res.lettre.objet) res.lettre.objet = objetLettre(res.reference, cand.url ? refUrl.nomSite : '', res.poste || cand.poste) || res.lettre.objet;
+    return res;
   }
 
   // CV vierge (sans IA) : tout le profil, dans l'ordre, pour partir d'une base.
@@ -474,9 +509,10 @@
       if (/^[=+\-@]/.test(v)) v = "'" + v; // évite l'exécution de formules dans Excel
       return '"' + v.replace(/"/g, '""') + '"';
     };
-    var lignes = [['Entreprise', 'Poste', 'Lieu', 'Statut', 'Créée le', 'Envoyée le', 'Relance prévue', 'Adresse de l\'offre', 'Notes'].map(cell).join(';')];
+    var lignes = [['Entreprise', 'Poste', 'Lieu', 'Référence', 'Site', 'Statut', 'Créée le', 'Envoyée le', 'Relance prévue', 'Adresse de l\'offre', 'Notes'].map(cell).join(';')];
     arr(candidatures).forEach(function (c) {
-      lignes.push([c.entreprise, c.poste, c.lieu, nomStatut(c.statut), dateCourte(c.creeLe), dateCourte(c.dateEnvoi), dateCourte(c.dateRelance), c.url, c.notes].map(cell).join(';'));
+      var rf = (c.resultat && c.resultat.reference) || referenceOffre(c.url, c.texteOffre).reference;
+      lignes.push([c.entreprise, c.poste, c.lieu, rf, c.url ? referenceOffre(c.url).nomSite : '', nomStatut(c.statut), dateCourte(c.creeLe), dateCourte(c.dateEnvoi), dateCourte(c.dateRelance), c.url, c.notes].map(cell).join(';'));
     });
     return '﻿' + lignes.join('\r\n') + '\r\n';
   }
@@ -520,8 +556,9 @@
     { id: 'leboncoin', nom: 'leboncoin Emploi', domaines: ['leboncoin.fr'], lecture: 'difficile', copier: 'Souvent bloqué : colle le texte de l\'annonce.' },
     { id: 'glassdoor', nom: 'Glassdoor', domaines: ['glassdoor.fr', 'glassdoor.com'], lecture: 'difficile', copier: 'Souvent bloqué : colle le texte de l\'annonce.' },
     { id: 'servicepublic', nom: 'Choisir le service public', domaines: ['choisirleservicepublic.gouv.fr', 'place-emploi-public.gouv.fr'], lecture: 'bonne', copier: "Copie l'adresse de la page de l'offre." },
+    { id: 'adzuna', nom: 'Adzuna', domaines: ['adzuna.fr', 'adzuna.com'], lecture: 'variable', copier: "Copie l'adresse de la page de l'offre." },
     { id: 'jobijoba', nom: 'Jobijoba / Jooble / Optioncarrière', domaines: ['jobijoba.com', 'jooble.org', 'optioncarriere.com', 'talent.com', 'keljob.com'], lecture: 'variable', copier: "Ces sites renvoient souvent vers l'offre d'origine : ouvre-la et copie plutôt son adresse." },
-    { id: 'interim', nom: 'Agences d\'intérim (Adecco, Randstad, Manpower…)', domaines: ['adecco.fr', 'randstad.fr', 'manpower.fr', 'startpeople.fr', 'proman-emploi.fr', 'crit-job.com', 'synergie.fr', 'qapa.fr', 'staffme.fr', 'side.co'], lecture: 'variable', copier: "Copie l'adresse de la page de l'offre." }
+    { id: 'interim', nom: 'Agences d\'intérim (Adecco, Randstad, Manpower…)', domaines: ['adecco.fr', 'randstad.fr', 'manpower.fr', 'startpeople.fr', 'proman-emploi.fr', 'crit-job.com', 'synergie.fr', 'qapa.fr', 'staffme.fr', 'side.co', 'gojob.com', 'iziwork.com', 'temporis-franchise.fr', 'partnaire.fr', 'supplay.fr', 'actual.fr'], lecture: 'variable', copier: "Copie l'adresse de la page de l'offre." }
   ];
 
   function domaineDe(u) {
@@ -583,7 +620,7 @@
     buildLettrePrompt: buildLettrePrompt, applyGeneration: applyGeneration, cvComplet: cvComplet, resolveCV: resolveCV,
     periode: periode, todayISO: todayISO, addDays: addDays, dateLongue: dateLongue, dateCourte: dateCourte,
     relanceAFaire: relanceAFaire, marquerEnvoyee: marquerEnvoyee, nomStatut: nomStatut, toCSV: toCSV,
-    estimerCout: estimerCout, nomFichier: nomFichier, extraireUrls: extraireUrls
+    estimerCout: estimerCout, referenceOffre: referenceOffre, objetLettre: objetLettre, nomFichier: nomFichier, extraireUrls: extraireUrls
   };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   else root.CECore = api;

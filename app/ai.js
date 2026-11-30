@@ -74,6 +74,81 @@
     throw new Error("La lecture de l'offre a pris trop de temps. Colle le texte de l'annonce et réessaie.");
   }
 
+  // ---------- Autres IA (ChatGPT, Mistral, Gemini… : interface « compatible OpenAI ») ----------
+  var FOURNISSEURS = {
+    claude: { nom: 'Claude (Anthropic) — recommandé', console: 'https://console.anthropic.com' },
+    openai: { nom: 'ChatGPT (OpenAI)', base: 'https://api.openai.com/v1', console: 'https://platform.openai.com/api-keys', motif: /^(gpt|chat|o\d)/i },
+    mistral: { nom: 'Mistral (Le Chat)', base: 'https://api.mistral.ai/v1', modele: 'mistral-large-latest', console: 'https://console.mistral.ai/api-keys', motif: /mistral-(large|medium)/i },
+    gemini: { nom: 'Gemini (Google)', base: 'https://generativelanguage.googleapis.com/v1beta/openai', console: 'https://aistudio.google.com/apikey', motif: /gemini.*(pro|flash)/i },
+    autre: { nom: 'Autre IA (compatible OpenAI)', base: '', console: '' }
+  };
+  function fournisseur(reglages) { return FOURNISSEURS[reglages.fournisseur] ? reglages.fournisseur : 'claude'; }
+  function baseAutre(reglages) {
+    var f = fournisseur(reglages);
+    return String(f === 'autre' ? reglages.autreBase || '' : FOURNISSEURS[f].base).replace(/\/+$/, '');
+  }
+  async function httpIA(url, options) {
+    if (root.CEDesktop && root.CEDesktop.http) {
+      return root.CEDesktop.http({ url: url, method: options.method || 'GET', headers: options.headers || {}, body: options.body || '' });
+    }
+    var rep = await fetch(url, { method: options.method || 'GET', headers: options.headers || {}, body: options.body || undefined });
+    return { status: rep.status, body: await rep.text() };
+  }
+  function erreurAutre(nom, status, corps) {
+    var msg = ''; try { var j = JSON.parse(corps); msg = (j.error && (j.error.message || j.error)) || j.message || ''; } catch (e) { /* texte brut */ }
+    if (status === 401 || status === 403) return new Error(nom + ' : clé refusée. Vérifie-la dans Réglages.');
+    if (status === 429) return new Error(nom + ' : limite atteinte ou crédit épuisé. Réessaie plus tard ou vérifie ton compte.');
+    if (status === 404) return new Error(nom + ' : modèle introuvable. Choisis un autre modèle dans Réglages (« Charger la liste »).');
+    return new Error(nom + ' : erreur ' + status + (msg ? ' — ' + String(msg).slice(0, 160) : '') + '.');
+  }
+  async function listerModeles(reglages) {
+    var f = fournisseur(reglages), nom = FOURNISSEURS[f].nom, base = baseAutre(reglages);
+    if (!base) throw new Error("Indique l'adresse de l'API (URL de base).");
+    var cleL = String(reglages.autreCle || '').trim();
+    if (!cleL && f !== 'autre') throw new Error('Ajoute ta clé ' + nom + '.');
+    var rep;
+    try { rep = await httpIA(base + '/models', { headers: cleL ? { Authorization: 'Bearer ' + cleL } : {} }); }
+    catch (e) { throw new Error(nom + ' : connexion impossible' + (root.CEDesktop ? '.' : " (le navigateur bloque peut-être l'appel : essaie le logiciel pour ordinateur).")); }
+    if (rep.status >= 400) throw erreurAutre(nom, rep.status, rep.body);
+    var j = {}; try { j = JSON.parse(rep.body); } catch (e) { /* vide */ }
+    var ids = (j.data || j.models || []).map(function (m) { return String(m.id || m.name || '').replace(/^models\//, ''); }).filter(Boolean);
+    return ids.filter(function (id) { return !/(embed|tts|whisper|audio|realtime|image|dall-e|moderation|transcribe|search|computer|ocr|guard)/i.test(id); }).sort();
+  }
+  function modeleParDefaut(f, ids) {
+    var F = FOURNISSEURS[f];
+    if (F.modele && ids.indexOf(F.modele) >= 0) return F.modele;
+    var candidats = ids.filter(function (id) { return !F.motif || F.motif.test(id); }).filter(function (id) { return !/(mini|nano|lite|small|tiny|\d{4}-\d\d-\d\d|preview|exp)/i.test(id); });
+    return candidats[candidats.length - 1] || ids[ids.length - 1] || F.modele || '';
+  }
+  // prompt : texte, ou blocs au format Claude (texte + images) convertis au format OpenAI.
+  async function appelerAutre(reglages, prompt, schema, options) {
+    var f = fournisseur(reglages), nom = FOURNISSEURS[f].nom.replace(/ —.*$/, ''), base = baseAutre(reglages);
+    var cle = String(reglages.autreCle || '').trim();
+    if (!cle && f !== 'autre') throw new Error('Ajoute ta clé ' + nom + ' dans Réglages, ou passe en mode « sans clé ».');
+    if (!base) throw new Error("Indique l'adresse de ton IA dans Réglages (URL de base, ex. http://localhost:11434/v1).");
+    var modele = String(reglages.autreModele || '').trim();
+    if (!modele) { modele = modeleParDefaut(f, await listerModeles(reglages)); reglages.autreModele = modele; }
+    if (!modele) throw new Error(nom + ' : aucun modèle disponible pour cette clé.');
+    var contenu = Array.isArray(prompt) ? prompt.map(function (b) {
+      return b.type === 'image' ? { type: 'image_url', image_url: { url: 'data:' + b.source.media_type + ';base64,' + b.source.data } } : { type: 'text', text: b.text };
+    }) : prompt;
+    var corps = { model: modele, messages: [{ role: 'user', content: contenu }] };
+    if (schema) corps.response_format = { type: 'json_object' };
+    var rep;
+    var entetes = { 'Content-Type': 'application/json' };
+    if (cle) entetes.Authorization = 'Bearer ' + cle;
+    try { rep = await httpIA(base + '/chat/completions', { method: 'POST', headers: entetes, body: JSON.stringify(corps) }); }
+    catch (e) { throw new Error(nom + ' : connexion impossible' + (root.CEDesktop ? '.' : " (le navigateur bloque peut-être l'appel : essaie le logiciel pour ordinateur).")); }
+    if (rep.status >= 400) throw erreurAutre(nom, rep.status, rep.body);
+    var j = {}; try { j = JSON.parse(rep.body); } catch (e) { throw new Error(nom + ' : réponse illisible.'); }
+    var choix = j.choices && j.choices[0];
+    if (choix && choix.finish_reason === 'length') throw new Error(nom + ' : réponse coupée (trop longue). Réessaie ou raccourcis le texte de l\'offre.');
+    var t = choix && choix.message && choix.message.content;
+    if (Array.isArray(t)) t = t.map(function (x) { return x.text || ''; }).join('');
+    if (!t) throw new Error(nom + ' : réponse vide.');
+    return String(t);
+  }
+
   // ---------- Mode sans clé : fenêtre copier / coller ----------
   function fenetreManuelle(prompt, titre) {
     return new Promise(function (resolve, reject) {
@@ -84,7 +159,7 @@
       var etat = h('p', { class: 'petit' });
       var btnCopier = h('button', { type: 'button', class: 'btn' }, 'Copier la demande');
       btnCopier.onclick = async function () {
-        try { await navigator.clipboard.writeText(prompt); etat.textContent = 'Demande copiée. Colle-la dans ChatGPT ou Claude.'; }
+        try { if (root.CEDesktop && root.CEDesktop.copier) await root.CEDesktop.copier(prompt); else await navigator.clipboard.writeText(prompt); etat.textContent = 'Demande copiée. Colle-la dans ChatGPT ou Claude.'; }
         catch (e) { zonePrompt.focus(); zonePrompt.select(); etat.textContent = 'Copie automatique impossible : le texte est sélectionné, fais Cmd+C.'; }
       };
       var fond = h('div', { class: 'modal-fond' });
@@ -113,14 +188,21 @@
   async function tache(reglages, prompt, schema, options) {
     options = options || {};
     if (reglages.mode === 'manuel') return fenetreManuelle(Array.isArray(prompt) ? prompt.filter(function (b) { return b.type === 'text'; }).map(function (b) { return b.text; }).join('\n') : prompt, options.titre);
-    var texte = await appelerClaude(reglages, prompt, schema, options);
+    var texte = fournisseur(reglages) === 'claude' ? await appelerClaude(reglages, prompt, schema, options) : await appelerAutre(reglages, prompt, schema, options);
     return Core.parseJSONLenient(texte);
   }
 
   async function testerCle(reglages) {
-    var t = await appelerClaude(reglages, 'Réponds uniquement par le mot OK.', null, { maxTokens: 2000 });
-    return t;
+    if (fournisseur(reglages) !== 'claude') return appelerAutre(reglages, 'Réponds uniquement par le mot OK.', null, {});
+    return appelerClaude(reglages, 'Réponds uniquement par le mot OK.', null, { maxTokens: 2000 });
   }
+  function cleIA(reglages) {
+    if (reglages.mode !== 'api') return false;
+    var f = fournisseur(reglages);
+    if (f === 'autre') return !!String(reglages.autreBase || '').trim();
+    return !!String(f === 'claude' ? reglages.cleApi || '' : reglages.autreCle || '').trim();
+  }
+  function estClaude(reglages) { return fournisseur(reglages) === 'claude'; }
 
   // ---------- Lecture des fichiers CV (texte, PDF, Word, photos) ----------
   // Renvoie { texte, images: [{ media_type, data (base64) }], source }.
@@ -260,5 +342,5 @@
     return tache(reglages, Core.buildImportPrompt(texte), Core.SCHEMA_IMPORT, { titre: 'Analyser mon CV', maxTokens: 16000 });
   }
 
-  root.CEAI = { tache: tache, testerCle: testerCle, lireFichier: lireFichier, lireFichiers: lireFichiers, reconnaitreTexte: reconnaitreTexte, analyserCV: analyserCV, messageErreurApi: messageErreurApi };
+  root.CEAI = { FOURNISSEURS: FOURNISSEURS, fournisseur: fournisseur, listerModeles: listerModeles, modeleParDefaut: modeleParDefaut, cleIA: cleIA, estClaude: estClaude, tache: tache, testerCle: testerCle, lireFichier: lireFichier, lireFichiers: lireFichiers, reconnaitreTexte: reconnaitreTexte, analyserCV: analyserCV, messageErreurApi: messageErreurApi };
 })(this);

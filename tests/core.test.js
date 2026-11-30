@@ -192,3 +192,23 @@ test('lettre vide : la consigne demande de RÉDIGER la lettre (pas de l’améli
   assert.match(pleine, /Tu améliores/);
   assert.match(pleine, /LETTRE ACTUELLE/);
 });
+
+test('référence de l’offre (lien ou texte) et objet de la lettre', () => {
+  const ft = Core.referenceOffre('https://candidat.francetravail.fr/offres/recherche/detail/185QWXY');
+  assert.deepEqual([ft.reference, ft.nomSite], ['185QWXY', 'France Travail']);
+  assert.equal(Core.referenceOffre('https://fr.indeed.com/jobs?q=x&vjk=abc123def456').reference, 'abc123def456');
+  assert.equal(Core.referenceOffre('https://www.linkedin.com/jobs/view/vendeur-at-x-3912345678').reference, '3912345678');
+  assert.equal(Core.referenceOffre('https://www.hellowork.com/fr-fr/emplois/12345678.html').reference, '12345678');
+  assert.equal(Core.referenceOffre('', 'Poste : vendeur. Référence : 2024-ABC-77. Lieu : Lyon').reference, '2024-ABC-77');
+  assert.equal(Core.referenceOffre('', "Offre n° 125456 - CDI").reference, '125456');
+  assert.equal(Core.referenceOffre('https://www.gojob.com/fr/missions/987654-preparateur').reference, '987654');
+  assert.equal(Core.referenceOffre('https://exemple.fr/a-propos').reference, '');
+  assert.equal(Core.objetLettre('125456', 'France Travail', 'Assistante commerciale'), "Réponse à l'annonce n° 125456 de France Travail concernant le poste de Assistante commerciale");
+  assert.equal(Core.objetLettre('', '', 'Vendeur'), 'Candidature au poste de Vendeur');
+  const p = Core.normalizeProfil({ experiences: [{ id: 'e1', poste: 'X' }] }, true);
+  const r = Core.applyGeneration(p, { poste: 'Assistante ADV', lettre: { objet: 'Candidature', corps: 'x' } }, { url: 'https://candidat.francetravail.fr/offres/recherche/detail/201ABCD' });
+  assert.equal(r.reference, '201ABCD');
+  assert.equal(r.lettre.objet, "Réponse à l'annonce n° 201ABCD de France Travail concernant le poste de Assistante ADV");
+  const r2 = Core.applyGeneration(p, { poste: 'Vendeur', reference: 'REF-99', lettre: { objet: '', corps: 'x' } }, { texteOffre: 'Offre…' });
+  assert.equal(r2.lettre.objet, "Réponse à l'annonce n° REF-99 concernant le poste de Vendeur");
+});
