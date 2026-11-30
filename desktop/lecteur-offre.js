@@ -44,7 +44,11 @@ const EXTRAIRE = `(() => {
   }
   const zone = document.querySelector('main, article, [role=main]') || document.body;
   const texte = (zone ? zone.innerText : '').replace(/\\n{3,}/g, '\\n\\n').trim();
-  const bloque = /captcha|access denied|just a moment|v\\u00e9rifi(er|ons) que vous|are you a robot|unusual traffic|forbidden|connectez-vous pour|sign in to view|log in to view/i.test(texte.slice(0, 2000)) && texte.length < 3000;
+  // Bloqué = vérification anti-robot, ou page presque vide qui demande de se connecter.
+  // (« Connectez-vous pour postuler » est courant sur une vraie offre : ce n'est pas un blocage.)
+  const robot = /captcha|access denied|just a moment|v\\u00e9rifi(er|ons) que vous [\\u00eae]tes|are you a robot|unusual traffic|security check/i.test(texte.slice(0, 2000)) && texte.length < 2500;
+  const connexion = /connectez-vous|sign in to view|log in to view|authwall/i.test(texte.slice(0, 1500)) && texte.length < 600;
+  const bloque = robot || connexion;
   return { titre: document.title, texte: texte.slice(0, 40000), source: 'page', bloque };
 })()`;
 
@@ -71,11 +75,15 @@ async function lireOffre(url, options) {
     const chargement = wc.loadURL(url, { userAgent: agentNavigateur() }).catch(() => { /* redirections : on lit quand même */ });
     await Promise.race([chargement, pause(options.delaiChargement || 25000)]);
     // Laisse le temps aux sites « JavaScript » d'afficher l'offre ; on relit jusqu'à 3 fois.
-    let res = { texte: '' };
-    for (let essai = 0; essai < 3; essai++) {
-      await pause(essai === 0 ? 1500 : 2500);
+    // Relit jusqu'à ce que le texte ne bouge plus (sites qui affichent l'offre en JavaScript), ~12 s maximum.
+    let res = { texte: '' }, avant = -1, stable = 0;
+    for (let essai = 0; essai < 10 && stable < 2; essai++) {
+      await pause(essai === 0 ? 1200 : 1200);
       try { res = await wc.executeJavaScript(EXTRAIRE, true); } catch (e) { res = { texte: '' }; }
-      if (res && (res.source === 'jobposting' || (res.texte && res.texte.length > 1500))) break;
+      if (res && res.source === 'jobposting') break;
+      const n = (res && res.texte || '').length;
+      stable = n > 300 && n === avant ? stable + 1 : 0;
+      avant = n;
     }
     if (!res || !res.texte || res.texte.length < 200 || res.bloque) {
       return { texte: '', erreur: 'Le site n\'a pas montré l\'offre (connexion demandée ou protection anti-robot).', adresse: wc.getURL() };
@@ -160,6 +168,29 @@ async function chercherOffres(url, options) {
   }
 }
 
+// Capture de secours : la page s'ouvre dans une vraie fenêtre ; quand la personne la ferme,
+// on récupère tout le texte affiché (offre comprise, même après connexion ou vérification).
+function capturerPage(url, parent) {
+  return new Promise((resolve) => {
+    if (typeof url !== 'string' || !/^https?:\/\//i.test(url)) return resolve({ texte: '', erreur: 'Adresse invalide.' });
+    const f = new BrowserWindow({ width: 1100, height: 900, parent: parent || undefined, title: "Attends que l'offre s'affiche (connecte-toi si besoin), puis FERME cette fenêtre : le texte sera capturé", webPreferences: { partition: PARTITION, sandbox: true, contextIsolation: true, nodeIntegration: false } });
+    let fini = false;
+    f.webContents.setWindowOpenHandler(({ url: u }) => { f.loadURL(u, { userAgent: agentNavigateur() }); return { action: 'deny' }; });
+    f.on('page-title-updated', (e) => e.preventDefault());
+    f.loadURL(url, { userAgent: agentNavigateur() }).catch(() => {});
+    f.on('close', async (e) => {
+      if (fini) return;
+      e.preventDefault();
+      fini = true;
+      let res = { texte: '' };
+      try { res = await f.webContents.executeJavaScript(EXTRAIRE, true); } catch (err) { /* page fermée */ }
+      const adresse = f.webContents.getURL();
+      f.destroy();
+      resolve({ texte: res && res.texte || '', titre: res && res.titre || '', source: res && res.source || 'capture', adresse });
+    });
+  });
+}
+
 // Ouvre le site dans une vraie fenêtre (même session) pour accepter les cookies, passer
 // « je ne suis pas un robot » ou se connecter. Résolu quand la fenêtre est fermée.
 function ouvrirSiteVisible(url, parent) {
@@ -172,4 +203,4 @@ function ouvrirSiteVisible(url, parent) {
   });
 }
 
-module.exports = { lireOffre, chercherOffres, ouvrirSiteVisible, agentNavigateur, PARTITION };
+module.exports = { lireOffre, chercherOffres, ouvrirSiteVisible, capturerPage, agentNavigateur, PARTITION };

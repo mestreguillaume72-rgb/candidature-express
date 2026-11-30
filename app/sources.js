@@ -6,6 +6,7 @@
 (function (root) {
   'use strict';
   var V = root.CEVeille;
+  var PAGES_API = 10; // au plus 500 offres Adzuna / 1 500 France Travail par intitulé
 
   function erreurReseau(source, e) {
     if (root.CEDesktop) return new Error(source + ' : connexion impossible (' + (e && e.message ? e.message : 'réseau') + ').');
@@ -29,14 +30,19 @@
     var id = String(reglages.adzunaId || '').trim(), cle = String(reglages.adzunaCle || '').trim();
     if (!id || !cle) throw new Error('Adzuna : ajoute ton identifiant et ta clé dans Réglages.');
     var offres = [];
-    var intitules = V.liste(recherche.intitules).slice(0, 4);
+    var intitules = V.intitulesEffectifs(recherche).liste.slice(0, 4);
     for (var i = 0; i < intitules.length; i++) {
-      var rep;
-      try { rep = await http(V.requeteAdzuna(recherche, intitules[i], { id: id, cle: cle })); } catch (e) { throw erreurReseau('Adzuna', e); }
-      if (rep.status === 401 || rep.status === 403) throw new Error('Adzuna : identifiant ou clé refusés. Vérifie-les dans Réglages.');
-      if (rep.status === 429) throw new Error('Adzuna : trop de recherches aujourd\'hui (limite gratuite). Réessaie demain.');
-      if (rep.status >= 400) throw new Error('Adzuna : erreur ' + rep.status + '.');
-      offres = offres.concat(V.depuisAdzuna(lireJson(rep)));
+      // Toutes les pages de résultats (50 offres par page), dans la limite de PAGES_API.
+      for (var page = 1; page <= PAGES_API; page++) {
+        var rep;
+        try { rep = await http(V.requeteAdzuna(recherche, intitules[i], { id: id, cle: cle }, page)); } catch (e) { throw erreurReseau('Adzuna', e); }
+        if (rep.status === 401 || rep.status === 403) throw new Error('Adzuna : identifiant ou clé refusés. Vérifie-les dans Réglages.');
+        if (rep.status === 429) { if (offres.length) return offres; throw new Error('Adzuna : trop de recherches aujourd\'hui (limite gratuite). Réessaie demain.'); }
+        if (rep.status >= 400) throw new Error('Adzuna : erreur ' + rep.status + '.');
+        var lot = V.depuisAdzuna(lireJson(rep));
+        offres = offres.concat(lot);
+        if (lot.length < 50) break;
+      }
     }
     return offres;
   }
@@ -61,15 +67,20 @@
   async function chercherFranceTravail(recherche, reglages) {
     var t = await jetonFranceTravail(reglages);
     var offres = [];
-    var intitules = V.liste(recherche.intitules).slice(0, 4);
+    var intitules = V.intitulesEffectifs(recherche).liste.slice(0, 4);
     for (var i = 0; i < intitules.length; i++) {
-      var rep;
-      try { rep = await http(V.requeteFranceTravail(recherche, intitules[i]), { headers: { Authorization: 'Bearer ' + t, Accept: 'application/json' } }); } catch (e) { throw erreurReseau('France Travail', e); }
-      if (rep.status === 204) continue;
-      if (rep.status === 401 || rep.status === 403) { jeton.valeur = ''; throw new Error("France Travail : accès refusé à l'API « Offres d'emploi » (accès à demander sur francetravail.io)."); }
-      if (rep.status === 429) throw new Error('France Travail : trop de requêtes, réessaie dans une minute.');
-      if (rep.status >= 400) throw new Error('France Travail : erreur ' + rep.status + '.');
-      offres = offres.concat(V.depuisFranceTravail(lireJson(rep)));
+      // Toutes les pages (150 offres par appel), dans la limite de PAGES_API appels.
+      for (var page = 0; page < PAGES_API; page++) {
+        var rep;
+        try { rep = await http(V.requeteFranceTravail(recherche, intitules[i], page * 150), { headers: { Authorization: 'Bearer ' + t, Accept: 'application/json' } }); } catch (e) { throw erreurReseau('France Travail', e); }
+        if (rep.status === 204) break;
+        if (rep.status === 401 || rep.status === 403) { jeton.valeur = ''; throw new Error("France Travail : accès refusé à l'API « Offres d'emploi » (accès à demander sur francetravail.io)."); }
+        if (rep.status === 429) { if (offres.length) return offres; throw new Error('France Travail : trop de requêtes, réessaie dans une minute.'); }
+        if (rep.status >= 400) { if (page > 0) break; throw new Error('France Travail : erreur ' + rep.status + '.'); }
+        var lot = V.depuisFranceTravail(lireJson(rep));
+        offres = offres.concat(lot);
+        if (lot.length < 150) break;
+      }
     }
     return offres;
   }

@@ -87,7 +87,7 @@
     return {
       recherches: [], offres: [], auto: true, ia: false, iaNotes: false,
       seuil: 40, tri: 'note', entreprisesExclues: '', entreprisesFavorites: '', cacherDejaPostule: false,
-      filtresRefuses: [], sitesPerso: [], pagesParSite: 3, derniereRecherche: '', dernierBilan: '', resumeDuJour: null
+      filtresRefuses: [], sitesPerso: [], pagesMax: PAGES_MAX, derniereRecherche: '', dernierBilan: '', resumeDuJour: null
     };
   }
 
@@ -110,6 +110,8 @@
     out.ia = !!v.ia; out.iaNotes = !!v.iaNotes;
     out.seuil = Math.max(0, Math.min(100, Number(v.seuil == null ? d.seuil : v.seuil) || 0));
     out.filtresRefuses = Array.isArray(v.filtresRefuses) ? v.filtresRefuses : [];
+    out.pagesMax = Math.max(1, Math.min(PAGES_MAX, Number(v.pagesMax) || PAGES_MAX));
+    delete out.pagesParSite;
     out.sitesPerso = (Array.isArray(v.sitesPerso) ? v.sitesPerso : []).filter(function (x) { return x && /^https?:\/\//i.test(str(x.url)); });
     return out;
   }
@@ -132,23 +134,37 @@
   }
 
   // ---------- Adresses à visiter / requêtes API ----------
-  // Intitulés utilisés : ceux de la recherche, sinon ceux du CV (titre + derniers postes).
-  function intitulesEffectifs(r, profil) {
+  // Intitulés utilisés : ceux de la recherche ; sans intitulé, une recherche « sur les critères
+  // seulement » (mot-clé vide : lieu, contrat, date… restent appliqués).
+  function intitulesEffectifs(r) {
     var l = liste(r.intitules);
-    if (l.length || !profil) return { liste: l.slice(0, 5), depuisProfil: false };
-    return { liste: rechercheDepuisProfil(profil).intitules.slice(0, 4), depuisProfil: true };
+    if (l.length) return { liste: l.slice(0, 5), criteresSeuls: false };
+    return { liste: [''], criteresSeuls: true };
   }
+  function postesDuProfil(profil) { return profil ? rechercheDepuisProfil(profil).intitules.slice(0, 4) : []; }
 
-  // Pages suivantes des résultats (paramètre propre à chaque site).
+  // Pages suivantes des résultats (paramètre propre à chaque site). Le paramètre déjà présent
+  // dans l'adresse (ex. adresse collée) est remplacé.
   var PAGINATION = {
-    indeed: function (u, n) { return u + '&start=' + (n - 1) * 10; },
-    linkedin: function (u, n) { return u + '&start=' + (n - 1) * 25; },
-    hellowork: function (u, n) { return u + '&p=' + n; },
-    meteojob: function (u, n) { return u + '&page=' + n; },
-    francetravail: function (u, n) { return u + '&range=' + ((n - 1) * 20) + '-' + (n * 20 - 1); },
-    wttj: function (u, n) { return u + '&page=' + n; },
-    apec: function (u, n) { return u + '&page=' + (n - 1); }
+    indeed: ['start', function (n) { return (n - 1) * 10; }],
+    linkedin: ['start', function (n) { return (n - 1) * 25; }],
+    hellowork: ['p', function (n) { return n; }],
+    meteojob: ['page', function (n) { return n; }],
+    francetravail: ['range', function (n) { return ((n - 1) * 20) + '-' + (n * 20 - 1); }],
+    wttj: ['page', function (n) { return n; }],
+    apec: ['page', function (n) { return n - 1; }]
   };
+  var PAGES_MAX = 100;
+  function pageSuivante(site, u, n) {
+    var pg = PAGINATION[site];
+    u = str(u);
+    if (n <= 1) return u;
+    if (!pg) return '';
+    var diese = u.indexOf('#'), fin = diese >= 0 ? u.slice(diese) : '';
+    if (diese >= 0) u = u.slice(0, diese);
+    u = u.replace(new RegExp('([?&])' + pg[0] + '=[^&]*(&|$)'), function (_m, a, b) { return b ? a : ''; }).replace(/[?&]$/, '');
+    return u + (u.indexOf('?') >= 0 ? '&' : '?') + pg[0] + '=' + pg[1](n) + fin;
+  }
 
   // Une adresse collée qui n'a pas de « ? » est souvent une page de formulaire, pas des résultats.
   function adresseResultatsDouteuse(u) {
@@ -156,29 +172,27 @@
     return /^https?:\/\//i.test(u) && u.indexOf('?') < 0 && !estLienOffre(u) && !/\/(emplois?|jobs?|offres?)\/[^\/]*[-_][^\/]*/i.test(u.replace(/^https?:\/\/[^\/]+/, ''));
   }
 
-  function adressesRecherche(r, profil, pages) {
+  // Première page de chaque site ; « paginable » = les pages suivantes peuvent être lues
+  // (avec pageSuivante) jusqu'à ce qu'elles n'apportent plus d'offre.
+  function adressesRecherche(r) {
     var out = [];
-    var intitules = intitulesEffectifs(r, profil).liste;
-    pages = Math.max(1, Math.min(5, Number(pages) || 1));
+    var intit = intitulesEffectifs(r), intitules = intit.liste;
     intitules.forEach(function (q) {
       SITES_RECHERCHE.forEach(function (s) {
         if ((r.sites || []).indexOf(s.id) < 0) return;
-        var base = s.url(r, q);
-        for (var n = 1; n <= pages; n++) {
-          out.push({ site: s.id, nom: s.nom + (intitules.length > 1 ? ' — ' + q : '') + (n > 1 ? ' (page ' + n + ')' : ''), url: n === 1 || !PAGINATION[s.id] ? base : PAGINATION[s.id](base, n), sure: s.sure, page: n });
-          if (!PAGINATION[s.id]) break;
-        }
+        out.push({ site: s.id, nom: s.nom + (intitules.length > 1 ? ' — ' + q : '') + (intit.criteresSeuls ? ' (critères seuls)' : ''), url: s.url(r, q), sure: s.sure, paginable: !!PAGINATION[s.id] });
       });
     });
     (r.urlsPerso || []).map(str).filter(function (u) { return /^https?:\/\//i.test(u); }).forEach(function (u) {
       var info = Core.analyserUrl(u);
-      out.push({ site: info.site, nom: info.nom + ' (ta recherche)', url: u, sure: true, perso: true });
+      out.push({ site: info.site, nom: info.nom + ' (ta recherche)', url: u, sure: true, perso: true, paginable: !!PAGINATION[info.site] });
     });
     return out;
   }
 
-  function requeteAdzuna(r, q, ids) {
-    var p = ['app_id=' + enc(ids.id), 'app_key=' + enc(ids.cle), 'results_per_page=50', 'what=' + enc(q), 'sort_by=date', 'max_days_old=' + (Number(r.jours) || 1), 'content-type=application/json'];
+  function requeteAdzuna(r, q, ids, page) {
+    var p = ['app_id=' + enc(ids.id), 'app_key=' + enc(ids.cle), 'results_per_page=50', 'sort_by=date', 'max_days_old=' + (Number(r.jours) || 1), 'content-type=application/json'];
+    if (str(q)) p.push('what=' + enc(q));
     if (str(r.lieu)) { p.push('where=' + enc(r.lieu)); p.push('distance=' + (Number(r.rayon) || 25)); }
     var exclus = liste(r.exclure).filter(function (m) { return !/\s/.test(m); });
     if (exclus.length) p.push('what_exclude=' + enc(exclus.join(' ')));
@@ -187,14 +201,16 @@
     if (r.contrats.length === 1 && r.contrats[0] === 'cdi') p.push('permanent=1');
     var sal = salaireAnnuelDemande(r);
     if (sal) p.push('salary_min=' + sal);
-    return 'https://api.adzuna.com/v1/api/jobs/fr/search/1?' + p.join('&');
+    return 'https://api.adzuna.com/v1/api/jobs/fr/search/' + Math.max(1, Number(page) || 1) + '?' + p.join('&');
   }
 
   var FT_JETON = 'https://entreprise.francetravail.fr/connexion/oauth2/access_token?realm=%2Fpartenaire';
   var FT_SCOPE = 'api_offresdemploiv2 o2dsoffre';
-  function requeteFranceTravail(r, q) {
+  function requeteFranceTravail(r, q, debut) {
     var types = { cdi: 'CDI', cdd: 'CDD', interim: 'MIS', saisonnier: 'SAI' };
-    var p = ['motsCles=' + enc(q), 'range=0-149', 'sort=1'];
+    debut = Math.max(0, Number(debut) || 0);
+    var p = ['range=' + debut + '-' + (debut + 149), 'sort=1'];
+    if (str(q)) p.unshift('motsCles=' + enc(q));
     var dep = str(r.departement).replace(/[^0-9AB]/gi, '');
     if (dep) p.push('departement=' + dep);
     var tc = r.contrats.map(function (c) { return types[c]; }).filter(Boolean);
@@ -612,7 +628,7 @@
     return [
       "Trouve des offres d'emploi récentes en France avec l'outil web_search, puis vérifie-les avec web_fetch si besoin.",
       'Date du jour : ' + (aujourdhui || Core.todayISO()) + '. Offres publiées depuis ' + (Number(r.jours) || 1) + ' jour(s) au plus si possible (sinon les plus récentes).',
-      'Intitulés recherchés (un seul suffit) : ' + liste(r.intitules).join(' ; '),
+      liste(r.intitules).length ? 'Intitulés recherchés (un seul suffit) : ' + liste(r.intitules).join(' ; ') : 'Aucun intitulé précisé : toutes les offres qui respectent les critères ci-dessous, tous métiers confondus.',
       str(r.lieu) ? 'Lieu : ' + str(r.lieu) + ' (rayon ' + (Number(r.rayon) || 25) + ' km)' : 'Lieu : toute la France',
       contrats.length ? 'Contrat : ' + contrats.join(' ou ') : '',
       str(r.exclure) ? 'À exclure : ' + str(r.exclure) : '',
@@ -655,7 +671,7 @@
     SCHEMA_OFFRES: SCHEMA_OFFRES, SCHEMA_NOTES: SCHEMA_NOTES, FT_JETON: FT_JETON, FT_SCOPE: FT_SCOPE,
     nouvelleRecherche: nouvelleRecherche, defautVeille: defautVeille, migrerVeille: migrerVeille, migrerRecherche: migrerRecherche, rechercheDepuisProfil: rechercheDepuisProfil,
     adressesRecherche: adressesRecherche, requeteAdzuna: requeteAdzuna, requeteFranceTravail: requeteFranceTravail, depuisAdzuna: depuisAdzuna, depuisFranceTravail: depuisFranceTravail,
-    estLienOffre: estLienOffre, ajouterSitePerso: ajouterSitePerso, intitulesEffectifs: intitulesEffectifs, adresseResultatsDouteuse: adresseResultatsDouteuse, liensOffresLarges: liensOffresLarges, SCHEMA_TRI_LIENS: SCHEMA_TRI_LIENS, buildPromptTriLiens: buildPromptTriLiens, offresDepuisTriIA: offresDepuisTriIA, cleOffre: cleOffre, empreinteOffre: empreinteOffre, salaireAnnuelDemande: salaireAnnuelDemande, salaireAnnuelOffre: salaireAnnuelOffre,
+    estLienOffre: estLienOffre, ajouterSitePerso: ajouterSitePerso, intitulesEffectifs: intitulesEffectifs, postesDuProfil: postesDuProfil, pageSuivante: pageSuivante, PAGES_MAX: PAGES_MAX, adresseResultatsDouteuse: adresseResultatsDouteuse, liensOffresLarges: liensOffresLarges, SCHEMA_TRI_LIENS: SCHEMA_TRI_LIENS, buildPromptTriLiens: buildPromptTriLiens, offresDepuisTriIA: offresDepuisTriIA, cleOffre: cleOffre, empreinteOffre: empreinteOffre, salaireAnnuelDemande: salaireAnnuelDemande, salaireAnnuelOffre: salaireAnnuelOffre,
     anneesExperience: anneesExperience, raisonsExclusion: raisonsExclusion, notePertinence: notePertinence, dejaPostule: dejaPostule,
     fusionnerOffres: fusionnerOffres, noteAffichee: noteAffichee, estPertinente: estPertinente, trierOffres: trierOffres, rechercheDue: rechercheDue,
     suggestionsFiltres: suggestionsFiltres, appliquerSuggestion: appliquerSuggestion, resumeDuJour: resumeDuJour,

@@ -1,5 +1,18 @@
 # Journal des versions
 
+## 1.1.0 — toutes les pages, recherche sans intitulé, lecture des offres (étape 08)
+- Recherche : toutes les pages de résultats sont lues, une par une, jusqu'à la dernière
+  (arrêt automatique quand une page n'apporte plus d'offre nouvelle, est vide ou bloquée).
+  Réglable : toutes (jusqu'à 100), 30, 10, 3 ou 1 page par site. Le rapport indique le nombre
+  de pages lues par site. Fonctionne aussi pour les adresses collées des sites connus.
+- API Adzuna et France Travail : pages suivantes lues aussi (au plus 500 / 1 500 offres par intitulé).
+- Sans intitulé : la recherche se fait quand même, sur les critères seuls (lieu, contrat,
+  date, salaire…), tous métiers confondus. Bouton « Utiliser les postes de mon CV ».
+- Lien d'une offre (ex. France Travail) : correction d'un faux « site bloqué » causé par le
+  lien « Connectez-vous pour postuler » ; attente plus longue des pages lentes ; si la lecture
+  automatique échoue, l'offre s'ouvre dans une fenêtre et son texte est capturé quand on la ferme
+  (plus besoin de copier-coller).
+
 ## 1.0.0 — design « haut de gamme » (étape 08)
 - Police Inter intégrée (même rendu sur Mac et Windows, chiffres alignés).
 - Mode sombre complet (Réglages → Apparence : clair, sombre ou automatique).

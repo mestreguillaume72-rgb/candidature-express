@@ -48,6 +48,24 @@ const SITE = 'http://127.0.0.1:' + PORT + '/tests/fixtures/';
   const d = await page.evaluate(() => window.CEDesktop.lireOffre('file:///etc/passwd'));
   assert.equal(d.texte, '');
   etape('Page bloquée et adresse non web refusées proprement');
+  const e = await page.evaluate((u) => window.CEDesktop.lireOffre(u), SITE + 'offre-connexion.html');
+  assert.ok(!e.erreur, 'un lien « Connectez-vous » ne veut pas dire page bloquée : ' + e.erreur);
+  assert.match(e.texte, /CACES 1, 3 et 5/);
+  etape('Offre avec « Connectez-vous pour postuler » lue (pas de faux blocage)');
+  const capture = page.evaluate((u) => window.CEDesktop.capturerPage(u), SITE + 'offre-connexion.html');
+  await appli.evaluate(async ({ BrowserWindow }) => {
+    for (let i = 0; i < 50; i++) {
+      const f = BrowserWindow.getAllWindows().find(w => /FERME cette fenêtre/.test(w.getTitle()));
+      if (f && !f.webContents.isLoading() && /offre-connexion/.test(f.webContents.getURL())) { await new Promise(r => setTimeout(r, 300)); f.close(); return; }
+      await new Promise(r => setTimeout(r, 200));
+    }
+    throw new Error('fenêtre de capture introuvable');
+  });
+  const cap = await capture;
+  assert.match(cap.texte, /GAMMA Logistique/);
+  assert.match(cap.adresse, /offre-connexion\.html$/);
+  assert.equal(await appli.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows().length), 1, 'fenêtre de capture fermée');
+  etape('Capture de la page affichée à la fermeture de la fenêtre OK');
 
   // Profil minimal, mode sans clé
   await page.evaluate(() => {

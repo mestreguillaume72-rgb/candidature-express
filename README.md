@@ -62,6 +62,8 @@ Onglet **Nouvelles offres**. Trois façons de chercher, combinables :
 | Sites (Indeed, LinkedIn, HelloWork…) | Lus par le logiciel pour ordinateur. Ni Indeed ni LinkedIn n'ont d'API publique de recherche d'offres. Sur le web : bouton « Ouvrir sur les sites ». |
 | IA (clé API Claude) | Recherche limitée aux sites choisis, et note fine des offres en option. |
 
+**Toutes les pages** : le logiciel lit les pages de résultats une par une jusqu'à la dernière (arrêt automatique), jusqu'à 100 pages par site. Sans intitulé, il cherche quand même, sur tes critères seuls (lieu, contrat, date…).
+
 **Automatique** : le logiciel peut s'ouvrir au démarrage de l'ordinateur et chercher une fois par jour. La version web cherche quand tu l'ouvres.
 
 ## Sites d'offres pris en charge

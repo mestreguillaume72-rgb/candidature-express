@@ -255,23 +255,40 @@ test('tri des liens par l’IA : seules les adresses présentes sur la page sont
   assert.ok(o[0].valide);
 });
 
-test('intitulés vides : postes du CV utilisés, sinon aucun site interrogé', () => {
-  const r = rech({ intitules: [] });
-  assert.deepEqual(V.intitulesEffectifs(r, profil), { liste: ['Assistante commerciale', 'Assistante ADV', 'Vendeuse conseil'], depuisProfil: true });
-  assert.equal(V.adressesRecherche(r, profil, 1).filter(a => a.site === 'indeed').length, 3, 'un lien Indeed par poste du CV');
-  assert.equal(V.adressesRecherche(r, Core.emptyProfil(), 1).filter(a => !a.perso).length, 0);
+test('intitulés vides : recherche sur les critères seuls (sans mot-clé)', () => {
+  const r = rech({ intitules: [], contrats: ['cdi'] });
+  assert.deepEqual(V.intitulesEffectifs(r), { liste: [''], criteresSeuls: true });
+  const a = V.adressesRecherche(r).filter(x => !x.perso);
+  assert.equal(a.filter(x => x.site === 'indeed').length, 1, 'les sites sont interrogés quand même');
+  assert.match(a.find(x => x.site === 'indeed').url, /jobs\?q=&l=Lyon/);
+  assert.match(a.find(x => x.site === 'indeed').nom, /critères seuls/);
+  const az = V.requeteAdzuna(r, '', { id: 'I', cle: 'C' });
+  assert.ok(!/what=/.test(az), 'pas de mot-clé vide envoyé à Adzuna');
+  assert.match(az, /where=Lyon/);
+  const ft = V.requeteFranceTravail(r, '');
+  assert.ok(!/motsCles/.test(ft));
+  assert.match(ft, /typeContrat=CDI/);
+  assert.match(V.buildPromptRecherche(r, '2026-11-30'), /Aucun intitulé précisé/);
+  assert.deepEqual(V.postesDuProfil(profil), ['Assistante commerciale', 'Assistante ADV', 'Vendeuse conseil']);
 });
 
-test('plusieurs pages de résultats par site', () => {
-  const a = V.adressesRecherche(rech({ intitules: ['vendeur'], sites: ['indeed', 'linkedin', 'hellowork'] }), null, 3);
-  const indeed = a.filter(x => x.site === 'indeed').map(x => x.url);
-  assert.equal(indeed.length, 3);
-  assert.ok(!/start=/.test(indeed[0]));
-  assert.match(indeed[1], /&start=10$/);
-  assert.match(indeed[2], /&start=20$/);
-  assert.match(a.filter(x => x.site === 'linkedin')[1].url, /&start=25$/);
-  assert.match(a.filter(x => x.site === 'hellowork')[2].url, /&p=3$/);
-  assert.match(a.find(x => x.page === 2).nom, /page 2/);
+test('pages de résultats suivantes (paramètre remplacé, pas ajouté deux fois)', () => {
+  const a = V.adressesRecherche(rech({ intitules: ['vendeur'], sites: ['indeed', 'linkedin', 'hellowork'] }));
+  const indeed = a.find(x => x.site === 'indeed');
+  assert.ok(indeed.paginable);
+  assert.equal(V.pageSuivante('indeed', indeed.url, 1), indeed.url);
+  assert.match(V.pageSuivante('indeed', indeed.url, 2), /&start=10$/);
+  assert.match(V.pageSuivante('indeed', indeed.url, 3), /&start=20$/);
+  assert.match(V.pageSuivante('linkedin', a.find(x => x.site === 'linkedin').url, 2), /&start=25$/);
+  assert.match(V.pageSuivante('hellowork', a.find(x => x.site === 'hellowork').url, 3), /&p=3$/);
+  // Adresse collée qui contient déjà un numéro de page.
+  assert.equal(V.pageSuivante('hellowork', 'https://www.hellowork.com/fr-fr/emploi/recherche.html?k=vendeur&p=2&l=Lyon', 3), 'https://www.hellowork.com/fr-fr/emploi/recherche.html?k=vendeur&l=Lyon&p=3');
+  assert.equal(V.pageSuivante('indeed', 'https://fr.indeed.com/jobs?start=40', 2), 'https://fr.indeed.com/jobs?start=10');
+  assert.match(V.pageSuivante('francetravail', 'https://candidat.francetravail.fr/offres/recherche?motsCles=x&range=0-19#top', 3), /&range=40-59#top$/);
+  assert.equal(V.pageSuivante('inconnu', 'https://x.fr/r?a=1', 2), '', 'site sans pagination connue : pas de page 2');
+  assert.match(V.requeteAdzuna(rech({}), 'x', { id: 'I', cle: 'C' }, 4), /\/search\/4\?/);
+  assert.match(V.requeteFranceTravail(rech({}), 'x', 300), /range=300-449/);
+  assert.equal(V.migrerVeille({ pagesParSite: 3 }).pagesMax, V.PAGES_MAX, 'par défaut : toutes les pages');
 });
 
 test('adresse collée : formulaire vide détecté', () => {
