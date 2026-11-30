@@ -103,7 +103,18 @@ const EXTRAIRE_LIENS = `(() => {
     const url = a.href;
     if (!/^https?:/i.test(url) || vus.has(url)) continue;
     vus.add(url);
-    const bloc = a.closest('li, article, [data-jk], [data-testid*="job"], [class*="job"], [class*="offre"], [class*="card"]') || a.parentElement;
+    // Le « bloc » d'une offre : on remonte depuis le lien tant que le texte reste court,
+    // pour ne jamais mélanger le texte de plusieurs offres voisines.
+    let bloc = a;
+    for (let n = 0; n < 6; n++) {
+      const parent = bloc.parentElement;
+      if (!parent || parent === document.body) break;
+      const t = (parent.innerText || '').length;
+      // Arrêt dès que le parent contient le lien d'une autre offre (autre adresse, texte d'intitulé).
+      const autre = Array.from(parent.querySelectorAll('a[href]')).some(x => x.href !== url && (x.innerText || '').trim().length >= 12);
+      if (t > 700 || autre) break;
+      bloc = parent;
+    }
     const titre = (a.getAttribute('aria-label') || a.innerText || a.title || '').replace(/\\s+/g, ' ').trim();
     const extrait = bloc ? (bloc.innerText || '').replace(/\\s+/g, ' ').trim().slice(0, 300) : '';
     out.push({ url, titre: titre.slice(0, 200), extrait });

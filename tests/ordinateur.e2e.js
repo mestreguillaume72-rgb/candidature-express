@@ -180,6 +180,16 @@ const SITE = 'http://127.0.0.1:' + PORT + '/tests/fixtures/';
   iaLocale.close();
   etape('IA perso sur l\'ordinateur (compatible OpenAI, sans clé) : modèles chargés, CV et lettre générés');
 
+  // Extrait de chaque offre limité à l'offre elle-même (pas de mélange avec les voisines)
+  const lus = await page.evaluate((u) => window.CEDesktop.chercherOffres(u), SITE + 'resultats-liste.html');
+  const parTitre = {};
+  lus.liens.forEach(l => { parTitre[l.titre] = l.extrait; });
+  assert.match(parTitre['Assistante commerciale'], /ACME/);
+  assert.doesNotMatch(parTitre['Assistante commerciale'], /alternance|Stage|BETA/i, 'extrait propre : ' + parTitre['Assistante commerciale']);
+  const vRes = await page.evaluate((liens) => { const v = CEVeille.defautVeille(); const r = Object.assign(CEVeille.nouvelleRecherche(), { exclure: 'alternance, stage', contrats: ['cdi'] }); return CEVeille.fusionnerOffres(v, liens.map(l => Object.assign({ source: 'site' }, l)), r, '2026-12-01', {}); }, lus.liens);
+  assert.equal(vRes.nouvelles.length, 2, 'les 2 offres CDI sont gardées, alternance et stage écartés');
+  etape('Extraits par offre : filtres appliqués offre par offre (bug de mélange corrigé)');
+
   // Lien externe : ne doit pas ouvrir de fenêtre dans le logiciel
   await page.click('#nav-candidatures');
   await page.locator('#liste-cand .cand', { hasText: 'ACME' }).locator('text=Ouvrir').click();

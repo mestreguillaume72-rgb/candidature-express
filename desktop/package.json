@@ -1,7 +1,7 @@
 {
   "name": "candidature-express",
   "productName": "Candidature Express",
-  "version": "0.9.0",
+  "version": "0.9.1",
   "description": "CV d'une page et lettre de motivation adaptés à chaque offre d'emploi, avec suivi des candidatures.",
   "main": "main.js",
   "private": true,

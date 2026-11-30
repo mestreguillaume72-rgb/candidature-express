@@ -1,5 +1,10 @@
 # Journal des versions
 
+## 0.9.1 — correctif lecture des sites (étape 07)
+- Correction : le texte associé à chaque offre lue sur un site pouvait mélanger plusieurs
+  offres voisines (ex. listes LinkedIn) ; un mot exclu ou un contrat d'une voisine écartait
+  alors toutes les offres. L'extrait est maintenant limité à l'offre elle-même.
+
 ## 0.9.0 — nouveau design et lecture des sites de secours (étape 07)
 - Design 2027 : barre de navigation latérale sur ordinateur, en-tête d'accueil en dégradé avec
   anneau de progression du profil, cartes arrondies à relief doux, boutons en dégradé, tuiles
