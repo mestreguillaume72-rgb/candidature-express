@@ -113,6 +113,25 @@ const SITE = 'http://127.0.0.1:' + PORT + '/tests/fixtures/';
   for (let i = 0; i < 50 && !fs.existsSync(path.join(dossier, 'Lettre-Camille-Martin-ACME-Services.pdf')); i++) await new Promise(r => setTimeout(r, 100));
   assert.ok(fs.existsSync(path.join(dossier, 'Lettre-Camille-Martin-ACME-Services.pdf')));
   etape('Lettre enregistrée en PDF');
+  // Lettre signée : la signature est dans le PDF, qui tient toujours sur une page
+  const fichierLettre = path.join(dossier, 'Lettre-Camille-Martin-ACME-Services.pdf');
+  const sansSignature = fs.statSync(fichierLettre).size;
+  fs.unlinkSync(fichierLettre);
+  await page.evaluate(() => {
+    const c = document.createElement('canvas'); c.width = 600; c.height = 200;
+    const g = c.getContext('2d'); g.strokeStyle = '#1b2a6b'; g.lineWidth = 8; g.beginPath(); g.moveTo(20, 150); g.bezierCurveTo(150, 10, 300, 190, 580, 40); g.stroke();
+    const D = CEApp.donnees(); D.profil.signature = CECore.normaliserSignature({ image: c.toDataURL('image/png'), source: 'dessin', largeur: 600, hauteur: 200 });
+    CEApp.rendre();
+  });
+  await page.waitForSelector('#apercu .l-signature-img');
+  await page.click('#l-pdf');
+  for (let i = 0; i < 50 && !fs.existsSync(fichierLettre); i++) await new Promise(r => setTimeout(r, 100));
+  const pdfSigne = fs.readFileSync(fichierLettre, 'latin1');
+  assert.match(pdfSigne, /\/Subtype\s*\/Image/, 'image de la signature dans le PDF');
+  assert.ok(fs.statSync(fichierLettre).size > sansSignature, 'PDF plus lourd avec la signature');
+  assert.equal((pdfSigne.match(/\/Type\s*\/Page[^s]/g) || []).length, 1, 'lettre signée : une seule page');
+  await page.evaluate(() => { CEApp.donnees().profil.signature = CECore.normaliserSignature(null); CEApp.rendre(); });
+  etape('Lettre signée en PDF : signature incluse, une seule page');
 
   // Veille : le logiciel lit lui-même une page de résultats (sans clé)
   await page.click('#nav-veille');
@@ -140,6 +159,8 @@ const SITE = 'http://127.0.0.1:' + PORT + '/tests/fixtures/';
   const rapport = await page.textContent('#rapport-sites');
   assert.match(rapport, /✓ 2 offre\(s\) vue\(s\) : 2 nouvelle\(s\)/, 'offres Indeed reconnues par data-jk : ' + rapport);
   assert.match(rapport, /bloqué la lecture automatique/);
+  const titresIndeed = await page.evaluate(() => CEApp.donnees().veille.offres.map(o => o.titre));
+  assert.ok(titresIndeed.includes('Assistante commerciale sédentaire'), 'les « s » sont conservés : ' + titresIndeed.join(' | '));
   const nbFen = appli.windows().length;
   await page.click('[id^=debloquer-]');
   await page.waitForFunction((n) => true, nbFen);

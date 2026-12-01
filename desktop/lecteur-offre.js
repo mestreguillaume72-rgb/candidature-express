@@ -105,7 +105,7 @@ const EXTRAIRE_LIENS = `(() => {
     if (vus.has(url)) continue;
     vus.add(url);
     const t = el.querySelector('h2, [class*="jobTitle"], a') || el;
-    out.push({ url, titre: (t.innerText || '').replace(/\s+/g, ' ').trim().slice(0, 200), extrait: (el.closest('li, td, [class*="card"]') || el).innerText.replace(/\s+/g, ' ').trim().slice(0, 300) });
+    out.push({ url, titre: (t.innerText || '').replace(/\\s+/g, ' ').trim().slice(0, 200), extrait: (el.closest('li, td, [class*="card"]') || el).innerText.replace(/\\s+/g, ' ').trim().slice(0, 300) });
   }
   for (const a of document.querySelectorAll('a[href]')) {
     const url = a.href;

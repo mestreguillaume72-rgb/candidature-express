@@ -89,7 +89,7 @@
       h('div', { class: 'l-date' }, (ville ? 'À ' + ville + ', le ' : 'Le ') + date),
       l.objet ? h('div', { class: 'l-objet' }, h('b', null, 'Objet : '), l.objet.replace(/^objet\s*:\s*/i, '')) : null,
       h('div', { class: 'l-corps' }, paragraphes.map(function (p) { return h('p', null, p); })),
-      h('div', { class: 'l-signature' }, nomComplet(idt))
+      h('div', { class: 'l-signature' }, Core.signatureActive(profil) ? h('img', { class: 'l-signature-img', src: profil.signature.image, alt: 'Signature' }) : null, h('div', null, nomComplet(idt)))
     );
     return h('div', { class: 'page', style: '--couleur:' + (couleur || '#1f4e79') }, contenu);
   }
@@ -235,7 +235,16 @@
     String(l.corps || '').split(/\n\s*\n/).map(function (p) { return p.trim(); }).filter(Boolean).forEach(function (p) {
       enfants.push(P([T(p.replace(/\s*\n\s*/g, ' '))], { spacing: { after: 160 }, alignment: D.AlignmentType.JUSTIFIED }));
     });
-    enfants.push(P([T(nomComplet(idt))], { alignment: D.AlignmentType.RIGHT, spacing: { before: 240 } }));
+    if (Core.signatureActive(profil)) {
+      // Signature : environ 4,5 cm de large au plus, proportions gardées.
+      try {
+        var sg = profil.signature, lg = sg.largeur || 400, ht = sg.hauteur || 140;
+        var w = Math.min(170, lg), hgt = Math.round(w * ht / lg);
+        if (hgt > 70) { w = Math.round(w * 70 / hgt); hgt = 70; }
+        enfants.push(P([new D.ImageRun({ type: 'png', data: photoEnOctets(sg.image), transformation: { width: w, height: hgt } })], { alignment: D.AlignmentType.RIGHT, spacing: { before: 200 } }));
+      } catch (e) { /* signature ignorée */ }
+    }
+    enfants.push(P([T(nomComplet(idt))], { alignment: D.AlignmentType.RIGHT, spacing: { before: Core.signatureActive(profil) ? 0 : 240 } }));
     var doc = new D.Document({ creator: 'Candidature Express', sections: [{ properties: { page: { margin: { top: 1134, bottom: 1134, left: 1134, right: 1134 } } }, children: enfants }] });
     return D.Packer.toBlob(doc);
   }

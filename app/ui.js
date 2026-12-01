@@ -10,7 +10,7 @@
   // ---------- Données ----------
   let D = charger();
   D.veille = V.migrerVeille(D.veille);
-  const etat = { vue: 'accueil', candId: null, onglet: 'cv', occupe: {} };
+  const etat = { vue: 'accueil', candId: null, onglet: 'cv', occupe: {}, selection: new Set() };
 
   // Petites icônes (traits simples, couleur du texte).
   const ICONES = {
@@ -354,6 +354,7 @@
     const envoyees = D.candidatures.filter(x => ['envoyee', 'relancee', 'entretien', 'acceptee', 'refusee'].indexOf(x.statut) >= 0).length;
     const pert0 = D.veille.offres.filter(o => o.statut === 'nouvelle' && V.estPertinente(o, D.veille)).length;
     main.appendChild(h('section', { class: 'hero' },
+      h('div', { class: 'etoiles', 'aria-hidden': 'true' }, Array.from({ length: 14 }, (_, i) => h('i', { style: 'left:' + ((i * 37) % 100) + '%;top:' + ((i * 53) % 90 + 5) + '%;animation-delay:' + ((i * 0.37) % 3).toFixed(2) + 's' }))),
       h('div', { class: 'hero-texte' },
         h('div', { class: 'hero-sur' }, new Date().toLocaleDateString('fr-FR', { weekday: 'long', day: 'numeric', month: 'long' })),
         h('h1', { class: 'bonjour' }, 'Bonjour' + (p.identite.prenom ? ' ' + p.identite.prenom : '') + ' 👋'),
@@ -406,6 +407,147 @@
   }
 
   // ---------- Vue : profil ----------
+  // ---------- Signature manuscrite ----------
+  // Recadre un dessin (pixels non transparents) avec une petite marge et le réduit si besoin.
+  function rognerSignature(src, marge) {
+    marge = marge == null ? 10 : marge;
+    const g = src.getContext('2d');
+    const { width: W, height: H } = src;
+    const d = g.getImageData(0, 0, W, H).data;
+    let x0 = W, y0 = H, x1 = -1, y1 = -1;
+    for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) if (d[(y * W + x) * 4 + 3] > 12) { if (x < x0) x0 = x; if (x > x1) x1 = x; if (y < y0) y0 = y; if (y > y1) y1 = y; }
+    if (x1 < 0) return null;
+    x0 = Math.max(0, x0 - marge); y0 = Math.max(0, y0 - marge); x1 = Math.min(W - 1, x1 + marge); y1 = Math.min(H - 1, y1 + marge);
+    const w = x1 - x0 + 1, hh = y1 - y0 + 1;
+    const k = Math.min(1, 900 / w, 320 / hh);
+    const c = document.createElement('canvas');
+    c.width = Math.max(1, Math.round(w * k)); c.height = Math.max(1, Math.round(hh * k));
+    c.getContext('2d').drawImage(src, x0, y0, w, hh, 0, 0, c.width, c.height);
+    return { image: c.toDataURL('image/png'), largeur: c.width, hauteur: c.height };
+  }
+  function enregistrerSignature(res, source, extra) {
+    if (!res) { notifier('Signature vide : dessine ou écris-la d\'abord.', 'erreur'); return false; }
+    D.profil.signature = Core.normaliserSignature(Object.assign({}, D.profil.signature || {}, extra || {}, res, { source, active: true }));
+    if (!D.profil.signature.image) { notifier('Signature trop grande, réessaie plus simple.', 'erreur'); return false; }
+    sauver(true); rendre();
+    notifier('Signature enregistrée : elle sera ajoutée en bas de tes lettres.', 'ok');
+    return true;
+  }
+  function carteSignature(p) {
+    const sg = p.signature || Core.normaliserSignature(null);
+    const mode = etat.modeSignature || 'dessin';
+    const choixMode = h('div', { class: 'onglets petits' }, [['dessin', '✍ À la main'], ['texte', 'Aa Écriture prête'], ['photo', '📷 Photo de ma signature']].map(([m, t]) => {
+      const b = h('button', { type: 'button', class: 'onglet' + (mode === m ? ' actif' : ''), id: 'sig-mode-' + m }, t);
+      b.onclick = () => { etat.modeSignature = m; rendre(); setTimeout(() => { const el = document.getElementById('carte-signature'); if (el) el.scrollIntoView({ block: 'nearest' }); }, 30); };
+      return b;
+    }));
+    const encre = { couleur: etat.encreSignature || '#1b2a6b' };
+    const choixEncre = h('div', { class: 'ligne encres' }, h('span', { class: 'petit' }, 'Encre :'), [['#1b2a6b', 'Bleu'], ['#111111', 'Noir']].map(([c, t]) => {
+      const b = h('button', { type: 'button', class: 'pastille-encre' + (encre.couleur === c ? ' actif' : ''), title: t, 'aria-label': 'Encre ' + t, style: 'background:' + c });
+      b.onclick = () => { etat.encreSignature = c; rendre(); };
+      return b;
+    }));
+    let zone;
+    if (mode === 'dessin') {
+      const cv = h('canvas', { class: 'pad-signature', id: 'pad-signature', width: 1200, height: 400, 'aria-label': 'Zone pour signer' });
+      const g = cv.getContext('2d');
+      const traits = []; let trait = null;
+      const redessiner = () => {
+        g.clearRect(0, 0, cv.width, cv.height);
+        g.lineCap = 'round'; g.lineJoin = 'round'; g.strokeStyle = encre.couleur;
+        traits.forEach(t => {
+          if (t.length === 1) { g.beginPath(); g.fillStyle = encre.couleur; g.arc(t[0].x, t[0].y, t[0].l / 2, 0, Math.PI * 2); g.fill(); return; }
+          for (let i = 1; i < t.length; i++) {
+            const a = t[i - 1], b = t[i], m0 = i > 1 ? { x: (t[i - 2].x + a.x) / 2, y: (t[i - 2].y + a.y) / 2 } : a, m1 = { x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 };
+            g.lineWidth = b.l; g.beginPath(); g.moveTo(m0.x, m0.y); g.quadraticCurveTo(a.x, a.y, m1.x, m1.y); g.stroke();
+          }
+        });
+      };
+      const point = (e) => { const r = cv.getBoundingClientRect(); return { x: (e.clientX - r.left) * cv.width / r.width, y: (e.clientY - r.top) * cv.height / r.height, t: Date.now() }; };
+      cv.addEventListener('pointerdown', (e) => { e.preventDefault(); try { cv.setPointerCapture(e.pointerId); } catch (err) { /* ancien navigateur */ } const pt = point(e); pt.l = 6; trait = [pt]; traits.push(trait); redessiner(); });
+      cv.addEventListener('pointermove', (e) => {
+        if (!trait) return;
+        const pt = point(e), prev = trait[trait.length - 1];
+        const v = Math.hypot(pt.x - prev.x, pt.y - prev.y) / Math.max(1, pt.t - prev.t);
+        pt.l = Math.max(3, Math.min(8, 8 - v * 1.6)) * 0.7 + prev.l * 0.3; // trait plus fin quand on va vite, comme un vrai stylo
+        trait.push(pt); redessiner();
+      });
+      const fin = () => { trait = null; };
+      cv.addEventListener('pointerup', fin); cv.addEventListener('pointercancel', fin); cv.addEventListener('pointerleave', fin);
+      zone = h('div', null,
+        h('p', { class: 'petit' }, 'Signe dans le cadre avec la souris, le trackpad ou le doigt (téléphone).'),
+        h('div', { class: 'cadre-pad' }, cv, h('span', { class: 'ligne-pad', 'aria-hidden': 'true' }), h('span', { class: 'croix-pad', 'aria-hidden': 'true' }, '✕')),
+        choixEncre,
+        h('div', { class: 'ligne' },
+          bouton('Utiliser cette signature', () => enregistrerSignature(rognerSignature(cv), 'dessin'), { classe: 'principal', id: 'sig-enregistrer' }),
+          bouton('Annuler le dernier trait', () => { traits.pop(); redessiner(); }, { id: 'sig-annuler' }),
+          bouton('Effacer', () => { traits.length = 0; redessiner(); }, { id: 'sig-effacer' })));
+    } else if (mode === 'texte') {
+      const idt = p.identite;
+      const saisie = { texte: sg.texte || [idt.prenom, idt.nom].filter(Boolean).join(' ') || 'Ton nom' };
+      const apercus = h('div', { class: 'choix-polices', id: 'sig-polices' });
+      const dessinerApercus = () => {
+        apercus.textContent = '';
+        Core.POLICES_SIGNATURE.forEach(pol => {
+          const b = h('button', { type: 'button', class: 'police-signature' + (sg.source === 'texte' && sg.police === pol.id ? ' actif' : ''), id: 'sig-police-' + pol.id, style: "font-family:'" + pol.famille + "',cursive;color:" + encre.couleur },
+            h('span', { class: 'police-apercu' }, saisie.texte), h('small', null, pol.nom));
+          b.onclick = async () => {
+            const taille = 150, font = taille + "px '" + pol.famille + "'";
+            try { if (document.fonts && document.fonts.load) await document.fonts.load(font, saisie.texte); } catch (e) { /* police déjà là */ }
+            const cv = document.createElement('canvas'); cv.width = 1800; cv.height = 420;
+            const g = cv.getContext('2d'); g.font = font; g.fillStyle = encre.couleur; g.textBaseline = 'middle';
+            g.fillText(saisie.texte, 40, cv.height / 2);
+            enregistrerSignature(rognerSignature(cv, 14), 'texte', { texte: saisie.texte, police: pol.id });
+          };
+          apercus.appendChild(b);
+        });
+      };
+      dessinerApercus();
+      zone = h('div', null,
+        champ('Nom à écrire', saisie, 'texte', { id: 'sig-texte', apres: () => apercus.querySelectorAll('.police-apercu').forEach(x => { x.textContent = saisie.texte; }) }),
+        choixEncre,
+        h('p', { class: 'petit' }, 'Clique sur le style qui te plaît : il devient ta signature.'),
+        apercus);
+    } else {
+      const entree = h('input', { type: 'file', accept: 'image/*,.jpg,.jpeg,.png,.heic', id: 'sig-photo' });
+      const etatP = h('p', { class: 'petit', id: 'sig-photo-etat' }, "Signe sur une feuille blanche, prends-la en photo bien à plat et éclairée, puis choisis la photo : le fond blanc est retiré automatiquement.");
+      entree.onchange = async () => {
+        const f = entree.files && entree.files[0];
+        if (!f) return;
+        etatP.textContent = 'Traitement de la photo…';
+        try {
+          const url = URL.createObjectURL(f);
+          const img = await new Promise((ok, ko) => { const i = new Image(); i.onload = () => ok(i); i.onerror = () => ko(new Error("Image illisible (pour une photo d'iPhone, fais une capture d'écran ou exporte-la en JPG).")); i.src = url; });
+          URL.revokeObjectURL(url);
+          const k = Math.min(1, 1600 / img.width);
+          const cv = document.createElement('canvas'); cv.width = Math.round(img.width * k); cv.height = Math.round(img.height * k);
+          const g = cv.getContext('2d'); g.drawImage(img, 0, 0, cv.width, cv.height);
+          const im = g.getImageData(0, 0, cv.width, cv.height), d = im.data;
+          // Seuil d'après la luminosité moyenne du papier : le papier devient transparent, l'encre est gardée.
+          let somme = 0; for (let i = 0; i < d.length; i += 16) somme += 0.299 * d[i] + 0.587 * d[i + 1] + 0.114 * d[i + 2];
+          const papier = somme / (d.length / 16), seuil = papier * 0.78;
+          const rgb = [parseInt(encre.couleur.slice(1, 3), 16), parseInt(encre.couleur.slice(3, 5), 16), parseInt(encre.couleur.slice(5, 7), 16)];
+          for (let i = 0; i < d.length; i += 4) {
+            const l = 0.299 * d[i] + 0.587 * d[i + 1] + 0.114 * d[i + 2];
+            const a = l >= seuil ? 0 : Math.min(255, Math.round((seuil - l) / Math.max(30, seuil * 0.45) * 255));
+            d[i] = rgb[0]; d[i + 1] = rgb[1]; d[i + 2] = rgb[2]; d[i + 3] = a;
+          }
+          g.putImageData(im, 0, 0);
+          if (!enregistrerSignature(rognerSignature(cv, 12), 'photo')) etatP.textContent = "Aucune signature trouvée sur la photo : prends-la sur une feuille blanche, bien éclairée.";
+        } catch (e) { etatP.textContent = e.message || String(e); }
+      };
+      zone = h('div', null, etatP, choixEncre, h('label', { class: 'btn principal', for: 'sig-photo' }, 'Choisir la photo'), entree);
+    }
+    return h('section', { class: 'carte', id: 'carte-signature' },
+      h('h2', null, 'Ma signature', aide("Ta signature est ajoutée en bas de tes lettres de motivation (PDF et Word), au-dessus de ton nom. Elle reste sur cet appareil et n'est jamais envoyée à l'IA. Trois façons : la dessiner, choisir ton nom dans une écriture manuscrite, ou prendre en photo ta vraie signature.")),
+      sg.image ? h('div', { class: 'signature-actuelle' },
+        h('div', { class: 'signature-cadre' }, h('img', { src: sg.image, alt: 'Ma signature', id: 'signature-actuelle' })),
+        h('div', null, caseACocher('Signer mes lettres', sg, 'active', () => sauver(true), null, 'sig-active'),
+          bouton('Supprimer ma signature', () => supprimer('Signature', () => { D.profil.signature = Core.normaliserSignature(null); }), { classe: 'danger petit-btn', id: 'sig-supprimer' }))) : null,
+      h('p', { class: 'petit' }, sg.image ? 'Pour la changer :' : 'Crée ta signature :'),
+      choixMode, zone);
+  }
+
   function vueProfil(main) {
     const p = D.profil, idt = p.identite;
     main.appendChild(h('div', { class: 'titre-vue' }, h('h1', null, 'Mon profil'), h('p', null, "Ton CV complet, avec tout ce que tu as fait. Pour chaque offre, l'application choisit et met en avant ce qui compte. Plus ton profil est détaillé, meilleurs sont les résultats.")));
@@ -436,6 +578,7 @@
         const nouveau = Core.normalizeProfil(brut, false);
         if (!nouveau.experiences.length && !nouveau.formations.length && !nouveau.identite.nom) throw new Error("Aucune information n'a été trouvée dans ce CV. Essaie un autre fichier ou une photo plus nette.");
         nouveau.photo = p.photo;
+        nouveau.signature = p.signature; // la signature n'est jamais dans un CV importé
         const resume = nouveau.experiences.length + ' expérience(s), ' + nouveau.formations.length + ' formation(s), ' + nouveau.competences.length + ' compétence(s)';
         const appliquer = (mode) => {
           D.profil = mode === 'completer' ? Core.completerProfil(D.profil, nouveau) : nouveau;
@@ -470,6 +613,7 @@
       champ('Permis', idt, 'permis', { placeholder: 'ex. B, véhiculé', effacable: true }), champ('Mobilité', idt, 'mobilite', { placeholder: 'ex. Lyon et 30 km', effacable: true }),
       champ('Disponibilité', idt, 'disponibilite', { placeholder: 'ex. Immédiate', effacable: true })),
       blocPhoto(p)));
+    main.appendChild(carteSignature(p));
 
     const etatCorr = h('div', { class: 'etat-import', id: 'etat-correction' });
     main.appendChild(carte(['Orthographe et abréviations', "Les abréviations (févr., resp., dév.) sont écrites en entier automatiquement. « Vérifier l'orthographe » demande à l'IA de corriger les fautes : chaque correction t'est montrée, et refusée si elle change un chiffre ou trop de mots."],
@@ -823,7 +967,7 @@
     main.appendChild(h('div', { class: 'titre-vue' },
       lien('← Toutes les candidatures', () => aller('candidatures')),
       h('h1', null, [c.poste, c.entreprise].filter(Boolean).join(' — ') || 'Candidature'),
-      h('p', null, h('span', { class: 'statut s-' + c.statut }, Core.nomStatut(c.statut)), ' ', infoReference(c), ' ', /^https?:\/\//.test(c.url) ? h('a', { href: c.url, target: '_blank', rel: 'noopener' }, "Voir l'offre") : null)));
+      h('p', null, h('span', { class: 'statut s-' + c.statut }, Core.nomStatut(c.statut)), ' ', infoReference(c), ' ', (() => { const an = lienAnnonce(c); return an.url ? h('a', { href: an.douteux ? an.recherche : an.url, target: '_blank', rel: 'noopener', id: 'voir-offre' }, an.douteux ? "Chercher l'annonce" : "Voir l'offre") : null; })())));
     if (c.erreur) main.appendChild(h('div', { class: 'bandeau erreur' }, c.erreur));
     if (etat.occupe[c.id]) main.appendChild(h('div', { class: 'bandeau', id: 'etape-en-cours', 'data-etape': c.id }, c.etape || 'Génération en cours… (1 à 2 minutes)'));
 
@@ -980,7 +1124,11 @@
     panneau.appendChild(carte('Lettre rédigée par l\'application', h('p', { class: 'petit' }, "Écrite à partir de l'offre et de ton profil. Tu n'as rien à écrire : modifie seulement si tu le souhaites, ou utilise « Améliorer avec l'IA » plus bas."),
       champ('Objet', l, 'objet', { id: 'l-objet', large: true, apres: changer }),
       champ('Texte de la lettre (modifiable)', l, 'corps', { zone: true, rows: 18, large: true, id: 'l-corps', apres: () => { compter(); changer(); } }),
-      h('div', { class: 'ligne' }, champ('Date de la lettre', c, 'dateLettre', { type: 'date', apres: changer }), compte)));
+      h('div', { class: 'ligne' }, champ('Date de la lettre', c, 'dateLettre', { type: 'date', apres: changer }), compte),
+      h('div', { class: 'ligne ligne-signature', id: 'l-signature' },
+        D.profil.signature && D.profil.signature.image
+          ? [h('img', { src: D.profil.signature.image, alt: 'Ma signature', class: 'signature-mini' }), caseACocher('Signer mes lettres', D.profil.signature, 'active', () => { sauver(true); changer(); }, "Ta signature est ajoutée en bas de la lettre, au-dessus de ton nom (PDF et Word). Décoche pour l'enlever."), lien('Modifier ma signature', () => { aller('profil'); setTimeout(() => { const el = document.getElementById('carte-signature'); if (el) el.scrollIntoView({ block: 'start' }); }, 50); })]
+          : [h('span', { class: 'petit' }, 'Pas encore de signature. '), bouton('✍ Ajouter ma signature', () => { aller('profil'); setTimeout(() => { const el = document.getElementById('carte-signature'); if (el) el.scrollIntoView({ block: 'start' }); }, 50); }, { classe: 'petit-btn', id: 'l-ajouter-signature' })])));
     const consigne = { texte: '' };
     const zc = h('input', { id: 'l-consigne', placeholder: 'ex. plus courte, insiste sur mon expérience en logistique' });
     zc.oninput = () => { consigne.texte = zc.value; };
@@ -1115,15 +1263,31 @@
       .catch((e) => { if (e && e.name !== 'AbortError') notifier('Partage impossible : ' + (e.message || e), 'erreur'); });
   }
 
+  // Adresse de l'annonce : si c'est une page de recherche, on reconstruit le lien direct quand
+  // le numéro de l'offre est connu ; sinon on le signale.
+  function lienAnnonce(c) {
+    const url = /^https?:\/\//.test(c.url || '') ? c.url : '';
+    if (!url || !V.pageDeRecherche(url)) return { url, douteux: false };
+    const info = Core.analyserUrl(url);
+    const ref = String((c.resultat && c.resultat.reference) || Core.referenceOffre(url, c.texteOffre).reference || '').trim();
+    if (info.site === 'francetravail' && /^\d{3}[A-Z0-9]{3,5}$/i.test(ref)) return { url: 'https://candidat.francetravail.fr/offres/recherche/detail/' + ref.toUpperCase(), douteux: false, corrige: true };
+    if (info.site === 'indeed' && /^[a-f0-9]{16}$/i.test(ref)) return { url: 'https://fr.indeed.com/viewjob?jk=' + ref, douteux: false, corrige: true };
+    const quoi = [c.poste || (c.resultat && c.resultat.poste), c.entreprise || (c.resultat && c.resultat.entreprise), ref].filter(Boolean).join(' ');
+    const domaine = (/^https?:\/\/([^\/]+)/.exec(url) || [])[1] || '';
+    return { url, douteux: true, recherche: 'https://www.google.com/search?q=' + encodeURIComponent(quoi + (domaine ? ' site:' + domaine : '')) };
+  }
+
   function vueEnvoi(main, c) {
     c.verifs = c.verifs || {};
     const r = c.resultat || {};
     const contact = r.contact || {};
-    const lienOffre = /^https?:\/\//.test(c.url) ? c.url : '';
+    const annonce = lienAnnonce(c);
+    const lienOffre = annonce.url;
     const items = [['cv', "J'ai relu mon CV (noms, dates, fautes)"], ['lettre', "J'ai relu ma lettre et le nom de l'entreprise est juste"], ['pdf', "J'ai enregistré le CV et la lettre (PDF ou Word) ou préparé le mail"]];
     const btnEnvoye = bouton("J'ai envoyé ma candidature", () => {
       Core.marquerEnvoyee(c, Core.todayISO(), Number(D.reglages.delaiRelance) || 7);
       sauver(true);
+      confettis();
       notifier('Candidature notée comme envoyée. Relance prévue le ' + Core.dateCourte(c.dateRelance) + '.', 'ok');
       aller('suivi');
     }, { classe: 'principal', id: 'btn-envoye' });
@@ -1140,10 +1304,12 @@
     if (contact.lienCandidature) etapes.push(h('li', null, 'Formulaire de candidature : ', h('a', { href: contact.lienCandidature, target: '_blank', rel: 'noopener' }, contact.lienCandidature)));
     if (!contact.email) etapes.push(h('li', null, lienOffre ? "Pas d'adresse mail dans l'annonce : postule sur le site. Ouvre l'annonce, clique « Postuler » (ou « Candidater ») et joins ton CV et ta lettre en PDF." : "Pas d'adresse mail ni de lien d'annonce enregistré : postule là où tu as trouvé l'offre.", lienOffre ? ' Tu peux aussi écrire directement à l\'entreprise si tu connais son adresse.' : ''));
     if (contact.email && lienOffre) etapes.push(h('li', null, "Tu peux aussi postuler directement sur le site de l'annonce."));
+    if (annonce.douteux) etapes.push(h('li', { class: 'a-verifier', id: 'lien-douteux' }, "⚠ Le lien enregistré mène à une page de recherche du site, pas à l'annonce elle-même. Utilise « Chercher l'annonce » (titre et entreprise), ou retrouve-la sur le site. Si l'annonce a été retirée, le site affiche aussi une page de recherche."));
     main.appendChild(carte(['Comment postuler', "Ce que l'application a trouvé dans l'annonce pour contacter l'employeur (adresse mail, téléphone, consignes). Rien n'est inventé : quand le texte de l'annonce est connu, une adresse, un nom ou un téléphone n'apparaît que s'il y est écrit. Si l'IA a lu l'annonce directement sur le site, c'est signalé « à vérifier »."],
       h('ol', { class: 'etapes', id: 'comment-postuler' }, etapes),
       h('div', { class: 'ligne' },
-        lienOffre ? h('a', { class: 'btn principal', href: lienOffre, target: '_blank', rel: 'noopener', id: 'ouvrir-offre' }, "Ouvrir l'annonce ↗") : h('span', { class: 'petit' }, "Aucun lien d'annonce enregistré."),
+        lienOffre ? h('a', { class: 'btn' + (annonce.douteux ? '' : ' principal'), href: lienOffre, target: '_blank', rel: 'noopener', id: 'ouvrir-offre' }, annonce.douteux ? 'Ouvrir le lien enregistré ↗' : "Ouvrir l'annonce ↗") : h('span', { class: 'petit' }, "Aucun lien d'annonce enregistré."),
+        annonce.douteux ? h('a', { class: 'btn principal', href: annonce.recherche, target: '_blank', rel: 'noopener', id: 'chercher-annonce' }, "Chercher l'annonce ↗") : null,
         contact.lienCandidature && contact.lienCandidature !== lienOffre ? h('a', { class: 'btn', href: contact.lienCandidature, target: '_blank', rel: 'noopener' }, 'Formulaire de candidature ↗') : null)));
 
     // 2) Contacter par mail
@@ -1459,8 +1625,12 @@
     const lienOffre = /^https?:\/\//.test(o.url) ? h('a', { href: o.url, target: '_blank', rel: 'noopener' }, o.titre) : h('span', null, o.titre);
     const zoneRaison = h('div', { class: 'raisons-ignore', hidden: true });
     zoneRaison.appendChild(h('span', { class: 'petit' }, 'Pourquoi ? '));
-    V.RAISONS_IGNORE.forEach(x => zoneRaison.appendChild(bouton(x.nom, () => { o.statut = 'ignoree'; o.raisonIgnore = x.id; sauver(true); rendre(); }, { classe: 'petit-btn' })));
-    return h('div', { class: 'cand offre-trouvee' + (o.statut === 'nouvelle' ? ' nouvelle' : ''), 'data-cle': o.cle },
+    V.RAISONS_IGNORE.forEach(x => zoneRaison.appendChild(bouton(x.nom, () => { V.ignorerOffres(veille, [o.id], x.id); etat.selection.delete(o.id); sauver(true); rendre(); }, { classe: 'petit-btn' })));
+    const coche = h('input', { type: 'checkbox', class: 'choix-offre', 'aria-label': 'Sélectionner « ' + o.titre + ' »', 'data-id': o.id });
+    coche.checked = etat.selection.has(o.id);
+    coche.onchange = () => { if (coche.checked) etat.selection.add(o.id); else etat.selection.delete(o.id); majSelection(); };
+    return h('div', { class: 'cand offre-trouvee' + (o.statut === 'nouvelle' ? ' nouvelle' : '') + (coche.checked ? ' choisie' : ''), 'data-cle': o.cle },
+      coche,
       pastilleNom(o.entreprise || o.site || 'Offre'),
       h('div', { class: 'note-offre ' + (note >= 70 ? 'haute' : note >= (veille.seuil || 0) ? 'moyenne' : 'basse'), style: '--p:' + note, title: 'Pertinence par rapport à ton profil' }, h('span', null, String(note))),
       h('div', { class: 'cand-info' },
@@ -1482,7 +1652,18 @@
         }, { classe: 'principal' }),
         o.statut === 'nouvelle' ? bouton('Vue', () => { o.statut = 'vue'; sauver(true); rendre(); }) : null,
         o.statut !== 'ignoree' && o.statut !== 'candidature' ? bouton('Ignorer', () => { zoneRaison.hidden = !zoneRaison.hidden; }) : null,
-        o.statut === 'ignoree' ? bouton('Remettre', () => { o.statut = 'vue'; delete o.raisonIgnore; sauver(true); rendre(); }) : null));
+        o.statut === 'ignoree' ? bouton('Remettre', () => { V.remettreOffre(veille, o); sauver(true); rendre(); }) : null));
+  }
+  // Barre de sélection : nombre choisi et actions groupées (mise à jour sans tout redessiner).
+  function majSelection() {
+    const n = etat.selection.size;
+    document.querySelectorAll('.offre-trouvee').forEach(el => { const c = el.querySelector('.choix-offre'); if (c) el.classList.toggle('choisie', c.checked); });
+    const z = document.getElementById('selection-actions');
+    if (z) z.hidden = !n;
+    const t = document.getElementById('selection-nombre');
+    if (t) t.textContent = n + ' offre(s) sélectionnée(s)';
+    const tout = document.getElementById('selection-tout');
+    if (tout) { const ids = (etat.idsVisibles || []); tout.checked = ids.length > 0 && ids.every(id => etat.selection.has(id)); }
   }
 
   function vueVeille(main) {
@@ -1595,6 +1776,7 @@
 
     // Offres trouvées
     const filtre = etat.filtreVeille || 'pertinentes';
+    if (!etat.selection) etat.selection = new Set();
     const nouvellesO = veille.offres.filter(o => o.statut === 'nouvelle');
     const groupes = {
       pertinentes: nouvellesO.filter(o => V.estPertinente(o, veille)),
@@ -1605,15 +1787,54 @@
     const noms = { pertinentes: 'Pertinentes', faibles: 'Peu pertinentes', toutes: 'Toutes', ignorees: 'Ignorées' };
     const onglets = h('div', { class: 'onglets' }, Object.keys(noms).map(f => {
       const b = h('button', { type: 'button', class: 'onglet' + (filtre === f ? ' actif' : ''), id: 'filtre-' + f }, noms[f] + ' (' + groupes[f].length + ')');
-      b.onclick = () => { etat.filtreVeille = f; rendre(); };
+      b.onclick = () => { etat.filtreVeille = f; etat.offresAffichees = 150; etat.selection.clear(); rendre(); };
       return b;
     }));
     const listeO = h('div', { class: 'liste-cand', id: 'liste-offres' });
     const aMontrer = V.trierOffres(groupes[filtre], veille.tri);
+    // La sélection ne garde que les offres encore présentes dans l'onglet affiché.
+    const presentes = new Set(aMontrer.map(o => o.id));
+    Array.from(etat.selection).forEach(id => { if (!presentes.has(id)) etat.selection.delete(id); });
+    etat.idsVisibles = aMontrer.map(o => o.id);
     if (!aMontrer.length) listeO.appendChild(h('p', { class: 'vide' }, filtre === 'pertinentes' ? 'Aucune nouvelle offre pertinente. Lance une recherche, ou baisse la note minimum.' : 'Rien ici.'));
-    aMontrer.slice(0, 150).forEach(o => listeO.appendChild(carteOffre(o)));
-    main.appendChild(carte('Offres trouvées', onglets, listeO,
-      nouvellesO.length ? h('div', { class: 'ligne' }, bouton('Tout marquer comme vu', () => { veille.offres.forEach(o => { if (o.statut === 'nouvelle') o.statut = 'vue'; }); sauver(true); rendre(); })) : null));
+    const limite = etat.offresAffichees || 150;
+    aMontrer.slice(0, limite).forEach(o => listeO.appendChild(carteOffre(o)));
+    if (aMontrer.length > limite) listeO.appendChild(h('div', { class: 'ligne' }, bouton('Afficher ' + Math.min(150, aMontrer.length - limite) + ' offres de plus (' + (aMontrer.length - limite) + ' restantes)', () => { etat.offresAffichees = limite + 150; rendre(); }, { id: 'offres-plus' })));
+    const choisies = () => Array.from(etat.selection);
+    const apres = (msg) => { etat.selection.clear(); sauver(true); rendre(); notifier(msg, 'ok'); };
+    const toutCocher = h('input', { type: 'checkbox', id: 'selection-tout' });
+    toutCocher.checked = aMontrer.length > 0 && aMontrer.every(o => etat.selection.has(o.id));
+    toutCocher.onchange = () => { aMontrer.forEach(o => { if (toutCocher.checked) etat.selection.add(o.id); else etat.selection.delete(o.id); }); document.querySelectorAll('.choix-offre').forEach(c => { c.checked = toutCocher.checked; }); majSelection(); };
+    const barreSelection = aMontrer.length ? h('div', { class: 'barre-selection', id: 'barre-selection' },
+      h('label', { class: 'case', for: 'selection-tout' }, toutCocher, ' Tout sélectionner (' + aMontrer.length + ')', aide("Coche des offres une par une, ou toutes celles de l'onglet affiché d'un coup, puis choisis une action : Ignorer, Marquer comme vues ou Supprimer. Les offres ignorées ou supprimées ne reviennent plus aux recherches suivantes.")),
+      h('div', { class: 'ligne', id: 'selection-actions', hidden: !etat.selection.size },
+        h('b', { id: 'selection-nombre' }, etat.selection.size + ' offre(s) sélectionnée(s)'),
+        bouton('Ignorer', () => { const n = V.ignorerOffres(veille, choisies(), 'autre'); apres(n + ' offre(s) ignorée(s) : elles ne reviendront plus.'); }, { classe: 'principal petit-btn', id: 'selection-ignorer' }),
+        bouton('Marquer comme vues', () => { const n = V.marquerVues(veille, choisies()); apres(n + ' offre(s) marquée(s) comme vues.'); }, { classe: 'petit-btn', id: 'selection-vues' }),
+        bouton('Supprimer', () => {
+          const avant = JSON.stringify(veille);
+          const n = V.supprimerOffres(veille, choisies());
+          etat.selection.clear(); sauver(true); rendre();
+          notifier(n + ' offre(s) supprimée(s) : elles ne reviendront plus.', '', { texte: 'Annuler', faire: () => { D.veille = V.migrerVeille(JSON.parse(avant)); sauver(true); rendre(); notifier('Suppression annulée.', 'ok'); } });
+        }, { classe: 'danger petit-btn', id: 'selection-supprimer' }),
+        bouton('Désélectionner', () => { etat.selection.clear(); document.querySelectorAll('.choix-offre').forEach(c => { c.checked = false; }); majSelection(); }, { classe: 'petit-btn' }))) : null;
+    const nbMemoire = V.tailleMemoire(veille);
+    main.appendChild(carte(['Offres trouvées', "Les offres trouvées par tes recherches. « Pertinentes » : nouvelles offres au-dessus de ta note minimum. Une offre ignorée ou supprimée est gardée en mémoire et ne revient jamais, même si un site la montre encore."], onglets, barreSelection, listeO,
+      h('div', { class: 'ligne outils-liste' },
+        nouvellesO.length ? bouton('Tout marquer comme vu', () => { veille.offres.forEach(o => { if (o.statut === 'nouvelle') o.statut = 'vue'; }); sauver(true); rendre(); }) : null,
+        veille.offres.length ? bouton('Nettoyer avec mes critères actuels', () => {
+          const avant = JSON.stringify(veille);
+          const n = V.nettoyerOffres(veille);
+          sauver(true); rendre();
+          notifier(n ? n + ' offre(s) retirée(s) : elles ne respectaient plus tes critères (lieu, rayon, mots exclus…).' : 'Toutes les offres respectent déjà tes critères.', n ? '' : 'ok', n ? { texte: 'Annuler', faire: () => { D.veille = V.migrerVeille(JSON.parse(avant)); sauver(true); rendre(); } } : null);
+        }, { id: 'offres-nettoyer', titre: 'Retire les offres qui ne passent plus tes filtres actuels (ex. trop loin)' }) : null,
+        veille.offres.length ? bouton('Vider toute la liste', () => {
+          const avant = JSON.stringify(veille);
+          const n = V.viderOffres(veille);
+          etat.selection.clear(); sauver(true); rendre();
+          notifier(n + ' offre(s) retirée(s). Elles ne reviendront plus aux prochaines recherches.', '', { texte: 'Annuler', faire: () => { D.veille = V.migrerVeille(JSON.parse(avant)); sauver(true); rendre(); notifier('Liste restaurée.', 'ok'); } });
+        }, { classe: 'danger', id: 'offres-vider', confirmer: 'Sûr ? Toutes les offres seront retirées' }) : null,
+        nbMemoire ? h('span', { class: 'petit' }, nbMemoire + ' offre(s) en mémoire (ignorées ou retirées) ', aide("Ces offres ne te sont plus proposées. « Oublier » efface cette mémoire : si elles sont encore en ligne et correspondent à tes critères, elles pourront revenir."), ' ', lien('Oublier', () => { const n = V.oublierMemoire(veille); sauver(true); rendre(); notifier(n + ' offre(s) oubliée(s) : elles pourront revenir.', 'ok'); })) : null)));
 
     // Mes sites à surveiller (n'importe quel site : gojob.com, site d'une entreprise, agence…)
     const zSite = h('input', { id: 'site-perso-url', type: 'url', placeholder: 'https://www.gojob.com/… (adresse de la page de résultats)' });
@@ -1738,6 +1959,27 @@
     return bloc;
   }
 
+  // Confettis (candidature envoyée) : quelques éléments, animés par le navigateur, puis retirés.
+  function confettis() {
+    if (window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches) return;
+    const zone = h('div', { class: 'confettis', 'aria-hidden': 'true' });
+    const couleurs = ['#6366f1', '#8b5cf6', '#22d3ee', '#f472b6', '#facc15', '#34d399'];
+    for (let i = 0; i < 46; i++) {
+      zone.appendChild(h('i', { style: 'left:' + (Math.random() * 100).toFixed(1) + '%;background:' + couleurs[i % couleurs.length] + ';animation-delay:' + (Math.random() * 0.35).toFixed(2) + 's;animation-duration:' + (1.2 + Math.random() * 0.9).toFixed(2) + 's;--dx:' + Math.round(Math.random() * 160 - 80) + 'px;--rot:' + Math.round(Math.random() * 720 - 360) + 'deg' }));
+    }
+    document.body.appendChild(zone);
+    setTimeout(() => zone.remove(), 2600);
+  }
+  // Onde au clic sur les boutons.
+  document.addEventListener('pointerdown', (e) => {
+    const b = e.target && e.target.closest ? e.target.closest('.btn, .onglet, .onglet-nav, .bulle-assistant') : null;
+    if (!b || b.disabled) return;
+    const r = b.getBoundingClientRect(), t = Math.max(r.width, r.height) * 2;
+    const o = h('span', { class: 'onde', style: 'width:' + t + 'px;height:' + t + 'px;left:' + (e.clientX - r.left - t / 2) + 'px;top:' + (e.clientY - r.top - t / 2) + 'px' });
+    b.appendChild(o);
+    setTimeout(() => o.remove(), 650);
+  }, { passive: true });
+
   // Lumière qui suit la souris sur les cartes (effet visuel, une mise à jour par image au plus).
   (() => {
     let cible = null, x = 0, y = 0, prevu = false;
@@ -1753,6 +1995,11 @@
         const r = cible.getBoundingClientRect();
         cible.style.setProperty('--mx', Math.round(x - r.left) + 'px');
         cible.style.setProperty('--my', Math.round(y - r.top) + 'px');
+        // Tuiles de l'accueil : légère inclinaison 3D vers la souris.
+        if (cible.classList.contains('tuile')) {
+          cible.style.setProperty('--ry', (((x - r.left) / r.width - 0.5) * 10).toFixed(2) + 'deg');
+          cible.style.setProperty('--rx', ((0.5 - (y - r.top) / r.height) * 10).toFixed(2) + 'deg');
+        }
       });
     }, { passive: true });
   })();

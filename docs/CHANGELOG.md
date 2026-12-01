@@ -1,5 +1,25 @@
 # Journal des versions
 
+## 1.5.0 — signature, sélection multiple, liste propre, corrections, effets vivants (étape 11)
+- Signature des lettres (Profil → Ma signature) : dessinée à la main (souris, trackpad, doigt),
+  nom écrit dans une écriture manuscrite au choix (4 styles), ou photo d'une signature sur papier
+  (fond retiré). Ajoutée en bas de la lettre, PDF et Word ; case « Signer mes lettres » ;
+  jamais envoyée à l'IA.
+- Correction : les offres lues sur Indeed perdaient leurs « s » (« Con eiller », « Limoge »).
+- Correction : « Lyon 01 - 69 » (Apec) était lu comme le département de l'Ain ; arrondissement
+  puis département désormais reconnus, offres hors rayon écartées.
+- Correction : un lien vers une page de recherche (et non vers l'annonce) pouvait être gardé
+  comme offre. Ces liens sont refusés ; « Ouvrir l'annonce » reconstruit le lien direct grâce
+  au numéro de l'offre, sinon avertit et propose « Chercher l'annonce ».
+- Offres : cases à cocher, « Tout sélectionner », Ignorer / Marquer comme vues / Supprimer en une fois.
+- « Nettoyer avec mes critères actuels » (retire les offres hors critères et les liens douteux),
+  « Vider toute la liste » (avec annulation), « Afficher plus ».
+- Mémoire permanente des offres ignorées ou retirées : elles ne reviennent plus, même après un
+  nettoyage ou quand la liste dépasse sa taille maximale (1 000 offres) ; « Oublier » pour la remettre à zéro.
+- Design : barre latérale claire en thème clair ; tuiles inclinées en 3D sous la souris ; onde au
+  clic ; confettis quand une candidature est envoyée ; listes en cascade ; étoiles dans l'accueil ;
+  reflet sur les jauges ; pastille de nouvelles offres qui pulse.
+
 ## 1.4.0 — design « néon vivant » (étape 10)
 - Nouvelle palette indigo / violet / cyan, bordures lumineuses en dégradé sur les cartes.
 - Lumière qui suit la souris sur les cartes, les candidatures et les offres.

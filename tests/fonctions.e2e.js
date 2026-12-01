@@ -142,6 +142,42 @@ const FAUX_LOGICIEL = () => {
     assert.deepEqual(cellules.slice(1), ['✓ lue', '4', '3 / 4', '2', '1 (écartées)'], cellules.join(' | '));
     assert.ok(lignes.filter(l => /aucune offre reconnue/.test(l)).length === 6);
     etape('« Tester les sites » : tableau site par site (lecture, offres, villes, rayon)');
+
+    // Sélection multiple, nettoyage, vidage, mémoire
+    await page.evaluate(() => {
+      const D = CEApp.donnees(), v = D.veille, r = v.recherches[0];
+      v.offres = []; v.memoire = {}; v.seuil = 0;
+      const lot = Array.from({ length: 8 }, (_, i) => ({ url: 'https://fr.indeed.com/viewjob?jk=' + (0x200000 + i).toString(16).padStart(12, '0'), titre: 'Vendeur ' + 'ABCDEFGH'[i], entreprise: ['Alpha', 'Bravo', 'Charlie', 'Delta', 'Echo', 'Foxtrot', 'Golf', 'Hotel'][i], extrait: 'Limoges (87)' }));
+      CEVeille.fusionnerOffres(v, lot, r, CECore.todayISO(), {});
+      v.offres.push(Object.assign({}, v.offres[0], { id: 'vieille-lyon', cle: 'vieille-lyon', empreinte: 'x1', titre: 'Chef de secteur (ancienne)', extrait: 'Chef de secteur - Lyon 01 - 69', statut: 'nouvelle' }));
+      CEApp.rendre();
+    });
+    await page.click('#filtre-toutes');
+    assert.equal(await page.locator('.choix-offre').count(), 9);
+    assert.ok(await page.isHidden('#selection-actions'), 'actions cachées sans sélection');
+    await page.locator('.choix-offre').nth(0).check();
+    await page.locator('.choix-offre').nth(1).check();
+    assert.equal(await page.textContent('#selection-nombre'), '2 offre(s) sélectionnée(s)');
+    await page.click('#selection-ignorer');
+    assert.equal(await page.evaluate(() => CEApp.donnees().veille.offres.filter(o => o.statut === 'ignoree').length), 2);
+    await page.check('#selection-tout');
+    assert.match(await page.textContent('#selection-nombre'), /^7 offre/);
+    await page.click('#selection-vues');
+    assert.equal(await page.evaluate(() => CEApp.donnees().veille.offres.filter(o => o.statut === 'nouvelle').length), 0);
+    etape('Sélection multiple : cocher, tout sélectionner, ignorer et marquer comme vues en une fois');
+    await page.click('#offres-nettoyer');
+    assert.match(await page.textContent('#notifs'), /1 offre\(s\) retirée\(s\)/);
+    assert.equal(await page.evaluate(() => CEApp.donnees().veille.offres.some(o => o.id === 'vieille-lyon')), false, 'ancienne offre de Lyon retirée');
+    await page.click('#offres-vider');
+    await page.click('#offres-vider');
+    assert.equal(await page.evaluate(() => CEApp.donnees().veille.offres.length), 0);
+    const revient = await page.evaluate(() => {
+      const v = CEApp.donnees().veille;
+      const lot = Array.from({ length: 8 }, (_, i) => ({ url: 'https://fr.indeed.com/viewjob?jk=' + (0x200000 + i).toString(16).padStart(12, '0'), titre: 'Vendeur ' + 'ABCDEFGH'[i], entreprise: ['Alpha', 'Bravo', 'Charlie', 'Delta', 'Echo', 'Foxtrot', 'Golf', 'Hotel'][i], extrait: 'Limoges (87)' }));
+      return CEVeille.fusionnerOffres(v, lot, v.recherches[0], CECore.todayISO(), {}).nouvelles.length;
+    });
+    assert.equal(revient, 0, 'offres vidées : elles ne reviennent pas à la recherche suivante');
+    etape('« Nettoyer avec mes critères » et « Vider toute la liste » : les anciennes offres ne reviennent plus');
     await page.close();
   }
 
@@ -230,6 +266,104 @@ const FAUX_LOGICIEL = () => {
     assert.match(await page.textContent('#comment-postuler'), /Pas d'adresse mail dans l'annonce : postule sur le site/);
     assert.equal(await page.inputValue('#mail-a'), '');
     etape("Sans adresse dans l'annonce : explication claire et bouton vers l'annonce");
+    // Lien enregistré = page de recherche France Travail : lien direct reconstruit grâce au numéro
+    await page.evaluate(() => { const c = CEApp.donnees().candidatures[0]; c.url = 'https://candidat.francetravail.fr/offres/recherche?motsCles=magasinier&lieux=87085'; CEApp.rendre(); });
+    await page.click('#onglet-cv'); await page.click('#onglet-envoi');
+    assert.equal(await page.getAttribute('#ouvrir-offre', 'href'), 'https://candidat.francetravail.fr/offres/recherche/detail/199ABCD', 'lien direct vers l’annonce');
+    assert.equal(await page.getAttribute('#voir-offre', 'href'), 'https://candidat.francetravail.fr/offres/recherche/detail/199ABCD');
+    // Sans numéro : avertissement + recherche de l'annonce
+    await page.evaluate(() => { const c = CEApp.donnees().candidatures[0]; c.resultat.reference = ''; c.texteOffre = 'Magasinier, pas de numéro.'; CEApp.rendre(); });
+    await page.click('#onglet-cv'); await page.click('#onglet-envoi');
+    assert.match(await page.textContent('#lien-douteux'), /page de recherche du site/);
+    assert.match(await page.getAttribute('#chercher-annonce', 'href'), /^https:\/\/www\.google\.com\/search\?q=Magasinier%20cariste%20GAMMA%20Logistique%20site%3Acandidat\.francetravail\.fr$/);
+    etape("Lien vers une page de recherche : lien direct reconstruit, sinon avertissement et « Chercher l'annonce »");
+    await ctx.close();
+  }
+
+  // ---------- 3) Signature : dessin, écriture prête, photo ; dans la lettre PDF et Word ----------
+  {
+    const ctx = await navigateur.newContext({ viewport: { width: 1280, height: 900 }, acceptDownloads: true });
+    const page = await ctx.newPage();
+    page.on('pageerror', e => erreurs.push(e.message));
+    await page.goto(URL_APP);
+    await page.waitForSelector('#nav-profil');
+    await page.evaluate(() => {
+      const D = CEApp.donnees(); D.reglages.mode = 'manuel';
+      D.profil = CECore.normalizeProfil({ identite: { prenom: 'Camille', nom: 'Martin', ville: 'Limoges' }, experiences: [{ poste: 'Vendeuse', entreprise: 'Maison', debut: '2018', missions: ['Conseil'] }] }, true);
+      const c = { id: 'c-sig', url: '', texteOffre: 'x', creeLe: CECore.todayISO(), statut: 'prete', entreprise: 'GAMMA', poste: 'Magasinier' };
+      c.resultat = CECore.applyGeneration(D.profil, { offreLue: true, entreprise: 'GAMMA', poste: 'Magasinier', experiences: [], lettre: { objet: 'Candidature', corps: 'Madame, Monsieur,\n\nTexte.\n\nCordialement.' } }, c);
+      D.candidatures = [c];
+      CEApp.rendre();
+    });
+    await page.click('#nav-profil');
+    await page.waitForSelector('#pad-signature');
+    // Dessin à la souris
+    await page.locator('#pad-signature').scrollIntoViewIfNeeded();
+    await page.waitForTimeout(600);
+    const pad = await page.locator('#pad-signature').boundingBox();
+    await page.mouse.move(pad.x + 60, pad.y + pad.height * 0.6);
+    await page.mouse.down();
+    for (let i = 1; i <= 30; i++) await page.mouse.move(pad.x + 60 + i * 12, pad.y + pad.height * (0.6 - 0.25 * Math.sin(i / 3)));
+    await page.mouse.up();
+    await page.click('#sig-enregistrer');
+    const sig1 = await page.evaluate(() => CEApp.donnees().profil.signature);
+    assert.equal(sig1.source, 'dessin');
+    assert.match(sig1.image, /^data:image\/png;base64,/);
+    assert.ok(sig1.largeur > 100 && sig1.hauteur > 20, 'signature recadrée : ' + sig1.largeur + '×' + sig1.hauteur);
+    assert.ok(await page.isVisible('#signature-actuelle'));
+    etape('Signature dessinée à la main : enregistrée, recadrée');
+    // Écriture prête
+    await page.click('#sig-mode-texte');
+    await page.fill('#sig-texte', 'Camille Martin');
+    assert.equal(await page.locator('.police-signature').count(), 4);
+    await page.click('#sig-police-great-vibes');
+    await page.waitForFunction(() => CEApp.donnees().profil.signature.source === 'texte');
+    const sig2 = await page.evaluate(() => CEApp.donnees().profil.signature);
+    assert.equal(sig2.police, 'great-vibes');
+    assert.equal(sig2.texte, 'Camille Martin');
+    assert.ok(sig2.largeur > sig2.hauteur * 2, 'nom écrit en longueur');
+    etape('Signature « écriture prête » : nom écrit dans une police manuscrite');
+    // Photo d'une signature sur papier blanc
+    const png = await page.evaluate(() => {
+      const c = document.createElement('canvas'); c.width = 800; c.height = 300;
+      const g = c.getContext('2d'); g.fillStyle = '#f4f1ea'; g.fillRect(0, 0, 800, 300);
+      g.strokeStyle = '#222'; g.lineWidth = 6; g.beginPath(); g.moveTo(120, 200); g.bezierCurveTo(250, 40, 380, 260, 520, 90); g.lineTo(650, 180); g.stroke();
+      return c.toDataURL('image/png').split(',')[1];
+    });
+    await page.click('#sig-mode-photo');
+    await page.setInputFiles('#sig-photo', { name: 'signature.png', mimeType: 'image/png', buffer: Buffer.from(png, 'base64') });
+    await page.waitForFunction(() => CEApp.donnees().profil.signature.source === 'photo');
+    const transparence = await page.evaluate(async () => {
+      const sg = CEApp.donnees().profil.signature;
+      const img = new Image(); img.src = sg.image; await img.decode();
+      const c = document.createElement('canvas'); c.width = img.width; c.height = img.height;
+      const g = c.getContext('2d'); g.drawImage(img, 0, 0);
+      const d = g.getImageData(0, 0, c.width, c.height).data;
+      let transp = 0, encre = 0; for (let i = 3; i < d.length; i += 4) { if (d[i] === 0) transp++; else if (d[i] > 200) encre++; }
+      return { transp, encre, total: d.length / 4, l: sg.largeur };
+    });
+    assert.ok(transparence.transp > transparence.total * 0.5, 'fond du papier retiré');
+    assert.ok(transparence.encre > 200, 'encre gardée');
+    assert.ok(transparence.l < 620, 'recadrée autour du trait (' + transparence.l + ' px)');
+    etape('Signature en photo : fond du papier retiré, trait gardé, recadrée');
+    // Dans la lettre (aperçu / PDF) et le Word
+    await page.click('#nav-candidatures');
+    await page.locator('#liste-cand .cand').first().locator('button:has-text("Ouvrir")').click();
+    await page.click('#onglet-lettre');
+    await page.waitForSelector('#apercu .l-signature-img');
+    assert.ok(await page.isVisible('#l-signature .signature-mini'));
+    const telech = page.waitForEvent('download');
+    await page.click('#haut-l-word');
+    const f = await telech;
+    const contenu = require('fs').readFileSync(await f.path());
+    assert.ok(contenu.includes(Buffer.from('word/media/')), 'image de la signature dans le Word');
+    // Ne pas signer : décocher
+    await page.locator('#l-signature input[type=checkbox]').uncheck();
+    await page.waitForFunction(() => !document.querySelector('#apercu .l-signature-img'));
+    const versIA = await page.evaluate(() => { const D = CEApp.donnees(); return [JSON.stringify(CECore.buildGenerationPrompt(D.profil, D.candidatures[0], {})), JSON.stringify(CECore.contexteAssistant(D, 'c-sig')), JSON.stringify(CECore.buildLettrePrompt(D.profil, D.candidatures[0], '', {}))].join(' '); });
+    assert.ok(versIA.length > 500, 'demandes à l’IA construites');
+    assert.ok(!/data:image|"signature"\s*:/i.test(versIA), "signature jamais envoyée à l'IA");
+    etape('Signature dans la lettre (aperçu, PDF, Word) ; case « Signer mes lettres » ; jamais envoyée à l’IA');
     await ctx.close();
   }
 

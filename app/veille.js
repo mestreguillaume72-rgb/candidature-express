@@ -106,7 +106,7 @@
     return {
       recherches: [], offres: [], auto: true, ia: false, iaNotes: false,
       seuil: 40, tri: 'note', entreprisesExclues: '', entreprisesFavorites: '', cacherDejaPostule: false,
-      filtresRefuses: [], sitesPerso: [], profilsRecherche: [], pagesMax: PAGES_MAX, derniereRecherche: '', dernierBilan: '', resumeDuJour: null
+      filtresRefuses: [], sitesPerso: [], profilsRecherche: [], memoire: {}, pagesMax: PAGES_MAX, derniereRecherche: '', dernierBilan: '', resumeDuJour: null
     };
   }
 
@@ -131,6 +131,9 @@
     out.ia = !!v.ia; out.iaNotes = !!v.iaNotes;
     out.seuil = Math.max(0, Math.min(100, Number(v.seuil == null ? d.seuil : v.seuil) || 0));
     out.filtresRefuses = Array.isArray(v.filtresRefuses) ? v.filtresRefuses : [];
+    out.memoire = v.memoire && typeof v.memoire === 'object' && !Array.isArray(v.memoire) ? v.memoire : {};
+    // Offres ignorées déjà présentes : mises en mémoire (ne reviennent jamais, même après un nettoyage).
+    out.offres.forEach(function (o) { if (o.statut === 'ignoree') memoriser(out, o, 'i'); });
     out.pagesMax = Math.max(1, Math.min(PAGES_MAX, Number(v.pagesMax) || PAGES_MAX));
     delete out.pagesParSite;
     out.profilsRecherche = (Array.isArray(v.profilsRecherche) ? v.profilsRecherche : []).filter(function (x) { return x && x.recherche; }).map(function (x) {
@@ -198,6 +201,72 @@
 
   // Première page de chaque site ; « paginable » = les pages suivantes peuvent être lues
   // (avec pageSuivante) jusqu'à ce qu'elles n'apportent plus d'offre.
+  // ---------- Mémoire des offres (ignorées, supprimées) et actions groupées ----------
+  var MAX_OFFRES = 1000, MAX_MEMOIRE = 20000;
+  function memoriser(veille, o, type) {
+    veille.memoire = veille.memoire || {};
+    if (o.cle) veille.memoire[o.cle] = type;
+    if (o.empreinte && type !== 'v') veille.memoire['e:' + o.empreinte] = type;
+    var cles = Object.keys(veille.memoire);
+    if (cles.length > MAX_MEMOIRE) cles.slice(0, cles.length - MAX_MEMOIRE).forEach(function (k) { delete veille.memoire[k]; });
+  }
+  function parIds(veille, ids) {
+    var voulu = {};
+    (ids || []).forEach(function (id) { voulu[id] = 1; });
+    return veille.offres.filter(function (o) { return voulu[o.id]; });
+  }
+  function ignorerOffres(veille, ids, raison) {
+    var l = parIds(veille, ids).filter(function (o) { return o.statut !== 'candidature'; });
+    l.forEach(function (o) { o.statut = 'ignoree'; o.raisonIgnore = raison || o.raisonIgnore || 'autre'; memoriser(veille, o, 'i'); });
+    return l.length;
+  }
+  function remettreOffre(veille, o) {
+    o.statut = 'vue'; delete o.raisonIgnore;
+    if (veille.memoire) { delete veille.memoire[o.cle]; if (o.empreinte) delete veille.memoire['e:' + o.empreinte]; }
+  }
+  function marquerVues(veille, ids) {
+    var l = parIds(veille, ids).filter(function (o) { return o.statut === 'nouvelle'; });
+    l.forEach(function (o) { o.statut = 'vue'; });
+    return l.length;
+  }
+  // Supprimer : l'offre sort de la liste et ne reviendra plus.
+  function supprimerOffres(veille, ids) {
+    var l = parIds(veille, ids);
+    l.forEach(function (o) { memoriser(veille, o, 's'); });
+    var retires = {};
+    l.forEach(function (o) { retires[o.id] = 1; });
+    veille.offres = veille.offres.filter(function (o) { return !retires[o.id]; });
+    return l.length;
+  }
+  // Nettoyer : retire les offres qui ne respectent plus les critères actuels de leur recherche
+  // (ex. hors du rayon). Elles pourront revenir si les critères changent.
+  function nettoyerOffres(veille) {
+    var ctx = { entreprisesExclues: veille.entreprisesExclues, entreprisesFavorites: veille.entreprisesFavorites };
+    var avant = veille.offres.length;
+    veille.offres = veille.offres.filter(function (o) {
+      if (o.statut === 'ignoree' || o.statut === 'candidature') return true;
+      if (pageDeRecherche(o.url)) return false; // lien vers une page de recherche, pas vers l'annonce
+      var r = veille.recherches.filter(function (x) { return x.id === o.rechercheId; })[0];
+      if (!r) return true;
+      return !raisonsExclusion(o, r, ctx).length;
+    });
+    return avant - veille.offres.length;
+  }
+  // Vider : toute la liste part et ces offres ne reviendront plus (sauf « Oublier »).
+  function viderOffres(veille) {
+    var n = 0;
+    veille.offres.forEach(function (o) { if (o.statut !== 'candidature') { memoriser(veille, o, 's'); n++; } });
+    veille.offres = veille.offres.filter(function (o) { return o.statut === 'candidature'; });
+    return n;
+  }
+  function oublierMemoire(veille) {
+    var n = Object.keys(veille.memoire || {}).filter(function (k) { return k.indexOf('e:') !== 0; }).length;
+    veille.memoire = {};
+    veille.offres.forEach(function (o) { if (o.statut === 'ignoree') memoriser(veille, o, 'i'); });
+    return n;
+  }
+  function tailleMemoire(veille) { return Object.keys(veille.memoire || {}).filter(function (k) { return k.indexOf('e:') !== 0; }).length; }
+
   // ---------- Profils de recherche enregistrés (réutilisables) ----------
   function resumeRecherche(r) {
     var bouts = [liste(r.intitules).join(', ') || 'tous métiers'];
@@ -313,6 +382,17 @@
     /apec\.fr\/.*detail-offre/i, /meteojob\.com\/.*offre-d-emploi/i, /cadremploi\.fr\/emploi\/detail_offre/i,
     /choisirleservicepublic\.gouv\.fr\/offre-emploi\//i, /adzuna\.[a-z.]+\/(land\/)?(ad|details)\/\d+/i
   ];
+  // Lien vers une page de recherche ou de liste (et non vers une annonce) : sur les sites connus,
+  // seule l'adresse propre à une annonce est acceptée.
+  var SITES_MOTIF = { indeed: 0, linkedin: 1, francetravail: 2, hellowork: 3, wttj: 4, apec: 5, meteojob: 6, cadremploi: 7, servicepublic: 8, adzuna: 9 };
+  function pageDeRecherche(url) {
+    url = str(url);
+    if (!/^https?:\/\//i.test(url)) return true;
+    var site = Core.analyserUrl(url).site;
+    if (SITES_MOTIF[site] !== undefined) return !MOTIFS_OFFRE[SITES_MOTIF[site]].test(url);
+    var sansQuery = url.replace(/^https?:\/\/[^\/]+/, '').split(/[?#]/)[0];
+    return /(recherche|search|resultats?|results|liste|list)\/?$/i.test(sansQuery);
+  }
   function estLienOffre(url) {
     url = str(url);
     if (!/^https?:\/\//i.test(url)) return false;
@@ -518,7 +598,7 @@
     return candidats.filter(function (l) {
       var chemin = str(l.url).replace(/^https?:\/\/[^\/]+/, '').split(/[?#]/)[0];
       return parChemin[chemin.replace(/\/[^\/]*$/, '')] >= 3;
-    }).map(function (l) { return Object.assign({}, l, { valide: true }); });
+    }).filter(function (l) { return !pageDeRecherche(l.url); }).map(function (l) { return Object.assign({}, l, { valide: true }); });
   }
 
   // IA : trier les liens d'une page de résultats pour garder les offres.
@@ -536,7 +616,7 @@
   function offresDepuisTriIA(rep, liens) {
     var connus = {};
     (liens || []).forEach(function (l) { connus[str(l.url)] = l; });
-    return ((rep && rep.offres) || []).filter(function (o) { return connus[str(o.url)]; }).map(function (o) {
+    return ((rep && rep.offres) || []).filter(function (o) { return connus[str(o.url)] && !pageDeRecherche(o.url); }).map(function (o) {
       var l = connus[str(o.url)];
       return { url: l.url, titre: str(o.titre) || l.titre, entreprise: str(o.entreprise), lieu: str(o.lieu), extrait: l.extrait, source: 'site', valide: true };
     });
@@ -551,9 +631,9 @@
     veille.offres.forEach(function (o) { parCle[o.cle] = o; if (o.empreinte) parEmpreinte[o.empreinte] = o; });
     var nouvelles = [], ecartees = 0, doublons = 0;
     (trouvees || []).forEach(function (t) {
-      if (!t || !(t.valide || estLienOffre(t.url))) return;
+      if (!t || !(t.valide || estLienOffre(t.url)) || pageDeRecherche(t.url)) return;
       var cle = cleOffre(t.url);
-      if (parCle[cle]) return;
+      if (parCle[cle] || veille.memoire[cle]) return; // déjà connue, ignorée ou supprimée
       var titre = str(t.titre).replace(/\s+/g, ' ').slice(0, 160);
       var o = {
         cle: cle, titre: titre, entreprise: str(t.entreprise).slice(0, 100), lieu: str(t.lieu).slice(0, 80),
@@ -564,6 +644,7 @@
       o.geo = lieuOffre(o, r);
       if (raisonsExclusion(o, r, ctx).length) { ecartees++; parCle[cle] = { exclue: true }; return; }
       var emp = empreinteOffre(o);
+      if (emp && veille.memoire['e:' + emp]) { doublons++; parCle[cle] = { exclue: true }; return; }
       if (emp && parEmpreinte[emp]) {
         var deja = parEmpreinte[emp];
         if (deja.site) { deja.autresSources = (deja.autresSources || []).concat(Core.analyserUrl(t.url).nom).filter(function (x, i, a) { return a.indexOf(x) === i && x !== deja.site; }); }
@@ -582,7 +663,10 @@
       if (emp) parEmpreinte[emp] = offre;
       nouvelles.push(offre);
     });
-    veille.offres = nouvelles.concat(veille.offres).slice(0, 500);
+    var toutes = nouvelles.concat(veille.offres);
+    // Au-delà de MAX_OFFRES, les plus anciennes déjà vues sortent de la liste mais restent en mémoire.
+    toutes.slice(MAX_OFFRES).forEach(function (o) { if (o.statut !== 'nouvelle') memoriser(veille, o, o.statut === 'ignoree' ? 'i' : 'v'); });
+    veille.offres = toutes.slice(0, MAX_OFFRES);
     return { nouvelles: nouvelles, ecartees: ecartees, doublons: doublons };
   }
 
@@ -735,7 +819,7 @@
     SCHEMA_OFFRES: SCHEMA_OFFRES, SCHEMA_NOTES: SCHEMA_NOTES, FT_JETON: FT_JETON, FT_SCOPE: FT_SCOPE,
     nouvelleRecherche: nouvelleRecherche, defautVeille: defautVeille, migrerVeille: migrerVeille, migrerRecherche: migrerRecherche, rechercheDepuisProfil: rechercheDepuisProfil,
     adressesRecherche: adressesRecherche, requeteAdzuna: requeteAdzuna, requeteFranceTravail: requeteFranceTravail, depuisAdzuna: depuisAdzuna, depuisFranceTravail: depuisFranceTravail,
-    estLienOffre: estLienOffre, ajouterSitePerso: ajouterSitePerso, intitulesEffectifs: intitulesEffectifs, rayonKm: rayonKm, resumeRecherche: resumeRecherche, enregistrerProfilRecherche: enregistrerProfilRecherche, utiliserProfilRecherche: utiliserProfilRecherche, centreRecherche: centreRecherche, lieuOffre: lieuOffre, postesDuProfil: postesDuProfil, pageSuivante: pageSuivante, PAGES_MAX: PAGES_MAX, adresseResultatsDouteuse: adresseResultatsDouteuse, liensOffresLarges: liensOffresLarges, SCHEMA_TRI_LIENS: SCHEMA_TRI_LIENS, buildPromptTriLiens: buildPromptTriLiens, offresDepuisTriIA: offresDepuisTriIA, cleOffre: cleOffre, empreinteOffre: empreinteOffre, salaireAnnuelDemande: salaireAnnuelDemande, salaireAnnuelOffre: salaireAnnuelOffre,
+    estLienOffre: estLienOffre, ajouterSitePerso: ajouterSitePerso, intitulesEffectifs: intitulesEffectifs, rayonKm: rayonKm, memoriser: memoriser, remettreOffre: remettreOffre, pageDeRecherche: pageDeRecherche, ignorerOffres: ignorerOffres, marquerVues: marquerVues, supprimerOffres: supprimerOffres, nettoyerOffres: nettoyerOffres, viderOffres: viderOffres, oublierMemoire: oublierMemoire, tailleMemoire: tailleMemoire, MAX_OFFRES: MAX_OFFRES, resumeRecherche: resumeRecherche, enregistrerProfilRecherche: enregistrerProfilRecherche, utiliserProfilRecherche: utiliserProfilRecherche, centreRecherche: centreRecherche, lieuOffre: lieuOffre, postesDuProfil: postesDuProfil, pageSuivante: pageSuivante, PAGES_MAX: PAGES_MAX, adresseResultatsDouteuse: adresseResultatsDouteuse, liensOffresLarges: liensOffresLarges, SCHEMA_TRI_LIENS: SCHEMA_TRI_LIENS, buildPromptTriLiens: buildPromptTriLiens, offresDepuisTriIA: offresDepuisTriIA, cleOffre: cleOffre, empreinteOffre: empreinteOffre, salaireAnnuelDemande: salaireAnnuelDemande, salaireAnnuelOffre: salaireAnnuelOffre,
     anneesExperience: anneesExperience, raisonsExclusion: raisonsExclusion, notePertinence: notePertinence, dejaPostule: dejaPostule,
     fusionnerOffres: fusionnerOffres, noteAffichee: noteAffichee, estPertinente: estPertinente, trierOffres: trierOffres, rechercheDue: rechercheDue,
     suggestionsFiltres: suggestionsFiltres, appliquerSuggestion: appliquerSuggestion, resumeDuJour: resumeDuJour,
