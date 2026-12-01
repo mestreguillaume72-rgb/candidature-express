@@ -42,6 +42,7 @@
     return {
       identite: { prenom: '', nom: '', titre: '', email: '', telephone: '', adresse: '', ville: '', linkedin: '', site: '', permis: '', mobilite: '', disponibilite: '' },
       photo: '',
+      signature: { image: '', source: '', texte: '', police: '', largeur: 0, hauteur: 0, active: true },
       accroche: '',
       experiences: [],
       formations: [],
@@ -97,12 +98,35 @@
     return out;
   }
 
+  // Signature manuscrite (image PNG transparente) : dessinée, écrite avec une police manuscrite, ou photo.
+  var POLICES_SIGNATURE = [
+    { id: 'great-vibes', nom: 'Élégante', famille: 'CE Great Vibes' },
+    { id: 'dancing-script', nom: 'Naturelle', famille: 'CE Dancing Script' },
+    { id: 'allura', nom: 'Classique', famille: 'CE Allura' },
+    { id: 'sacramento', nom: 'Fine', famille: 'CE Sacramento' }
+  ];
+  function normaliserSignature(sg) {
+    sg = sg && typeof sg === 'object' ? sg : {};
+    var image = typeof sg.image === 'string' && /^data:image\/png;base64,[A-Za-z0-9+\/=]+$/.test(sg.image) && sg.image.length < 400000 ? sg.image : '';
+    return {
+      image: image,
+      source: image && ['dessin', 'texte', 'photo'].indexOf(sg.source) >= 0 ? sg.source : '',
+      texte: str(sg.texte).slice(0, 60),
+      police: POLICES_SIGNATURE.some(function (x) { return x.id === sg.police; }) ? sg.police : '',
+      largeur: Math.max(0, Math.min(2000, Number(sg.largeur) || 0)),
+      hauteur: Math.max(0, Math.min(1000, Number(sg.hauteur) || 0)),
+      active: sg.active !== false
+    };
+  }
+  function signatureActive(profil) { return !!(profil && profil.signature && profil.signature.image && profil.signature.active !== false); }
+
   function normalizeProfil(p, garderIds) {
     p = p && typeof p === 'object' ? p : {};
     var e = emptyProfil();
     var idt = p.identite || {};
     Object.keys(e.identite).forEach(function (k) { e.identite[k] = str(idt[k]); });
     e.photo = typeof p.photo === 'string' && p.photo.indexOf('data:image/') === 0 ? p.photo : '';
+    e.signature = normaliserSignature(p.signature);
     e.accroche = str(p.accroche);
     var id = function (o, pre) { return garderIds && o && typeof o.id === 'string' && o.id ? o.id : uid(pre); };
     e.experiences = arr(p.experiences).map(function (x) {
@@ -213,7 +237,7 @@
 
   function profilPourPrompt(profil) {
     var p = JSON.parse(JSON.stringify(profil));
-    delete p.photo;
+    delete p.photo; delete p.signature; // jamais envoyées à l'IA
     return p;
   }
 
@@ -761,7 +785,7 @@
   };
 
   function contexteAssistant(D, candId) {
-    var profil = JSON.parse(JSON.stringify(D.profil)); delete profil.photo;
+    var profil = JSON.parse(JSON.stringify(D.profil)); delete profil.photo; delete profil.signature;
     var ctx = { profil: profil };
     var c = candId && (D.candidatures || []).filter(function (x) { return x.id === candId; })[0];
     if (c && c.resultat) {
@@ -924,6 +948,7 @@
     periode: periode, todayISO: todayISO, addDays: addDays, dateLongue: dateLongue, dateCourte: dateCourte,
     relanceAFaire: relanceAFaire, marquerEnvoyee: marquerEnvoyee, nomStatut: nomStatut, toCSV: toCSV,
     contactsOffre: contactsOffre, fusionnerContact: fusionnerContact, CLIENTS_MAIL: CLIENTS_MAIL, normaliserMails: normaliserMails, clientConseille: clientConseille, messageMail: messageMail, lienComposition: lienComposition,
+    POLICES_SIGNATURE: POLICES_SIGNATURE, normaliserSignature: normaliserSignature, signatureActive: signatureActive,
     estimerCout: estimerCout, SCHEMA_ASSISTANT: SCHEMA_ASSISTANT, contexteAssistant: contexteAssistant, buildPromptAssistant: buildPromptAssistant, decrireAction: decrireAction, appliquerActionAssistant: appliquerActionAssistant, developperAbreviations: developperAbreviations, buildCorrectionPrompt: buildCorrectionPrompt, comparerCorrections: comparerCorrections, appliquerCorrections: appliquerCorrections, SCHEMA_CORRECTION: SCHEMA_CORRECTION, referenceOffre: referenceOffre, objetLettre: objetLettre, nomFichier: nomFichier, extraireUrls: extraireUrls
   };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;

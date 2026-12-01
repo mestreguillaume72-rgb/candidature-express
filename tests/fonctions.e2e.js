@@ -280,6 +280,93 @@ const FAUX_LOGICIEL = () => {
     await ctx.close();
   }
 
+  // ---------- 3) Signature : dessin, écriture prête, photo ; dans la lettre PDF et Word ----------
+  {
+    const ctx = await navigateur.newContext({ viewport: { width: 1280, height: 900 }, acceptDownloads: true });
+    const page = await ctx.newPage();
+    page.on('pageerror', e => erreurs.push(e.message));
+    await page.goto(URL_APP);
+    await page.waitForSelector('#nav-profil');
+    await page.evaluate(() => {
+      const D = CEApp.donnees(); D.reglages.mode = 'manuel';
+      D.profil = CECore.normalizeProfil({ identite: { prenom: 'Camille', nom: 'Martin', ville: 'Limoges' }, experiences: [{ poste: 'Vendeuse', entreprise: 'Maison', debut: '2018', missions: ['Conseil'] }] }, true);
+      const c = { id: 'c-sig', url: '', texteOffre: 'x', creeLe: CECore.todayISO(), statut: 'prete', entreprise: 'GAMMA', poste: 'Magasinier' };
+      c.resultat = CECore.applyGeneration(D.profil, { offreLue: true, entreprise: 'GAMMA', poste: 'Magasinier', experiences: [], lettre: { objet: 'Candidature', corps: 'Madame, Monsieur,\n\nTexte.\n\nCordialement.' } }, c);
+      D.candidatures = [c];
+      CEApp.rendre();
+    });
+    await page.click('#nav-profil');
+    await page.waitForSelector('#pad-signature');
+    // Dessin à la souris
+    await page.locator('#pad-signature').scrollIntoViewIfNeeded();
+    await page.waitForTimeout(600);
+    const pad = await page.locator('#pad-signature').boundingBox();
+    await page.mouse.move(pad.x + 60, pad.y + pad.height * 0.6);
+    await page.mouse.down();
+    for (let i = 1; i <= 30; i++) await page.mouse.move(pad.x + 60 + i * 12, pad.y + pad.height * (0.6 - 0.25 * Math.sin(i / 3)));
+    await page.mouse.up();
+    await page.click('#sig-enregistrer');
+    const sig1 = await page.evaluate(() => CEApp.donnees().profil.signature);
+    assert.equal(sig1.source, 'dessin');
+    assert.match(sig1.image, /^data:image\/png;base64,/);
+    assert.ok(sig1.largeur > 100 && sig1.hauteur > 20, 'signature recadrée : ' + sig1.largeur + '×' + sig1.hauteur);
+    assert.ok(await page.isVisible('#signature-actuelle'));
+    etape('Signature dessinée à la main : enregistrée, recadrée');
+    // Écriture prête
+    await page.click('#sig-mode-texte');
+    await page.fill('#sig-texte', 'Camille Martin');
+    assert.equal(await page.locator('.police-signature').count(), 4);
+    await page.click('#sig-police-great-vibes');
+    await page.waitForFunction(() => CEApp.donnees().profil.signature.source === 'texte');
+    const sig2 = await page.evaluate(() => CEApp.donnees().profil.signature);
+    assert.equal(sig2.police, 'great-vibes');
+    assert.equal(sig2.texte, 'Camille Martin');
+    assert.ok(sig2.largeur > sig2.hauteur * 2, 'nom écrit en longueur');
+    etape('Signature « écriture prête » : nom écrit dans une police manuscrite');
+    // Photo d'une signature sur papier blanc
+    const png = await page.evaluate(() => {
+      const c = document.createElement('canvas'); c.width = 800; c.height = 300;
+      const g = c.getContext('2d'); g.fillStyle = '#f4f1ea'; g.fillRect(0, 0, 800, 300);
+      g.strokeStyle = '#222'; g.lineWidth = 6; g.beginPath(); g.moveTo(120, 200); g.bezierCurveTo(250, 40, 380, 260, 520, 90); g.lineTo(650, 180); g.stroke();
+      return c.toDataURL('image/png').split(',')[1];
+    });
+    await page.click('#sig-mode-photo');
+    await page.setInputFiles('#sig-photo', { name: 'signature.png', mimeType: 'image/png', buffer: Buffer.from(png, 'base64') });
+    await page.waitForFunction(() => CEApp.donnees().profil.signature.source === 'photo');
+    const transparence = await page.evaluate(async () => {
+      const sg = CEApp.donnees().profil.signature;
+      const img = new Image(); img.src = sg.image; await img.decode();
+      const c = document.createElement('canvas'); c.width = img.width; c.height = img.height;
+      const g = c.getContext('2d'); g.drawImage(img, 0, 0);
+      const d = g.getImageData(0, 0, c.width, c.height).data;
+      let transp = 0, encre = 0; for (let i = 3; i < d.length; i += 4) { if (d[i] === 0) transp++; else if (d[i] > 200) encre++; }
+      return { transp, encre, total: d.length / 4, l: sg.largeur };
+    });
+    assert.ok(transparence.transp > transparence.total * 0.5, 'fond du papier retiré');
+    assert.ok(transparence.encre > 200, 'encre gardée');
+    assert.ok(transparence.l < 620, 'recadrée autour du trait (' + transparence.l + ' px)');
+    etape('Signature en photo : fond du papier retiré, trait gardé, recadrée');
+    // Dans la lettre (aperçu / PDF) et le Word
+    await page.click('#nav-candidatures');
+    await page.locator('#liste-cand .cand').first().locator('button:has-text("Ouvrir")').click();
+    await page.click('#onglet-lettre');
+    await page.waitForSelector('#apercu .l-signature-img');
+    assert.ok(await page.isVisible('#l-signature .signature-mini'));
+    const telech = page.waitForEvent('download');
+    await page.click('#haut-l-word');
+    const f = await telech;
+    const contenu = require('fs').readFileSync(await f.path());
+    assert.ok(contenu.includes(Buffer.from('word/media/')), 'image de la signature dans le Word');
+    // Ne pas signer : décocher
+    await page.locator('#l-signature input[type=checkbox]').uncheck();
+    await page.waitForFunction(() => !document.querySelector('#apercu .l-signature-img'));
+    const versIA = await page.evaluate(() => { const D = CEApp.donnees(); return [JSON.stringify(CECore.buildGenerationPrompt(D.profil, D.candidatures[0], {})), JSON.stringify(CECore.contexteAssistant(D, 'c-sig')), JSON.stringify(CECore.buildLettrePrompt(D.profil, D.candidatures[0], '', {}))].join(' '); });
+    assert.ok(versIA.length > 500, 'demandes à l’IA construites');
+    assert.ok(!/data:image|"signature"\s*:/i.test(versIA), "signature jamais envoyée à l'IA");
+    etape('Signature dans la lettre (aperçu, PDF, Word) ; case « Signer mes lettres » ; jamais envoyée à l’IA');
+    await ctx.close();
+  }
+
   assert.deepEqual(erreurs, [], 'aucune erreur JavaScript : ' + erreurs.join(' | '));
   await navigateur.close();
   serveur.kill();

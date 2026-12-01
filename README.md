@@ -113,6 +113,6 @@ Le dépôt ne contient aucune donnée personnelle ni clé : tes CV et ta clé re
 
 ## Pour les développeurs
 - Villes : `app/vendor/communes.js`, généré par `scripts/construire-communes.py` à partir du découpage administratif Etalab (Licence Ouverte) et des coordonnées [GeoNames](https://www.geonames.org) (CC-BY 4.0). Les petites communes sans coordonnées sont placées de façon approchée (code postal voisin, puis intercommunalité).
-- HTML + JavaScript sans étape de construction ; bibliothèques dans `app/vendor/` (SDK Anthropic Apache-2.0, pdf.js Apache-2.0, mammoth BSD-2, docx MIT, Tesseract.js et données françaises Apache-2.0 dans `app/vendor/ocr/`, police Inter OFL-1.1 dans `app/vendor/polices/`).
+- HTML + JavaScript sans étape de construction ; bibliothèques dans `app/vendor/` (SDK Anthropic Apache-2.0, pdf.js Apache-2.0, mammoth BSD-2, docx MIT, Tesseract.js et données françaises Apache-2.0 dans `app/vendor/ocr/`, police Inter OFL-1.1 dans `app/vendor/polices/`, polices manuscrites des signatures OFL-1.1 dans `app/vendor/polices/signature/`).
 - Vérifications : `bash scripts/verifier.sh` (tests unitaires, contrôle de secrets, test navigateur si Playwright est présent, test du logiciel si Electron est installé dans `desktop/`).
 - Logiciel : `desktop/` (Electron **43**, dernière version compatible macOS 12 — ne pas monter à 44+ sans abandonner Monterey). Fabriqué par GitHub Actions (`.github/workflows/logiciel.yml`) sur macOS et Windows ; publication d'une Release à chaque mise à jour de `main`.

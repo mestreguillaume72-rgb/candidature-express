@@ -407,6 +407,147 @@
   }
 
   // ---------- Vue : profil ----------
+  // ---------- Signature manuscrite ----------
+  // Recadre un dessin (pixels non transparents) avec une petite marge et le réduit si besoin.
+  function rognerSignature(src, marge) {
+    marge = marge == null ? 10 : marge;
+    const g = src.getContext('2d');
+    const { width: W, height: H } = src;
+    const d = g.getImageData(0, 0, W, H).data;
+    let x0 = W, y0 = H, x1 = -1, y1 = -1;
+    for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) if (d[(y * W + x) * 4 + 3] > 12) { if (x < x0) x0 = x; if (x > x1) x1 = x; if (y < y0) y0 = y; if (y > y1) y1 = y; }
+    if (x1 < 0) return null;
+    x0 = Math.max(0, x0 - marge); y0 = Math.max(0, y0 - marge); x1 = Math.min(W - 1, x1 + marge); y1 = Math.min(H - 1, y1 + marge);
+    const w = x1 - x0 + 1, hh = y1 - y0 + 1;
+    const k = Math.min(1, 900 / w, 320 / hh);
+    const c = document.createElement('canvas');
+    c.width = Math.max(1, Math.round(w * k)); c.height = Math.max(1, Math.round(hh * k));
+    c.getContext('2d').drawImage(src, x0, y0, w, hh, 0, 0, c.width, c.height);
+    return { image: c.toDataURL('image/png'), largeur: c.width, hauteur: c.height };
+  }
+  function enregistrerSignature(res, source, extra) {
+    if (!res) { notifier('Signature vide : dessine ou écris-la d\'abord.', 'erreur'); return false; }
+    D.profil.signature = Core.normaliserSignature(Object.assign({}, D.profil.signature || {}, extra || {}, res, { source, active: true }));
+    if (!D.profil.signature.image) { notifier('Signature trop grande, réessaie plus simple.', 'erreur'); return false; }
+    sauver(true); rendre();
+    notifier('Signature enregistrée : elle sera ajoutée en bas de tes lettres.', 'ok');
+    return true;
+  }
+  function carteSignature(p) {
+    const sg = p.signature || Core.normaliserSignature(null);
+    const mode = etat.modeSignature || 'dessin';
+    const choixMode = h('div', { class: 'onglets petits' }, [['dessin', '✍ À la main'], ['texte', 'Aa Écriture prête'], ['photo', '📷 Photo de ma signature']].map(([m, t]) => {
+      const b = h('button', { type: 'button', class: 'onglet' + (mode === m ? ' actif' : ''), id: 'sig-mode-' + m }, t);
+      b.onclick = () => { etat.modeSignature = m; rendre(); setTimeout(() => { const el = document.getElementById('carte-signature'); if (el) el.scrollIntoView({ block: 'nearest' }); }, 30); };
+      return b;
+    }));
+    const encre = { couleur: etat.encreSignature || '#1b2a6b' };
+    const choixEncre = h('div', { class: 'ligne encres' }, h('span', { class: 'petit' }, 'Encre :'), [['#1b2a6b', 'Bleu'], ['#111111', 'Noir']].map(([c, t]) => {
+      const b = h('button', { type: 'button', class: 'pastille-encre' + (encre.couleur === c ? ' actif' : ''), title: t, 'aria-label': 'Encre ' + t, style: 'background:' + c });
+      b.onclick = () => { etat.encreSignature = c; rendre(); };
+      return b;
+    }));
+    let zone;
+    if (mode === 'dessin') {
+      const cv = h('canvas', { class: 'pad-signature', id: 'pad-signature', width: 1200, height: 400, 'aria-label': 'Zone pour signer' });
+      const g = cv.getContext('2d');
+      const traits = []; let trait = null;
+      const redessiner = () => {
+        g.clearRect(0, 0, cv.width, cv.height);
+        g.lineCap = 'round'; g.lineJoin = 'round'; g.strokeStyle = encre.couleur;
+        traits.forEach(t => {
+          if (t.length === 1) { g.beginPath(); g.fillStyle = encre.couleur; g.arc(t[0].x, t[0].y, t[0].l / 2, 0, Math.PI * 2); g.fill(); return; }
+          for (let i = 1; i < t.length; i++) {
+            const a = t[i - 1], b = t[i], m0 = i > 1 ? { x: (t[i - 2].x + a.x) / 2, y: (t[i - 2].y + a.y) / 2 } : a, m1 = { x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 };
+            g.lineWidth = b.l; g.beginPath(); g.moveTo(m0.x, m0.y); g.quadraticCurveTo(a.x, a.y, m1.x, m1.y); g.stroke();
+          }
+        });
+      };
+      const point = (e) => { const r = cv.getBoundingClientRect(); return { x: (e.clientX - r.left) * cv.width / r.width, y: (e.clientY - r.top) * cv.height / r.height, t: Date.now() }; };
+      cv.addEventListener('pointerdown', (e) => { e.preventDefault(); try { cv.setPointerCapture(e.pointerId); } catch (err) { /* ancien navigateur */ } const pt = point(e); pt.l = 6; trait = [pt]; traits.push(trait); redessiner(); });
+      cv.addEventListener('pointermove', (e) => {
+        if (!trait) return;
+        const pt = point(e), prev = trait[trait.length - 1];
+        const v = Math.hypot(pt.x - prev.x, pt.y - prev.y) / Math.max(1, pt.t - prev.t);
+        pt.l = Math.max(3, Math.min(8, 8 - v * 1.6)) * 0.7 + prev.l * 0.3; // trait plus fin quand on va vite, comme un vrai stylo
+        trait.push(pt); redessiner();
+      });
+      const fin = () => { trait = null; };
+      cv.addEventListener('pointerup', fin); cv.addEventListener('pointercancel', fin); cv.addEventListener('pointerleave', fin);
+      zone = h('div', null,
+        h('p', { class: 'petit' }, 'Signe dans le cadre avec la souris, le trackpad ou le doigt (téléphone).'),
+        h('div', { class: 'cadre-pad' }, cv, h('span', { class: 'ligne-pad', 'aria-hidden': 'true' }), h('span', { class: 'croix-pad', 'aria-hidden': 'true' }, '✕')),
+        choixEncre,
+        h('div', { class: 'ligne' },
+          bouton('Utiliser cette signature', () => enregistrerSignature(rognerSignature(cv), 'dessin'), { classe: 'principal', id: 'sig-enregistrer' }),
+          bouton('Annuler le dernier trait', () => { traits.pop(); redessiner(); }, { id: 'sig-annuler' }),
+          bouton('Effacer', () => { traits.length = 0; redessiner(); }, { id: 'sig-effacer' })));
+    } else if (mode === 'texte') {
+      const idt = p.identite;
+      const saisie = { texte: sg.texte || [idt.prenom, idt.nom].filter(Boolean).join(' ') || 'Ton nom' };
+      const apercus = h('div', { class: 'choix-polices', id: 'sig-polices' });
+      const dessinerApercus = () => {
+        apercus.textContent = '';
+        Core.POLICES_SIGNATURE.forEach(pol => {
+          const b = h('button', { type: 'button', class: 'police-signature' + (sg.source === 'texte' && sg.police === pol.id ? ' actif' : ''), id: 'sig-police-' + pol.id, style: "font-family:'" + pol.famille + "',cursive;color:" + encre.couleur },
+            h('span', { class: 'police-apercu' }, saisie.texte), h('small', null, pol.nom));
+          b.onclick = async () => {
+            const taille = 150, font = taille + "px '" + pol.famille + "'";
+            try { if (document.fonts && document.fonts.load) await document.fonts.load(font, saisie.texte); } catch (e) { /* police déjà là */ }
+            const cv = document.createElement('canvas'); cv.width = 1800; cv.height = 420;
+            const g = cv.getContext('2d'); g.font = font; g.fillStyle = encre.couleur; g.textBaseline = 'middle';
+            g.fillText(saisie.texte, 40, cv.height / 2);
+            enregistrerSignature(rognerSignature(cv, 14), 'texte', { texte: saisie.texte, police: pol.id });
+          };
+          apercus.appendChild(b);
+        });
+      };
+      dessinerApercus();
+      zone = h('div', null,
+        champ('Nom à écrire', saisie, 'texte', { id: 'sig-texte', apres: () => apercus.querySelectorAll('.police-apercu').forEach(x => { x.textContent = saisie.texte; }) }),
+        choixEncre,
+        h('p', { class: 'petit' }, 'Clique sur le style qui te plaît : il devient ta signature.'),
+        apercus);
+    } else {
+      const entree = h('input', { type: 'file', accept: 'image/*,.jpg,.jpeg,.png,.heic', id: 'sig-photo' });
+      const etatP = h('p', { class: 'petit', id: 'sig-photo-etat' }, "Signe sur une feuille blanche, prends-la en photo bien à plat et éclairée, puis choisis la photo : le fond blanc est retiré automatiquement.");
+      entree.onchange = async () => {
+        const f = entree.files && entree.files[0];
+        if (!f) return;
+        etatP.textContent = 'Traitement de la photo…';
+        try {
+          const url = URL.createObjectURL(f);
+          const img = await new Promise((ok, ko) => { const i = new Image(); i.onload = () => ok(i); i.onerror = () => ko(new Error("Image illisible (pour une photo d'iPhone, fais une capture d'écran ou exporte-la en JPG).")); i.src = url; });
+          URL.revokeObjectURL(url);
+          const k = Math.min(1, 1600 / img.width);
+          const cv = document.createElement('canvas'); cv.width = Math.round(img.width * k); cv.height = Math.round(img.height * k);
+          const g = cv.getContext('2d'); g.drawImage(img, 0, 0, cv.width, cv.height);
+          const im = g.getImageData(0, 0, cv.width, cv.height), d = im.data;
+          // Seuil d'après la luminosité moyenne du papier : le papier devient transparent, l'encre est gardée.
+          let somme = 0; for (let i = 0; i < d.length; i += 16) somme += 0.299 * d[i] + 0.587 * d[i + 1] + 0.114 * d[i + 2];
+          const papier = somme / (d.length / 16), seuil = papier * 0.78;
+          const rgb = [parseInt(encre.couleur.slice(1, 3), 16), parseInt(encre.couleur.slice(3, 5), 16), parseInt(encre.couleur.slice(5, 7), 16)];
+          for (let i = 0; i < d.length; i += 4) {
+            const l = 0.299 * d[i] + 0.587 * d[i + 1] + 0.114 * d[i + 2];
+            const a = l >= seuil ? 0 : Math.min(255, Math.round((seuil - l) / Math.max(30, seuil * 0.45) * 255));
+            d[i] = rgb[0]; d[i + 1] = rgb[1]; d[i + 2] = rgb[2]; d[i + 3] = a;
+          }
+          g.putImageData(im, 0, 0);
+          if (!enregistrerSignature(rognerSignature(cv, 12), 'photo')) etatP.textContent = "Aucune signature trouvée sur la photo : prends-la sur une feuille blanche, bien éclairée.";
+        } catch (e) { etatP.textContent = e.message || String(e); }
+      };
+      zone = h('div', null, etatP, choixEncre, h('label', { class: 'btn principal', for: 'sig-photo' }, 'Choisir la photo'), entree);
+    }
+    return h('section', { class: 'carte', id: 'carte-signature' },
+      h('h2', null, 'Ma signature', aide("Ta signature est ajoutée en bas de tes lettres de motivation (PDF et Word), au-dessus de ton nom. Elle reste sur cet appareil et n'est jamais envoyée à l'IA. Trois façons : la dessiner, choisir ton nom dans une écriture manuscrite, ou prendre en photo ta vraie signature.")),
+      sg.image ? h('div', { class: 'signature-actuelle' },
+        h('div', { class: 'signature-cadre' }, h('img', { src: sg.image, alt: 'Ma signature', id: 'signature-actuelle' })),
+        h('div', null, caseACocher('Signer mes lettres', sg, 'active', () => sauver(true), null, 'sig-active'),
+          bouton('Supprimer ma signature', () => supprimer('Signature', () => { D.profil.signature = Core.normaliserSignature(null); }), { classe: 'danger petit-btn', id: 'sig-supprimer' }))) : null,
+      h('p', { class: 'petit' }, sg.image ? 'Pour la changer :' : 'Crée ta signature :'),
+      choixMode, zone);
+  }
+
   function vueProfil(main) {
     const p = D.profil, idt = p.identite;
     main.appendChild(h('div', { class: 'titre-vue' }, h('h1', null, 'Mon profil'), h('p', null, "Ton CV complet, avec tout ce que tu as fait. Pour chaque offre, l'application choisit et met en avant ce qui compte. Plus ton profil est détaillé, meilleurs sont les résultats.")));
@@ -437,6 +578,7 @@
         const nouveau = Core.normalizeProfil(brut, false);
         if (!nouveau.experiences.length && !nouveau.formations.length && !nouveau.identite.nom) throw new Error("Aucune information n'a été trouvée dans ce CV. Essaie un autre fichier ou une photo plus nette.");
         nouveau.photo = p.photo;
+        nouveau.signature = p.signature; // la signature n'est jamais dans un CV importé
         const resume = nouveau.experiences.length + ' expérience(s), ' + nouveau.formations.length + ' formation(s), ' + nouveau.competences.length + ' compétence(s)';
         const appliquer = (mode) => {
           D.profil = mode === 'completer' ? Core.completerProfil(D.profil, nouveau) : nouveau;
@@ -471,6 +613,7 @@
       champ('Permis', idt, 'permis', { placeholder: 'ex. B, véhiculé', effacable: true }), champ('Mobilité', idt, 'mobilite', { placeholder: 'ex. Lyon et 30 km', effacable: true }),
       champ('Disponibilité', idt, 'disponibilite', { placeholder: 'ex. Immédiate', effacable: true })),
       blocPhoto(p)));
+    main.appendChild(carteSignature(p));
 
     const etatCorr = h('div', { class: 'etat-import', id: 'etat-correction' });
     main.appendChild(carte(['Orthographe et abréviations', "Les abréviations (févr., resp., dév.) sont écrites en entier automatiquement. « Vérifier l'orthographe » demande à l'IA de corriger les fautes : chaque correction t'est montrée, et refusée si elle change un chiffre ou trop de mots."],
@@ -981,7 +1124,11 @@
     panneau.appendChild(carte('Lettre rédigée par l\'application', h('p', { class: 'petit' }, "Écrite à partir de l'offre et de ton profil. Tu n'as rien à écrire : modifie seulement si tu le souhaites, ou utilise « Améliorer avec l'IA » plus bas."),
       champ('Objet', l, 'objet', { id: 'l-objet', large: true, apres: changer }),
       champ('Texte de la lettre (modifiable)', l, 'corps', { zone: true, rows: 18, large: true, id: 'l-corps', apres: () => { compter(); changer(); } }),
-      h('div', { class: 'ligne' }, champ('Date de la lettre', c, 'dateLettre', { type: 'date', apres: changer }), compte)));
+      h('div', { class: 'ligne' }, champ('Date de la lettre', c, 'dateLettre', { type: 'date', apres: changer }), compte),
+      h('div', { class: 'ligne ligne-signature', id: 'l-signature' },
+        D.profil.signature && D.profil.signature.image
+          ? [h('img', { src: D.profil.signature.image, alt: 'Ma signature', class: 'signature-mini' }), caseACocher('Signer mes lettres', D.profil.signature, 'active', () => { sauver(true); changer(); }, "Ta signature est ajoutée en bas de la lettre, au-dessus de ton nom (PDF et Word). Décoche pour l'enlever."), lien('Modifier ma signature', () => { aller('profil'); setTimeout(() => { const el = document.getElementById('carte-signature'); if (el) el.scrollIntoView({ block: 'start' }); }, 50); })]
+          : [h('span', { class: 'petit' }, 'Pas encore de signature. '), bouton('✍ Ajouter ma signature', () => { aller('profil'); setTimeout(() => { const el = document.getElementById('carte-signature'); if (el) el.scrollIntoView({ block: 'start' }); }, 50); }, { classe: 'petit-btn', id: 'l-ajouter-signature' })])));
     const consigne = { texte: '' };
     const zc = h('input', { id: 'l-consigne', placeholder: 'ex. plus courte, insiste sur mon expérience en logistique' });
     zc.oninput = () => { consigne.texte = zc.value; };

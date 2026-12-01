@@ -1,6 +1,10 @@
 # Journal des versions
 
-## 1.5.0 — sélection multiple, liste propre, corrections, effets vivants (étape 11)
+## 1.5.0 — signature, sélection multiple, liste propre, corrections, effets vivants (étape 11)
+- Signature des lettres (Profil → Ma signature) : dessinée à la main (souris, trackpad, doigt),
+  nom écrit dans une écriture manuscrite au choix (4 styles), ou photo d'une signature sur papier
+  (fond retiré). Ajoutée en bas de la lettre, PDF et Word ; case « Signer mes lettres » ;
+  jamais envoyée à l'IA.
 - Correction : les offres lues sur Indeed perdaient leurs « s » (« Con eiller », « Limoge »).
 - Correction : « Lyon 01 - 69 » (Apec) était lu comme le département de l'Ain ; arrondissement
   puis département désormais reconnus, offres hors rayon écartées.
