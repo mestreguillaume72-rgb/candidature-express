@@ -142,6 +142,42 @@ const FAUX_LOGICIEL = () => {
     assert.deepEqual(cellules.slice(1), ['✓ lue', '4', '3 / 4', '2', '1 (écartées)'], cellules.join(' | '));
     assert.ok(lignes.filter(l => /aucune offre reconnue/.test(l)).length === 6);
     etape('« Tester les sites » : tableau site par site (lecture, offres, villes, rayon)');
+
+    // Sélection multiple, nettoyage, vidage, mémoire
+    await page.evaluate(() => {
+      const D = CEApp.donnees(), v = D.veille, r = v.recherches[0];
+      v.offres = []; v.memoire = {}; v.seuil = 0;
+      const lot = Array.from({ length: 8 }, (_, i) => ({ url: 'https://fr.indeed.com/viewjob?jk=' + (0x200000 + i).toString(16).padStart(12, '0'), titre: 'Vendeur ' + 'ABCDEFGH'[i], entreprise: ['Alpha', 'Bravo', 'Charlie', 'Delta', 'Echo', 'Foxtrot', 'Golf', 'Hotel'][i], extrait: 'Limoges (87)' }));
+      CEVeille.fusionnerOffres(v, lot, r, CECore.todayISO(), {});
+      v.offres.push(Object.assign({}, v.offres[0], { id: 'vieille-lyon', cle: 'vieille-lyon', empreinte: 'x1', titre: 'Chef de secteur (ancienne)', extrait: 'Chef de secteur - Lyon 01 - 69', statut: 'nouvelle' }));
+      CEApp.rendre();
+    });
+    await page.click('#filtre-toutes');
+    assert.equal(await page.locator('.choix-offre').count(), 9);
+    assert.ok(await page.isHidden('#selection-actions'), 'actions cachées sans sélection');
+    await page.locator('.choix-offre').nth(0).check();
+    await page.locator('.choix-offre').nth(1).check();
+    assert.equal(await page.textContent('#selection-nombre'), '2 offre(s) sélectionnée(s)');
+    await page.click('#selection-ignorer');
+    assert.equal(await page.evaluate(() => CEApp.donnees().veille.offres.filter(o => o.statut === 'ignoree').length), 2);
+    await page.check('#selection-tout');
+    assert.match(await page.textContent('#selection-nombre'), /^7 offre/);
+    await page.click('#selection-vues');
+    assert.equal(await page.evaluate(() => CEApp.donnees().veille.offres.filter(o => o.statut === 'nouvelle').length), 0);
+    etape('Sélection multiple : cocher, tout sélectionner, ignorer et marquer comme vues en une fois');
+    await page.click('#offres-nettoyer');
+    assert.match(await page.textContent('#notifs'), /1 offre\(s\) retirée\(s\)/);
+    assert.equal(await page.evaluate(() => CEApp.donnees().veille.offres.some(o => o.id === 'vieille-lyon')), false, 'ancienne offre de Lyon retirée');
+    await page.click('#offres-vider');
+    await page.click('#offres-vider');
+    assert.equal(await page.evaluate(() => CEApp.donnees().veille.offres.length), 0);
+    const revient = await page.evaluate(() => {
+      const v = CEApp.donnees().veille;
+      const lot = Array.from({ length: 8 }, (_, i) => ({ url: 'https://fr.indeed.com/viewjob?jk=' + (0x200000 + i).toString(16).padStart(12, '0'), titre: 'Vendeur ' + 'ABCDEFGH'[i], entreprise: ['Alpha', 'Bravo', 'Charlie', 'Delta', 'Echo', 'Foxtrot', 'Golf', 'Hotel'][i], extrait: 'Limoges (87)' }));
+      return CEVeille.fusionnerOffres(v, lot, v.recherches[0], CECore.todayISO(), {}).nouvelles.length;
+    });
+    assert.equal(revient, 0, 'offres vidées : elles ne reviennent pas à la recherche suivante');
+    etape('« Nettoyer avec mes critères » et « Vider toute la liste » : les anciennes offres ne reviennent plus');
     await page.close();
   }
 
@@ -230,6 +266,17 @@ const FAUX_LOGICIEL = () => {
     assert.match(await page.textContent('#comment-postuler'), /Pas d'adresse mail dans l'annonce : postule sur le site/);
     assert.equal(await page.inputValue('#mail-a'), '');
     etape("Sans adresse dans l'annonce : explication claire et bouton vers l'annonce");
+    // Lien enregistré = page de recherche France Travail : lien direct reconstruit grâce au numéro
+    await page.evaluate(() => { const c = CEApp.donnees().candidatures[0]; c.url = 'https://candidat.francetravail.fr/offres/recherche?motsCles=magasinier&lieux=87085'; CEApp.rendre(); });
+    await page.click('#onglet-cv'); await page.click('#onglet-envoi');
+    assert.equal(await page.getAttribute('#ouvrir-offre', 'href'), 'https://candidat.francetravail.fr/offres/recherche/detail/199ABCD', 'lien direct vers l’annonce');
+    assert.equal(await page.getAttribute('#voir-offre', 'href'), 'https://candidat.francetravail.fr/offres/recherche/detail/199ABCD');
+    // Sans numéro : avertissement + recherche de l'annonce
+    await page.evaluate(() => { const c = CEApp.donnees().candidatures[0]; c.resultat.reference = ''; c.texteOffre = 'Magasinier, pas de numéro.'; CEApp.rendre(); });
+    await page.click('#onglet-cv'); await page.click('#onglet-envoi');
+    assert.match(await page.textContent('#lien-douteux'), /page de recherche du site/);
+    assert.match(await page.getAttribute('#chercher-annonce', 'href'), /^https:\/\/www\.google\.com\/search\?q=Magasinier%20cariste%20GAMMA%20Logistique%20site%3Acandidat\.francetravail\.fr$/);
+    etape("Lien vers une page de recherche : lien direct reconstruit, sinon avertissement et « Chercher l'annonce »");
     await ctx.close();
   }
 

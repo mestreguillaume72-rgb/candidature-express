@@ -68,7 +68,8 @@
   function departementIndique(texte, sansNoms, texteNorme) {
     var b = charger(); if (!b) return '';
     var t = String(texte || '');
-    var m = /\((\d{2,3}|2[AB])\)/i.exec(t) || /(?:^|\s)(\d{2,3}|2[AB])\s+-\s+\S/i.exec(t) || /\b(?:d[ée]partement|dpt\.?)\s*(\d{2,3}|2[AB])\b/i.exec(t);
+    // « Lyon 01 - 69 » (Apec) : 01 = arrondissement, 69 = département.
+    var m = /\((\d{2,3}|2[AB])\)/i.exec(t) || /[A-Za-zÀ-ÿ]\s+\d{1,2}(?:e|er|ème)?\s+-\s+(\d{2}|2[AB]|97\d)(?!\d)/i.exec(t) || /(?:^|\s)(\d{2,3}|2[AB])\s+-\s+[A-Za-zÀ-ÿ]/i.exec(t) || /\b(?:d[ée]partement|dpt\.?)\s*(\d{2,3}|2[AB])\b/i.exec(t);
     if (m && b.deps[m[1].toUpperCase()] !== undefined) return m[1].toUpperCase();
     if (sansNoms) return '';
     var n = ' ' + (texteNorme !== undefined ? texteNorme : sansRegions(norme(t))) + ' ';
@@ -110,6 +111,8 @@
       while ((m1 = re1.exec(t))) morceaux.push({ texte: m1[1], dep: m1[2].toUpperCase() });
       var re2 = /(?:^|\s)(\d{2,3}|2[AB])\s+-\s+([A-ZÀ-Ý][A-Za-zÀ-ÿ'’ -]{1,40})/g, m2;
       while ((m2 = re2.exec(t))) morceaux.push({ texte: m2[2], dep: m2[1].toUpperCase() });
+      var re4 = /([A-ZÀ-Ý][A-Za-zÀ-ÿ'’ -]{1,40}?)\s+\d{1,2}(?:e|er|ème)?\s+-\s+(\d{2}|2[AB]|97\d)(?!\d)/g, m4;
+      while ((m4 = re4.exec(t))) morceaux.push({ texte: m4[1], dep: m4[2].toUpperCase() });
       var re3 = /([A-ZÀ-Ý][A-Za-zÀ-ÿ'’ -]{1,40}?)\s+-\s+(\d{2}|2[AB]|9[78]\d)(?!\d)/g, m3;
       while ((m3 = re3.exec(t))) morceaux.push({ texte: m3[1], dep: m3[2].toUpperCase() });
     } else {

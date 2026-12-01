@@ -92,3 +92,13 @@ test('relecture : régions, villes citées au passage, outre-mer', () => {
   assert.equal(nom('Mamoudzou'), 'Mamoudzou (976)');
   assert.equal(G.verifierLieu({ lieu: 'Saint-Paul (974)' }, G.localiser('Saint-Pierre (974)'), 50).statut, 'dans', 'environ 42 km');
 });
+
+test('format Apec « Ville 01 - 69 » : arrondissement puis département', () => {
+  assert.equal(nom('Lyon 01 - 69'), 'Lyon (69)');
+  assert.equal(nom('Chef de secteur GMS (Lyon) F/H FORSTAFF RENNES - Lyon 01 - 69 Rattaché(e) au Chef', { libre: true }), 'Lyon (69)');
+  assert.equal(nom('CHEF DE SECTEUR GMS (Marseille) F/H FORSTAFF RENNES - Marseille 01 - 13 Rattaché(e)', { libre: true }), 'Marseille (13)');
+  const lim = G.localiser('Limoges');
+  assert.equal(G.verifierLieu({ lieu: '', extrait: 'Chef de secteur GMS (Lyon) F/H FORSTAFF RENNES - Lyon 01 - 69 Rattaché(e)' }, lim, 20).statut, 'hors', 'Lyon écarté pour une recherche à Limoges');
+  assert.equal(G.departementIndique('Paris 08 - 75'), '75');
+  assert.equal(G.departementIndique('87 - LIMOGES'), '87', 'format France Travail toujours lu');
+});

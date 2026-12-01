@@ -758,3 +758,75 @@ input:focus, textarea:focus, select:focus { border-color: #6366f1; box-shadow: 0
 }
 /* Impression : aucun effet */
 @media print { body::before, .carte::after, .tuile::after, .cand::after, .offre-trouvee::after { display: none !important; } }
+
+/* Sélection multiple des offres */
+.choix-offre { flex: none; width: 20px; height: 20px; accent-color: #6366f1; cursor: pointer; }
+.offre-trouvee.choisie { border-color: rgba(99, 102, 241, .6); box-shadow: 0 0 0 2px rgba(99, 102, 241, .35), var(--halo); }
+.barre-selection { position: sticky; top: 0; z-index: 5; display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 10px; margin: 12px 0; padding: 10px 14px; border-radius: 14px; background: rgba(99, 102, 241, .08); border: 1px solid rgba(99, 102, 241, .25); backdrop-filter: blur(10px); -webkit-backdrop-filter: blur(10px); }
+.barre-selection .ligne { gap: 8px; align-items: center; }
+.outils-liste { margin-top: 12px; align-items: center; }
+:root[data-theme="sombre"] .barre-selection { background: rgba(20, 26, 50, .85); border-color: rgba(139, 92, 246, .4); }
+
+/* =====================================================================
+   Design 2027 — niveau 4 : effets vivants + barre latérale claire en thème clair
+   ===================================================================== */
+/* Thème clair : barre latérale en verre clair (le thème sombre garde sa barre sombre) */
+@media (min-width: 1100px) {
+  :root:not([data-theme="sombre"]) .barre { background: linear-gradient(180deg, rgba(255,255,255,.82), rgba(241,243,255,.82)); backdrop-filter: blur(20px) saturate(160%); -webkit-backdrop-filter: blur(20px) saturate(160%); box-shadow: 1px 0 0 rgba(99,102,241,.12), 12px 0 40px -24px rgba(79,70,229,.35); }
+  :root:not([data-theme="sombre"]) .barre .marque-nom { color: #0d1726; }
+  :root:not([data-theme="sombre"]) .onglet-nav { color: #475569; }
+  :root:not([data-theme="sombre"]) .onglet-nav:hover { background: rgba(99,102,241,.08); color: #312e81; }
+  :root:not([data-theme="sombre"]) .onglet-nav.actif { color: #fff; }
+  :root:not([data-theme="sombre"]) .onglet-nav.actif::before { background: #6366f1; box-shadow: 0 0 14px #8b5cf6; }
+  :root:not([data-theme="sombre"]) .carte-profil { background: rgba(99,102,241,.06); border-color: rgba(99,102,241,.18); color: #0d1726; }
+  :root:not([data-theme="sombre"]) .carte-profil:hover { background: rgba(99,102,241,.12); }
+  :root:not([data-theme="sombre"]) .carte-profil-texte > span:not(.jauge) { color: #64748b; }
+  :root:not([data-theme="sombre"]) .jauge.mini { background: rgba(99,102,241,.15); }
+}
+
+/* Tuiles : inclinaison 3D vers la souris */
+.tuiles { perspective: 900px; }
+.tuile { transform-style: preserve-3d; transition: transform .25s cubic-bezier(.2,.8,.2,1), box-shadow .25s; }
+.tuile:hover { transform: translateY(-4px) rotateX(var(--rx, 0deg)) rotateY(var(--ry, 0deg)); }
+
+/* Onde au clic */
+.btn, .onglet, .onglet-nav, .bulle-assistant { position: relative; overflow: hidden; }
+@keyframes onde { from { transform: scale(0); opacity: .45; } to { transform: scale(1); opacity: 0; } }
+.onde { position: absolute; border-radius: 50%; pointer-events: none; background: radial-gradient(circle, rgba(255,255,255,.7), rgba(255,255,255,0) 60%); animation: onde .6s ease-out forwards; }
+.btn:not(.principal):not(.danger) .onde { background: radial-gradient(circle, rgba(99,102,241,.35), rgba(99,102,241,0) 60%); }
+
+/* Étoiles qui scintillent dans le bandeau d'accueil */
+.etoiles { position: absolute; inset: 0; pointer-events: none; z-index: 0 !important; }
+.etoiles i { position: absolute; width: 3px; height: 3px; border-radius: 50%; background: #fff; box-shadow: 0 0 6px #fff, 0 0 12px #a5f3fc; opacity: .2; animation: scintiller 3s ease-in-out infinite; }
+@keyframes scintiller { 0%, 100% { opacity: .15; transform: scale(.7); } 50% { opacity: .95; transform: scale(1.25); } }
+
+/* Jauges : reflet qui défile */
+.jauge > span { position: relative; overflow: hidden; display: block; height: 100%; border-radius: inherit; }
+.jauge > span::after { content: ''; position: absolute; inset: 0; background: linear-gradient(90deg, transparent, rgba(255,255,255,.55), transparent); transform: translateX(-100%); animation: reflet 2.6s ease-in-out infinite; }
+@keyframes reflet { 0% { transform: translateX(-100%); } 60%, 100% { transform: translateX(100%); } }
+
+/* Listes : apparition en cascade */
+@keyframes cascade { from { opacity: 0; transform: translateY(8px); } to { opacity: 1; transform: none; } }
+.liste-cand > .cand, .liste-sites > li, .etapes-accueil > li { animation: cascade .4s cubic-bezier(.2,.8,.2,1) both; }
+.liste-cand > .cand:nth-child(2), .liste-sites > li:nth-child(2), .etapes-accueil > li:nth-child(2) { animation-delay: .04s; }
+.liste-cand > .cand:nth-child(3), .liste-sites > li:nth-child(3), .etapes-accueil > li:nth-child(3) { animation-delay: .08s; }
+.liste-cand > .cand:nth-child(4), .liste-sites > li:nth-child(4), .etapes-accueil > li:nth-child(4) { animation-delay: .12s; }
+.liste-cand > .cand:nth-child(5), .liste-sites > li:nth-child(5), .etapes-accueil > li:nth-child(5) { animation-delay: .16s; }
+.liste-cand > .cand:nth-child(n+6), .liste-sites > li:nth-child(n+6), .etapes-accueil > li:nth-child(n+6) { animation-delay: .2s; }
+
+/* Pastille de la navigation (nouvelles offres) : halo qui pulse */
+@keyframes pulse-pastille { 0%, 100% { box-shadow: 0 0 0 0 rgba(255,107,61,.6); } 50% { box-shadow: 0 0 0 6px rgba(255,107,61,0); } }
+.onglet-nav .pastille { animation: pulse-pastille 2s ease-out infinite; }
+.onglet-nav:hover .ico { transform: scale(1.12); }
+.onglet-nav .ico { transition: transform .2s; }
+
+/* Confettis */
+.confettis { position: fixed; inset: 0; pointer-events: none; z-index: 100; overflow: hidden; }
+.confettis i { position: absolute; top: -12px; width: 8px; height: 13px; border-radius: 2px; animation: tomber 1.6s cubic-bezier(.25,.6,.4,1) forwards; }
+@keyframes tomber { 0% { transform: translate(0, 0) rotate(0); opacity: 1; } 100% { transform: translate(var(--dx), 105vh) rotate(var(--rot)); opacity: .9; } }
+
+@media (prefers-reduced-motion: reduce) {
+  .etoiles i, .jauge > span::after, .liste-cand > .cand, .liste-sites > li, .etapes-accueil > li, .onglet-nav .pastille, .onde { animation: none !important; }
+  .tuile:hover { transform: none; }
+}
+@media print { .etoiles, .confettis, .onde { display: none !important; } }

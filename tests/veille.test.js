@@ -323,3 +323,51 @@ test('profils de recherche : enregistrer, remplacer, réutiliser, conservés apr
   assert.equal(m.profilsRecherche[0].recherche.lieu, 'Limoges');
   assert.equal(V.utiliserProfilRecherche(v, 'inconnu'), null);
 });
+
+test('mémoire des offres : ignorées, supprimées, vidées ne reviennent pas ; nettoyage ; liens de recherche refusés', () => {
+  const r = rech({ intitules: ['vendeur'], lieu: 'Limoges', departement: '', rayon: 20, contrats: [], exclure: '', sites: [] });
+  const v = V.defautVeille(); v.recherches.push(r);
+  const lot = (n0, n) => Array.from({ length: n }, (_, i) => ({ url: 'https://fr.indeed.com/viewjob?jk=' + (n0 + i).toString(16).padStart(12, '0'), titre: 'Vendeur ' + (n0 + i), entreprise: 'E' + (n0 + i), extrait: 'Limoges (87)' }));
+  V.fusionnerOffres(v, lot(1, 6), r, '2026-12-01', {});
+  assert.equal(v.offres.length, 6);
+  const ids = v.offres.map(o => o.id);
+  assert.equal(V.ignorerOffres(v, ids.slice(0, 2)), 2);
+  assert.equal(V.supprimerOffres(v, ids.slice(2, 3)), 1);
+  assert.equal(v.offres.length, 5);
+  assert.equal(V.marquerVues(v, ids.slice(3, 4)), 1);
+  // Nouvelle recherche : ignorées et supprimées ne reviennent pas.
+  let res = V.fusionnerOffres(v, lot(1, 6), r, '2026-12-02', {});
+  assert.equal(res.nouvelles.length, 0);
+  // Vider : rien ne revient, même les offres non ignorées.
+  assert.equal(V.viderOffres(v), 5);
+  assert.equal(v.offres.length, 0);
+  res = V.fusionnerOffres(v, lot(1, 6), r, '2026-12-03', {});
+  assert.equal(res.nouvelles.length, 0, 'liste vidée : les anciennes offres ne reviennent pas');
+  assert.ok(V.tailleMemoire(v) >= 6);
+  // Mémoire conservée par la sauvegarde / migration.
+  assert.equal(V.tailleMemoire(V.migrerVeille(JSON.parse(JSON.stringify(v)))), V.tailleMemoire(v));
+  // Oublier : elles peuvent revenir.
+  V.oublierMemoire(v);
+  assert.equal(V.fusionnerOffres(v, lot(1, 6), r, '2026-12-04', {}).nouvelles.length, 6);
+  // Remettre une offre ignorée l'efface de la mémoire.
+  const o = v.offres[0]; V.ignorerOffres(v, [o.id]); V.remettreOffre(v, o);
+  assert.equal(o.statut, 'vue'); assert.ok(!v.memoire[o.cle]);
+  // Nettoyer : offres hors rayon (ex. anciennes recherches buguées) retirées.
+  v.offres.push(Object.assign({}, v.offres[1], { id: 'vieille', cle: 'vieille', statut: 'nouvelle', extrait: 'Chef de secteur - Lyon 01 - 69', lieu: '' }));
+  v.offres.push(Object.assign({}, v.offres[1], { id: 'recherche', cle: 'recherche', statut: 'nouvelle', url: 'https://candidat.francetravail.fr/offres/recherche?motsCles=vendeur' }));
+  assert.equal(V.nettoyerOffres(v), 2, 'offre de Lyon et lien de recherche retirés');
+  // Liens de pages de recherche refusés.
+  assert.ok(V.pageDeRecherche('https://candidat.francetravail.fr/offres/recherche?motsCles=x&lieux=87085'));
+  assert.ok(!V.pageDeRecherche('https://candidat.francetravail.fr/offres/recherche/detail/199ABCD'));
+  assert.ok(V.pageDeRecherche('https://fr.indeed.com/jobs?q=vendeur'));
+  assert.ok(!V.pageDeRecherche('https://www.gojob.com/offres/vendeur-limoges-12345'));
+  assert.ok(V.pageDeRecherche('https://www.gojob.com/recherche'));
+  assert.deepEqual(V.offresDepuisTriIA({ offres: [{ url: 'https://candidat.francetravail.fr/offres/recherche?motsCles=x', titre: 'X', entreprise: '', lieu: '' }] }, [{ url: 'https://candidat.francetravail.fr/offres/recherche?motsCles=x', titre: 'X' }]), [], "l'IA ne peut pas proposer une page de recherche");
+  // Limite de la liste : les plus anciennes déjà vues sortent mais restent en mémoire.
+  const w = V.defautVeille(); w.recherches.push(r);
+  V.fusionnerOffres(w, lot(1000, 1000), r, '2026-12-01', {});
+  w.offres.forEach(x => { x.statut = 'vue'; });
+  V.fusionnerOffres(w, lot(5000, 10), r, '2026-12-02', {});
+  assert.equal(w.offres.length, V.MAX_OFFRES);
+  assert.equal(V.fusionnerOffres(w, lot(1000, 10), r, '2026-12-03', {}).nouvelles.length, 0, 'offres sorties de la liste : pas de retour');
+});

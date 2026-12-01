@@ -140,6 +140,8 @@ const SITE = 'http://127.0.0.1:' + PORT + '/tests/fixtures/';
   const rapport = await page.textContent('#rapport-sites');
   assert.match(rapport, /✓ 2 offre\(s\) vue\(s\) : 2 nouvelle\(s\)/, 'offres Indeed reconnues par data-jk : ' + rapport);
   assert.match(rapport, /bloqué la lecture automatique/);
+  const titresIndeed = await page.evaluate(() => CEApp.donnees().veille.offres.map(o => o.titre));
+  assert.ok(titresIndeed.includes('Assistante commerciale sédentaire'), 'les « s » sont conservés : ' + titresIndeed.join(' | '));
   const nbFen = appli.windows().length;
   await page.click('[id^=debloquer-]');
   await page.waitForFunction((n) => true, nbFen);
