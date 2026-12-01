@@ -1,5 +1,16 @@
 # Journal des versions
 
+## 1.4.0 — design « néon vivant » (étape 10)
+- Nouvelle palette indigo / violet / cyan, bordures lumineuses en dégradé sur les cartes.
+- Lumière qui suit la souris sur les cartes, les candidatures et les offres.
+- Fond avec grille « high-tech » qui s'estompe ; titres en dégradé.
+- Accueil : bandeau au dégradé mouvant, grille, anneau du profil en orbite.
+- Boutons principaux au dégradé qui glisse ; halos néon ; logo qui « respire ».
+- Travail en cours : barre de scan lumineuse et voyant clignotant ; nouvelles offres au liseré pulsant.
+- Notifications en verre sombre qui glissent ; barre d'onglets du téléphone en verre néon.
+- Animations limitées à de petites zones (fluide sur un Mac ancien), coupées si le système
+  demande moins d'animations ; aucun effet à l'impression.
+
 ## 1.3.0 — lieu vérifié, mails, profils de recherche, explications (étape 09)
 - Recherche : bouton « Arrêter la recherche » (arrêt propre, offres déjà trouvées gardées).
 - Lieu vérifié sur l'appareil, sans Internet : base de toutes les communes de France

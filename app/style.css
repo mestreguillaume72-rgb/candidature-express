@@ -599,3 +599,162 @@ img.pastille-nom.photo { object-fit: cover; border-radius: 50%; width: 42px; hei
 :root[data-theme="sombre"] .badge-lieu.ok { background: rgba(46,160,90,.18); color: #8fe3ab; }
 :root[data-theme="sombre"] .badge-lieu.ko { background: rgba(220,80,50,.18); color: #ffab95; }
 :root[data-theme="sombre"] .badge-lieu.doute { background: rgba(230,170,30,.18); color: #ffd36b; }
+
+/* =====================================================================
+   Design 2027 — niveau 3 : « néon vivant »
+   Halos, bordures lumineuses, lumière qui suit la souris, grille high-tech.
+   Les animations restent sur de petites zones (fluide sur un Mac ancien)
+   et sont coupées si le système demande moins d'animations.
+   ===================================================================== */
+:root {
+  --violet: #8b5cf6; --cyan-neon: #22d3ee; --indigo: #4f46e5;
+  --degrade: linear-gradient(120deg, #4f46e5 0%, #3d5afe 30%, #8b5cf6 62%, #06b6d4 100%);
+  --degrade-vif: linear-gradient(120deg, #6366f1, #8b5cf6, #22d3ee, #6366f1);
+  --halo: 0 0 0 1px rgba(99, 102, 241, .25), 0 10px 30px -10px rgba(99, 102, 241, .55);
+  --bord-neon: linear-gradient(135deg, rgba(99,102,241,.45), rgba(255,255,255,.55) 40%, rgba(34,211,238,.45));
+}
+::selection { background: rgba(139, 92, 246, .28); }
+
+/* Fond : aurore fixe + grille technologique qui s'estompe vers les bords */
+body {
+  background:
+    radial-gradient(800px 480px at 88% -8%, rgba(99, 102, 241, .18), transparent 62%),
+    radial-gradient(700px 460px at 6% 104%, rgba(34, 211, 238, .14), transparent 62%),
+    radial-gradient(560px 380px at 55% 45%, rgba(139, 92, 246, .07), transparent 64%),
+    var(--fond);
+  background-attachment: fixed;
+}
+body::before {
+  content: ''; position: fixed; inset: 0; z-index: -1; pointer-events: none;
+  background-image: linear-gradient(rgba(79, 70, 229, .06) 1px, transparent 1px), linear-gradient(90deg, rgba(79, 70, 229, .06) 1px, transparent 1px);
+  background-size: 44px 44px;
+  -webkit-mask-image: radial-gradient(ellipse 80% 70% at 60% 30%, #000 20%, transparent 75%);
+  mask-image: radial-gradient(ellipse 80% 70% at 60% 30%, #000 20%, transparent 75%);
+}
+
+/* Cartes : bordure en dégradé lumineux + lumière qui suit la souris */
+.carte, .tuile {
+  position: relative;
+  border: 1px solid transparent;
+  background: linear-gradient(var(--surface), var(--surface)) padding-box, var(--bord-neon) border-box;
+}
+.carte::after, .tuile::after, .cand::after, .offre-trouvee::after {
+  content: ''; position: absolute; inset: 0; border-radius: inherit; pointer-events: none; opacity: 0; transition: opacity .25s;
+  background: radial-gradient(420px circle at var(--mx, 50%) var(--my, 0%), rgba(99, 102, 241, .10), transparent 45%);
+}
+.carte:hover::after, .tuile:hover::after, .cand:hover::after, .offre-trouvee:hover::after { opacity: 1; }
+.cand, .offre-trouvee { position: relative; }
+.carte > h2:first-child::before { width: 5px; height: 22px; background: var(--degrade); box-shadow: 0 0 12px rgba(139, 92, 246, .7); }
+.cand:hover, .element:hover, .offre-trouvee:hover { border-color: rgba(99, 102, 241, .45); box-shadow: var(--halo); transform: translateY(-1px); }
+
+/* Titres de page : dégradé encre → indigo */
+.titre-vue h1 { background: linear-gradient(100deg, var(--encre) 30%, #4f46e5 70%, #8b5cf6); -webkit-background-clip: text; background-clip: text; color: transparent; padding-bottom: 2px; }
+
+/* Boutons principaux : dégradé qui glisse + halo */
+.btn.principal { background: var(--degrade-vif); background-size: 300% 100%; background-position: 0% 50%; transition: background-position .6s ease, transform .15s, box-shadow .2s, filter .15s; box-shadow: 0 8px 22px -8px rgba(99, 102, 241, .75), inset 0 1px 0 rgba(255,255,255,.25); }
+.btn.principal:hover { background: var(--degrade-vif); background-size: 300% 100%; background-position: 100% 50%; box-shadow: 0 12px 28px -8px rgba(139, 92, 246, .8), inset 0 1px 0 rgba(255,255,255,.3); }
+.btn.principal:active { transform: translateY(0) scale(.98); }
+.btn:focus-visible, .onglet:focus-visible, .onglet-nav:focus-visible { outline: none; box-shadow: 0 0 0 3px rgba(139, 92, 246, .45); }
+input:focus, textarea:focus, select:focus { border-color: #6366f1; box-shadow: 0 0 0 4px rgba(99, 102, 241, .16), 0 0 18px -4px rgba(139, 92, 246, .45); }
+.onglet.actif { background: var(--degrade); border-color: transparent; color: #fff; box-shadow: 0 8px 20px -8px rgba(99, 102, 241, .8); }
+
+/* Logo : halo qui respire */
+@keyframes respirer { 0%, 100% { box-shadow: 0 6px 16px -4px rgba(99, 102, 241, .6), 0 0 0 0 rgba(139, 92, 246, .0); } 50% { box-shadow: 0 6px 20px -4px rgba(139, 92, 246, .8), 0 0 0 6px rgba(139, 92, 246, .08); } }
+.logo { background: var(--degrade); animation: respirer 4s ease-in-out infinite; }
+
+/* Barre latérale : verre sombre, filet lumineux, élément actif néon */
+@media (min-width: 1100px) {
+  .barre { background: linear-gradient(180deg, rgba(8, 12, 26, .96), rgba(14, 20, 44, .96)); }
+  .barre::after { content: ''; position: absolute; top: 0; right: 0; bottom: 0; width: 1px; background: linear-gradient(180deg, transparent, rgba(139, 92, 246, .7), rgba(34, 211, 238, .6), transparent); }
+  .onglet-nav { transition: background .15s, color .15s, transform .15s; }
+  .onglet-nav:hover { color: #e0e7ff; transform: translateX(2px); }
+  .onglet-nav.actif { background: linear-gradient(120deg, rgba(79, 70, 229, .95), rgba(139, 92, 246, .85)); box-shadow: 0 10px 26px -10px rgba(139, 92, 246, .95), inset 0 1px 0 rgba(255,255,255,.18); }
+  .onglet-nav.actif .ico { filter: drop-shadow(0 0 6px rgba(255,255,255,.6)); }
+  .onglet-nav.actif::before { background: #a5b4fc; box-shadow: 0 0 14px #a78bfa, 0 0 4px #fff; }
+}
+
+/* Accueil : bandeau vivant (dégradé qui se déplace lentement, grille, anneau en orbite) */
+@keyframes deriver { 0% { background-position: 0% 50%; } 50% { background-position: 100% 50%; } 100% { background-position: 0% 50%; } }
+.hero { background: linear-gradient(120deg, #3b36d6, #4f46e5 25%, #7c3aed 55%, #0891b2 85%, #3b36d6); background-size: 260% 260%; animation: deriver 18s ease-in-out infinite; box-shadow: 0 24px 60px -22px rgba(99, 102, 241, .75); }
+.hero::before { content: ''; position: absolute; inset: 0; pointer-events: none; background-image: linear-gradient(rgba(255,255,255,.07) 1px, transparent 1px), linear-gradient(90deg, rgba(255,255,255,.07) 1px, transparent 1px); background-size: 32px 32px; -webkit-mask-image: linear-gradient(100deg, transparent 10%, #000 70%); mask-image: linear-gradient(100deg, transparent 10%, #000 70%); }
+.hero > * { position: relative; z-index: 1; }
+@keyframes orbite { to { transform: rotate(360deg); } }
+.anneau::before { content: ''; position: absolute; inset: -9px; border-radius: 50%; border: 1px dashed rgba(255,255,255,.35); animation: orbite 30s linear infinite; }
+.anneau::after { content: ''; position: absolute; top: -12px; left: 50%; width: 7px; height: 7px; margin-left: -3.5px; border-radius: 50%; background: #fff; box-shadow: 0 0 10px #fff, 0 0 18px #67e8f9; transform-origin: 3.5px 76px; animation: orbite 9s linear infinite; }
+@media (max-width: 700px) { .anneau::after { transform-origin: 3.5px 60px; } }
+
+/* Tuiles : icône lumineuse, chiffre en dégradé */
+.tuile .chiffre { background: linear-gradient(120deg, var(--encre), #4f46e5); -webkit-background-clip: text; background-clip: text; color: transparent; }
+.tuile-icone { box-shadow: 0 0 0 1px rgba(99,102,241,.18), 0 6px 14px -6px rgba(99,102,241,.6); }
+.tuile:hover { box-shadow: var(--halo); }
+
+/* Notes de pertinence : halo selon la note */
+.note-offre.haute { box-shadow: 0 0 16px -2px rgba(22, 163, 74, .55); }
+.note-offre.moyenne { box-shadow: 0 0 16px -2px rgba(99, 102, 241, .55); }
+
+/* Nouvelles offres : liseré lumineux qui pulse doucement */
+@keyframes pulse-liseré { 0%, 100% { box-shadow: inset 4px 0 0 #6366f1; } 50% { box-shadow: inset 4px 0 0 #22d3ee, -2px 0 14px -4px rgba(34,211,238,.6); } }
+.offre-trouvee.nouvelle { animation: pulse-liseré 3.2s ease-in-out infinite; }
+
+/* Travail en cours : barre de « scan » lumineuse */
+@keyframes scanner { from { background-position: -200px 0; } to { background-position: calc(100% + 200px) 0; } }
+#veille-progression, #etape-en-cours, .etat-import.en-cours { position: relative; overflow: hidden; border-color: rgba(99, 102, 241, .45); background: linear-gradient(90deg, rgba(99,102,241,.08), rgba(139,92,246,.08)); color: var(--encre); }
+#veille-progression::after, #etape-en-cours::after, .etat-import.en-cours::after { content: ''; position: absolute; left: 0; right: 0; bottom: 0; height: 2px; background: linear-gradient(90deg, transparent, #8b5cf6, #22d3ee, transparent) no-repeat; background-size: 200px 2px; animation: scanner 1.6s linear infinite; }
+@keyframes clignoter { 0%, 100% { opacity: 1; } 50% { opacity: .35; } }
+.occupe::before { content: ''; display: inline-block; width: 8px; height: 8px; margin-right: 8px; border-radius: 50%; background: #22d3ee; box-shadow: 0 0 10px #22d3ee; vertical-align: middle; animation: clignoter 1s ease-in-out infinite; }
+
+/* Notifications : verre sombre, liseré néon, entrée glissée */
+@keyframes glisser { from { opacity: 0; transform: translateX(24px) scale(.98); } to { opacity: 1; transform: none; } }
+.notif { background: rgba(10, 15, 30, .92); backdrop-filter: blur(12px); -webkit-backdrop-filter: blur(12px); border: 1px solid rgba(139, 92, 246, .35); box-shadow: 0 16px 40px -12px rgba(0,0,0,.5), inset 3px 0 0 #8b5cf6; animation: glisser .35s cubic-bezier(.2,.8,.2,1); }
+.notif.ok { box-shadow: 0 16px 40px -12px rgba(0,0,0,.5), inset 3px 0 0 #22c55e; border-color: rgba(34,197,94,.35); }
+.notif.erreur { box-shadow: 0 16px 40px -12px rgba(0,0,0,.5), inset 3px 0 0 #ef4444; border-color: rgba(239,68,68,.4); }
+
+/* Zone de dépôt : bordure animée au survol */
+.depot { transition: border-color .2s, background .2s, box-shadow .2s; }
+.depot:hover, .depot.survol { box-shadow: 0 0 0 4px rgba(99,102,241,.10), 0 10px 30px -14px rgba(139,92,246,.6); }
+.depot-icone { background: var(--degrade); color: #fff; box-shadow: 0 8px 20px -8px rgba(99,102,241,.8); }
+
+/* Pastilles, badges, explications */
+.aide-btn { border-color: #8b5cf6; color: #7c3aed; }
+.aide-btn:hover, .aide-btn.ouvert { background: var(--degrade); border-color: transparent; color: #fff; box-shadow: 0 0 10px rgba(139,92,246,.6); }
+.aide-texte { border-left-color: #8b5cf6; animation: monter .25s ease-out both; }
+.badge-lieu.ok { box-shadow: 0 0 10px -3px rgba(22,163,74,.6); }
+
+/* Barres de défilement fines */
+* { scrollbar-width: thin; scrollbar-color: rgba(99,102,241,.45) transparent; }
+::-webkit-scrollbar { width: 10px; height: 10px; }
+::-webkit-scrollbar-thumb { background: linear-gradient(180deg, rgba(99,102,241,.55), rgba(139,92,246,.55)); border-radius: 10px; border: 2px solid transparent; background-clip: padding-box; }
+::-webkit-scrollbar-track { background: transparent; }
+
+/* ---------- Mode sombre : néon plus marqué ---------- */
+:root[data-theme="sombre"] { --bord-neon: linear-gradient(135deg, rgba(99,102,241,.55), rgba(255,255,255,.06) 40%, rgba(34,211,238,.45)); --halo: 0 0 0 1px rgba(139, 92, 246, .35), 0 12px 34px -12px rgba(139, 92, 246, .7); }
+:root[data-theme="sombre"] body { background: radial-gradient(800px 480px at 88% -8%, rgba(99, 102, 241, .28), transparent 62%), radial-gradient(700px 460px at 6% 104%, rgba(34, 211, 238, .16), transparent 62%), radial-gradient(560px 380px at 55% 45%, rgba(139, 92, 246, .10), transparent 64%), #050813; }
+:root[data-theme="sombre"] body::before { background-image: linear-gradient(rgba(148, 163, 255, .07) 1px, transparent 1px), linear-gradient(90deg, rgba(148, 163, 255, .07) 1px, transparent 1px); }
+:root[data-theme="sombre"] .carte::after, :root[data-theme="sombre"] .tuile::after, :root[data-theme="sombre"] .cand::after, :root[data-theme="sombre"] .offre-trouvee::after { background: radial-gradient(420px circle at var(--mx, 50%) var(--my, 0%), rgba(139, 92, 246, .16), transparent 45%); }
+:root[data-theme="sombre"] .titre-vue h1 { background: linear-gradient(100deg, #f1f5ff 30%, #a5b4fc 65%, #67e8f9); -webkit-background-clip: text; background-clip: text; color: transparent; }
+:root[data-theme="sombre"] .tuile .chiffre { background: linear-gradient(120deg, #fff, #a5b4fc); -webkit-background-clip: text; background-clip: text; color: transparent; }
+:root[data-theme="sombre"] .btn.principal { background: var(--degrade-vif); background-size: 300% 100%; }
+:root[data-theme="sombre"] .onglet.actif { background: var(--degrade); }
+:root[data-theme="sombre"] .aide-btn { color: #c4b5fd; border-color: #8b5cf6; }
+:root[data-theme="sombre"] .aide-texte { background: rgba(139, 92, 246, .12); color: #e0e7ff; }
+:root[data-theme="sombre"] #veille-progression, :root[data-theme="sombre"] #etape-en-cours, :root[data-theme="sombre"] .etat-import.en-cours { color: #e0e7ff; background: linear-gradient(90deg, rgba(99,102,241,.16), rgba(139,92,246,.14)); }
+:root[data-theme="sombre"] .note-offre.haute { box-shadow: 0 0 18px -2px rgba(34, 197, 94, .6); }
+:root[data-theme="sombre"] .cand:hover, :root[data-theme="sombre"] .element:hover, :root[data-theme="sombre"] .offre-trouvee:hover { border-color: rgba(139, 92, 246, .55); }
+
+/* Finitions : bouton Assistant, centre de l'anneau, barre d'onglets du téléphone */
+.bulle-assistant { background: var(--degrade-vif) !important; background-size: 300% 100% !important; color: #fff !important; border: 1px solid rgba(255,255,255,.18) !important; box-shadow: 0 12px 30px -10px rgba(139, 92, 246, .85), inset 0 1px 0 rgba(255,255,255,.25) !important; transition: background-position .6s ease, transform .15s; }
+.bulle-assistant:hover { background-position: 100% 50% !important; transform: translateY(-2px); }
+.anneau-centre { background: linear-gradient(135deg, #4f46e5, #7c3aed 60%, #0891b2); box-shadow: inset 0 0 0 1px rgba(255,255,255,.2), 0 0 24px -4px rgba(139, 92, 246, .8); }
+@media (max-width: 700px) {
+  .barre nav { background: rgba(8, 12, 26, .94); backdrop-filter: blur(16px); -webkit-backdrop-filter: blur(16px); border-top: 1px solid rgba(139, 92, 246, .35); box-shadow: 0 -10px 30px -12px rgba(99, 102, 241, .55); }
+  .onglet-nav.actif { background: linear-gradient(160deg, rgba(79, 70, 229, .9), rgba(139, 92, 246, .8)); color: #fff; box-shadow: 0 6px 16px -6px rgba(139, 92, 246, .9); }
+  .onglet-nav.actif .ico { filter: drop-shadow(0 0 5px rgba(255,255,255,.7)); }
+}
+
+/* Moins d'animations si le système le demande */
+@media (prefers-reduced-motion: reduce) {
+  .logo, .hero, .bulle-assistant, .anneau::before, .anneau::after, .offre-trouvee.nouvelle, .occupe::before, #veille-progression::after, #etape-en-cours::after, .etat-import.en-cours::after, .aide-texte, .notif { animation: none !important; }
+  .btn.principal, .cand, .element, .offre-trouvee, .onglet-nav { transition: none; }
+}
+/* Impression : aucun effet */
+@media print { body::before, .carte::after, .tuile::after, .cand::after, .offre-trouvee::after { display: none !important; } }
