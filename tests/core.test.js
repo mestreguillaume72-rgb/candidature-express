@@ -290,11 +290,22 @@ test("contact de l'employeur lu dans l'annonce, jamais inventé", () => {
   assert.match(c.consignes[0], /Envoyez votre CV/);
   const f = Core.fusionnerContact({ email: 'invente@acme.fr', nom: 'Mme Durand', telephone: '', commentPostuler: '', lienCandidature: 'pas une url' }, texte);
   assert.equal(f.email, 'recrutement@gamma-logistique.fr', "adresse de l'IA absente du texte : refusée");
-  assert.equal(f.nom, 'Mme Durand');
+  assert.equal(f.nom, '', 'nom absent du texte de l’annonce : refusé');
   assert.equal(f.telephone, '05 55 12 34 56');
   assert.equal(f.lienCandidature, '');
   assert.equal(Core.fusionnerContact({ email: 'rh@acme.fr' }, '').email, 'rh@acme.fr', 'sans texte (lien lu par l’IA) : gardée');
   assert.equal(Core.fusionnerContact({}, 'Aucune adresse ici.').email, '');
+  const g = Core.fusionnerContact({ email: '', nom: 'M. Dupont', telephone: '01 23 45 67 89', commentPostuler: '', lienCandidature: 'https://inventé.fr/postuler' }, texte);
+  assert.equal(g.nom, '', 'nom absent du texte : refusé');
+  assert.equal(g.telephone, '05 55 12 34 56', 'téléphone de l’IA absent du texte : remplacé par celui de l’annonce');
+  assert.equal(g.lienCandidature, '');
+  assert.equal(Core.fusionnerContact({ nom: 'Mme Durand' }, 'Contact : Madame Durand, service RH. ' + 'x'.repeat(60)).nom, 'Mme Durand', 'nom présent (civilité différente) : gardé');
+  assert.equal(Core.contactsOffre('Envoyez CV à rh@societe.fr.Merci de préciser la référence.').emails[0], 'rh@societe.fr', 'mot suivant non avalé');
+  assert.equal(Core.contactsOffre('Écrire à RH@SOCIETE.FR').emails[0], 'rh@societe.fr');
+  const sansTexte = Core.fusionnerContact({ email: 'rh@acme.fr', nom: 'Mme X' }, '');
+  assert.equal(sansTexte.verifie, false);
+  const p0 = Core.normalizeProfil({ identite: { prenom: 'A', nom: 'B' } }, true);
+  assert.match(Core.messageMail(p0, { resultat: { poste: 'X', contact: sansTexte, lettre: {} } }, {}).corps, /^Madame, Monsieur,/, 'nom non vérifié : pas dans le message');
 });
 
 test('mails : comptes, message et adresses de composition', () => {

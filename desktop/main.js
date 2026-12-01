@@ -60,7 +60,10 @@ ipcMain.handle('ce:enregistrer-pdf', async (e, nom) => {
 });
 
 // ---------- Envoi par mail : documents préparés dans Documents/Candidature Express/Envois ----------
-function nomPropre(n, defaut) { return String(n || defaut).replace(/[\\/:*?"<>|\u0000-\u001f]+/g, '-').replace(/\s+/g, ' ').trim().slice(0, 90) || defaut; }
+function nomPropre(n, defaut) {
+  const v = String(n || defaut).replace(/[\\/:*?"<>|\u0000-\u001f]+/g, '-').replace(/\s+/g, ' ').trim().slice(0, 90);
+  return !v || /^\.+$/.test(v) ? defaut : v; // jamais « . » ni « .. » (sortie du dossier)
+}
 function dossierEnvoi(nom) {
   const base = TEST ? path.join(TEST, 'envois') : path.join(app.getPath('documents'), 'Candidature Express', 'Envois');
   const d = path.join(base, nomPropre(nom, 'candidature'));

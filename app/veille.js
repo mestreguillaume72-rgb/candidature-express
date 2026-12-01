@@ -412,7 +412,7 @@
     var villes = liste(r.villesExclues).filter(function (v) { return contientMot(o.lieu, v); });
     if (villes.length) raisons.push('ville exclue : ' + villes[0]);
     // Distance réelle entre la ville de l'offre et la ville choisie (base des communes sur l'appareil).
-    var geo = o.geo || lieuOffre(o, r);
+    var geo = lieuOffre(o, r); // recalculé : la ville ou le rayon ont pu changer depuis
     if (geo.statut === 'hors') raisons.push('trop loin : ' + geo.ville + ' à ' + geo.km + ' km (rayon ' + rayonKm(r) + ' km)');
     if (geo.statut === 'departement' && !geo.memeDep && geo.horsRayon) raisons.push('hors zone : ' + geo.ville);
     if (r.lieuStrict && !geo.sansCentre && (geo.statut === 'inconnu' || geo.statut === 'departement')) raisons.push('ville de l\'offre non reconnue');
@@ -471,7 +471,7 @@
     var pComp = str(o.description).length > 150 || str(o.extrait).length > 150 ? Math.round(Math.min(trouvees.length, 4) / 4 * 30) : 10;
     if (trouvees.length) raisons.push(trouvees.length + ' compétence' + (trouvees.length > 1 ? 's' : '') + ' (' + trouvees.slice(0, 3).join(', ') + ')');
     // 3) Lieu (10) et contrat (10)
-    var g = o.geo || lieuOffre(o, r);
+    var g = lieuOffre(o, r);
     var pLieu = !str(r.lieu) ? 10 : g.statut === 'dans' ? 10 : g.statut === 'hors' ? 0 : !str(o.lieu) ? 3 : contientMot(o.lieu, r.lieu) ? 10 : 4;
     if (g.statut === 'dans' && g.km !== undefined) raisons.push(g.km <= 1 ? 'dans la ville choisie' : 'à ' + g.km + ' km');
     if (str(r.lieu) && !g.sansCentre && (g.statut === 'inconnu' || g.statut === 'departement')) raisons.push('lieu à vérifier');

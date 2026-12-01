@@ -17,6 +17,10 @@
   automatiques ; Gmail, Outlook.com, Yahoo ou application par défaut). Destinataire prérempli
   si l'annonce donne une adresse. Rien n'est envoyé sans toi.
 - Explications « ? » sur les réglages et champs importants.
+- Après relecture : un nom de région (« Bretagne », « Pays de la Loire »…) ou une ville citée au
+  passage dans l'annonce ne fait jamais écarter une offre (elle passe « à vérifier ») ; communes
+  d'outre-mer ajoutées ; nom, téléphone et lien de contact donnés par l'IA vérifiés dans le texte
+  de l'annonce ; adresse mail mieux découpée ; partage sur iPhone fiabilisé.
 
 ## 1.2.0 — annonce en capture d'écran (étape 08)
 - Nouvelle offre : zone « Capture(s) d'écran de l'annonce » (choisir, glisser-déposer ou

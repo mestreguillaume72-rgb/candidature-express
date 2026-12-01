@@ -10,6 +10,19 @@
   // Marge ajoutée au rayon quand la position d'un village est estimée (pas de coordonnées exactes).
   var MARGE = { g: 0, d: 2, a: 0, p: 5, e: 8, r: 12, x: 25 };
   var PRECIS = { g: 1, d: 1, a: 1 };
+  // Régions (actuelles et anciennes) : jamais prises pour une ville ou un département.
+  var REGIONS = ['auvergne rhone alpes', 'bourgogne franche comte', 'bretagne', 'centre val de loire', 'corse', 'grand est', 'hauts de france',
+    'ile de france', 'normandie', 'nouvelle aquitaine', 'occitanie', 'pays de la loire', 'provence alpes cote d azur', 'paca', 'region parisienne',
+    'alsace', 'lorraine', 'champagne ardenne', 'picardie', 'nord pas de calais', 'aquitaine', 'limousin', 'poitou charentes', 'midi pyrenees',
+    'languedoc roussillon', 'rhone alpes', 'auvergne', 'bourgogne', 'franche comte', 'haute normandie', 'basse normandie', 'cote d azur', 'france entiere', 'toute la france']
+    .sort(function (a, b) { return b.length - a.length; });
+  // Lieux connus qui ne sont pas des communes → commune proche (position approchée).
+  var ALIAS = { 'la defense': ['Courbevoie', '92'], 'marne la vallee': ['Champs-sur-Marne', '77'], 'sophia antipolis': ['Valbonne', '06'], 'saint quentin en yvelines': ['Guyancourt', '78'], 'cergy pontoise': ['Cergy', '95'], 'aeroport roissy cdg': ['Roissy-en-France', '95'], 'roissy cdg': ['Roissy-en-France', '95'], 'orly': ['Orly', '94'], 'lyon part dieu': ['Lyon', '69'] };
+  function sansRegions(n) {
+    var t = ' ' + n + ' ';
+    REGIONS.forEach(function (r) { t = t.split(' ' + r + ' ').join(' '); });
+    return t.replace(/\s+/g, ' ').trim();
+  }
   // Communes dont le nom est aussi un mot courant : jamais reconnues dans un texte libre sans département.
   var AMBIGUS = {};
   ('nice sens tours orange vire lens bar plan mont cedex grand port bourg mer pont ham ay ars bains fontaine bois fort chateau rive moulins vienne marche sports salon salons bon bonne tour villa abbaye centre commerce gare ile parc place riviere vallee')
@@ -44,19 +57,21 @@
   function disponible() { return !!charger(); }
 
   function plusPeuplee(l) { return l.slice().sort(function (a, b) { return b.pop - a.pop; })[0]; }
-  function resultat(x, via) {
+  // faible = correspondance peu sûre (petit village ou mot courant trouvé dans un texte plus long) :
+  // elle peut confirmer qu'une offre est proche, jamais la faire écarter.
+  function resultat(x, via, faible) {
     var vraie = x.precision === 'a' ? (base.parCode[x.code] || x) : x;
-    return { code: vraie.code, nom: vraie.nom, dep: x.dep, lat: x.lat, lon: x.lon, precision: x.precision, approx: !PRECIS[x.precision], via: via, niveau: 'commune' };
+    return { code: vraie.code, nom: vraie.nom, dep: x.dep, lat: x.lat, lon: x.lon, precision: x.precision, approx: !PRECIS[x.precision], via: via, niveau: 'commune', faible: !!faible };
   }
 
   // Département indiqué : « (87) », « 87 - LIMOGES », « Haute-Vienne ».
-  function departementIndique(texte, sansNoms) {
+  function departementIndique(texte, sansNoms, texteNorme) {
     var b = charger(); if (!b) return '';
     var t = String(texte || '');
     var m = /\((\d{2,3}|2[AB])\)/i.exec(t) || /(?:^|\s)(\d{2,3}|2[AB])\s+-\s+\S/i.exec(t) || /\b(?:d[ée]partement|dpt\.?)\s*(\d{2,3}|2[AB])\b/i.exec(t);
     if (m && b.deps[m[1].toUpperCase()] !== undefined) return m[1].toUpperCase();
     if (sansNoms) return '';
-    var n = ' ' + norme(t) + ' ';
+    var n = ' ' + (texteNorme !== undefined ? texteNorme : sansRegions(norme(t))) + ' ';
     var trouve = '';
     Object.keys(b.depParNom).forEach(function (nom) { if (nom.length > trouve.length && n.indexOf(' ' + nom + ' ') >= 0) trouve = nom; });
     return trouve ? b.depParNom[trouve] : '';
@@ -69,9 +84,10 @@
     opts = opts || {};
     var b = charger(); if (!b || !texte) return null;
     var t = String(texte);
+    var n = sansRegions(norme(t));
     var depChiffre = opts.dep || departementIndique(t, true);
-    var dep = depChiffre || departementIndique(t);
-    var n = norme(t);
+    // Texte libre : seul un numéro de département compte (« Paris » ou « Vienne » dans une phrase ne suffit pas).
+    var dep = depChiffre || (opts.libre ? '' : departementIndique(t, false, n));
     var cps = t.match(/\b(\d{5})\b/g) || [];
     for (var i = 0; i < cps.length; i++) {
       var liste = b.parCp[cps[i]];
@@ -79,6 +95,13 @@
       var nommee = liste.filter(function (x) { return (' ' + n + ' ').indexOf(' ' + norme(x.nom) + ' ') >= 0; });
       return resultat(plusPeuplee(nommee.length ? nommee : liste), 'code postal');
     }
+    for (var al in ALIAS) {
+      if ((' ' + n + ' ').indexOf(' ' + al + ' ') >= 0) {
+        var ca = (b.parNom[norme(ALIAS[al][0])] || []).filter(function (x) { return x.dep === ALIAS[al][1]; })[0];
+        if (ca) { var ra = resultat(ca, 'lieu connu'); ra.approx = true; ra.precision = 'e'; return ra; }
+      }
+    }
+    if (!opts.libre && !n) return null;
     var morceaux;
     if (opts.libre) {
       // Texte libre : seulement « Ville (NN) » ou « NN - Ville ».
@@ -90,13 +113,13 @@
       var re3 = /([A-ZÀ-Ý][A-Za-zÀ-ÿ'’ -]{1,40}?)\s+-\s+(\d{2}|2[AB]|9[78]\d)(?!\d)/g, m3;
       while ((m3 = re3.exec(t))) morceaux.push({ texte: m3[1], dep: m3[2].toUpperCase() });
     } else {
-      morceaux = [{ texte: t, dep: dep }];
+      morceaux = [{ texte: n, dep: dep }];
       // Département reconnu par son nom seulement (ex. « Vienne ») : on réessaie sans lui.
       // On retire le nom du département pour ne pas le prendre pour une ville (« Haute-Vienne » ≠ Vienne).
       if (dep && !depChiffre) {
         var nomDep = norme(b.deps[dep] || '');
         if (n === nomDep && !b.parNom[n]) return { niveau: 'departement', dep: dep, nom: b.deps[dep], approx: true, via: 'département' };
-        if (n === nomDep) morceaux = [{ texte: t, dep: '' }];
+        if (n === nomDep) morceaux = [{ texte: n, dep: '' }];
         else morceaux.push({ texte: (' ' + n + ' ').replace(' ' + nomDep + ' ', ' '), dep: '' });
       }
     }
@@ -114,11 +137,15 @@
           if (d && !bonDep.length) continue;
           meilleurs = meilleurs.concat(bonDep);
         }
-        if (meilleurs.length) return resultat(plusPeuplee(meilleurs), 'nom');
+        if (meilleurs.length) {
+          var choisie = plusPeuplee(meilleurs), nc = norme(choisie.nom);
+          var faible = !d && nc !== n && (choisie.pop < 2000 || !!AMBIGUS[nc]);
+          return resultat(choisie, 'nom', faible);
+        }
       }
       if (d && !opts.libre && depChiffre) return { niveau: 'departement', dep: d, nom: b.deps[d] || d, approx: true, via: 'département' };
     }
-    if (dep && !opts.libre) return { niveau: 'departement', dep: dep, nom: b.deps[dep] || dep, approx: true, via: 'département' };
+    if (dep && !opts.libre) return { niveau: 'departement', dep: dep, nom: b.deps[dep] || dep, approx: true, via: 'département', faible: !depChiffre };
     if (opts.libre) {
       // Dernier essai : un nom de ville écrit avec une majuscule (ex. « Vendeur — Limoges »),
       // seulement pour les communes de plus de 2 000 habitants et hors mots courants.
@@ -131,11 +158,17 @@
             var cand = mots.slice(s0, s0 + lg).join(' ');
             if (AMBIGUS[cand] || IGNORES[cand] || cand.length < 3) continue;
             var l = (b.parNom[cand] || []).filter(function (x) { return x.pop >= 2000 && (!dep || x.dep === dep); });
-            if (l.length) { var x = plusPeuplee(l); if (!trouve || x.pop > trouve.pop) trouve = x; return; }
+            if (l.length) {
+              var x = plusPeuplee(l);
+              // Plusieurs villes citées : la plus proche de la ville recherchée, sinon la plus peuplée.
+              var mieux = !trouve || (opts.centre ? distanceKm(opts.centre, x) < distanceKm(opts.centre, trouve) : x.pop > trouve.pop);
+              if (mieux) trouve = x;
+              return;
+            }
           }
         }
       });
-      if (trouve) return resultat(trouve, 'nom dans le texte');
+      if (trouve) return resultat(trouve, 'nom dans le texte', true);
     }
     if (dep && opts.libre) return { niveau: 'departement', dep: dep, nom: b.deps[dep] || dep, approx: true, via: 'département' };
     return null;
@@ -163,14 +196,16 @@
   // Renvoie { statut: 'dans'|'hors'|'inconnu'|'departement', km, ville, marge }.
   function verifierLieu(offre, centre, rayon) {
     if (!centre || centre.niveau !== 'commune') return { statut: 'inconnu' };
-    var loc = localiser(offre.lieu) || localiser([offre.extrait, offre.description].join(' '), { libre: true });
+    var loc = localiser(offre.lieu) || localiser([offre.extrait, offre.description].join(' '), { libre: true, centre: centre });
     if (!loc) return { statut: 'inconnu' };
     rayon = Number(rayon) || 0;
     if (loc.niveau === 'departement') {
       var proche = distanceDepartement(centre, loc.dep);
-      return { statut: 'departement', dep: loc.dep, ville: loc.nom, memeDep: loc.dep === centre.dep, horsRayon: proche !== null && proche > rayon + 10 };
+      return { statut: 'departement', dep: loc.dep, ville: loc.nom, memeDep: loc.dep === centre.dep, horsRayon: !loc.faible && proche !== null && proche > rayon + 10 };
     }
     var km = Math.round(distanceKm(centre, loc));
+    // Correspondance peu sûre et loin : on ne l'écarte pas, on la signale « à vérifier ».
+    if (loc.faible && km > rayon + (MARGE[loc.precision] || 0)) return { statut: 'inconnu', douteux: loc.nom, km: km };
     // Rayon 0 : uniquement la ville choisie.
     if (rayon === 0) return { statut: loc.code === centre.code ? 'dans' : 'hors', km: km, ville: loc.nom, dep: loc.dep, approx: loc.approx, marge: 0 };
     var marge = MARGE[loc.precision] || 0;

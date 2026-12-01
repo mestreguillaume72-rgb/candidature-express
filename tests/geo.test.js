@@ -74,3 +74,21 @@ test('rayon normalisé (ancien champ libre)', () => {
   assert.equal(V.migrerRecherche({ rayon: '35' }).rayon, 35);
   assert.equal(V.migrerRecherche({ rayon: 'abc' }).rayon, 25);
 });
+
+test('relecture : régions, villes citées au passage, outre-mer', () => {
+  const ren = G.localiser('Rennes'), par = G.localiser('Paris'), nan = G.localiser('Nantes');
+  for (const lieu of ['Bretagne', 'Grand Est', "Provence-Alpes-Côte d'Azur", 'Auvergne-Rhône-Alpes', 'Île-de-France']) {
+    assert.notEqual(G.verifierLieu({ lieu }, ren, 25).statut, 'hors', 'région « ' + lieu + ' » : jamais écartée');
+  }
+  assert.notEqual(G.verifierLieu({ lieu: 'Pays de la Loire' }, nan, 25).statut, 'departement', 'région ≠ département de la Loire');
+  assert.equal(G.verifierLieu({ lieu: 'Rennes, Bretagne' }, ren, 25).statut, 'dans');
+  assert.equal(G.verifierLieu({ lieu: 'La Défense' }, par, 10).statut, 'dans', 'lieu connu → commune proche');
+  assert.equal(G.verifierLieu({ lieu: 'Marne-la-Vallée' }, par, 25).statut, 'dans');
+  assert.equal(G.verifierLieu({ lieu: '', extrait: 'Poste basé à Rennes. Formation à Paris pendant 2 semaines.' }, ren, 25).statut, 'dans', 'ville la plus proche retenue');
+  assert.notEqual(G.verifierLieu({ lieu: '', extrait: 'Le Groupe, fondé à Lyon en 1990, recrute.' }, ren, 25).statut, 'hors', 'ville citée au passage : à vérifier, pas écartée');
+  assert.equal(G.verifierLieu({ lieu: 'Lyon (69)' }, ren, 25).statut, 'hors', 'lieu clair et lointain : écarté');
+  assert.equal(nom('97400 Saint-Denis'), 'Saint-Denis (974)', 'code postal de La Réunion');
+  assert.equal(nom('Saint-Pierre (974)'), 'Saint-Pierre (974)');
+  assert.equal(nom('Mamoudzou'), 'Mamoudzou (976)');
+  assert.equal(G.verifierLieu({ lieu: 'Saint-Paul (974)' }, G.localiser('Saint-Pierre (974)'), 50).statut, 'dans', 'environ 42 km');
+});

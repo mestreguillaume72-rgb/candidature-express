@@ -477,7 +477,8 @@
   function contactsOffre(texte) {
     texte = String(texte || '');
     var emails = [];
-    (texte.match(/[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}/g) || []).forEach(function (e) {
+    // Extension en minuscules OU en majuscules, suivie d'une fin de mot : « rh@societe.fr.Merci » → rh@societe.fr.
+    (texte.match(/[A-Za-z0-9._%+-]+@[A-Za-z0-9-]+(?:\.[A-Za-z0-9-]+)*\.(?:[a-z]{2,6}|[A-Z]{2,6})(?![A-Za-z0-9])/g) || []).forEach(function (e) {
       e = e.replace(/\.+$/, '').toLowerCase();
       if (!EMAILS_IGNORES.test(e) && emails.indexOf(e) < 0) emails.push(e);
     });
@@ -491,22 +492,33 @@
   }
   // Contact donné par l'IA + ce que l'annonce contient vraiment. Une adresse e-mail donnée par
   // l'IA est gardée seulement si elle figure dans le texte de l'annonce (quand on l'a).
+  // Avec le texte de l'annonce, chaque information de l'IA (adresse, nom, téléphone, lien) doit y figurer.
+  // Sans texte (offre lue par l'IA sur le site), tout est gardé mais marqué « à vérifier » (verifie = false).
   function fusionnerContact(ia, texteOffre) {
     ia = ia || {};
     var lu = contactsOffre(texteOffre);
     var aTexte = str(texteOffre).length > 50;
+    var bas = sansAccentsMin(texteOffre);
+    var present = function (v) { return !aTexte || (v && bas.indexOf(sansAccentsMin(v)) >= 0); };
+    var chiffres = function (v) { return String(v || '').replace(/\D/g, ''); };
     var email = str(ia.email).toLowerCase();
-    if (email && (!/^[^\s@]+@[^\s@]+\.[a-z]{2,}$/i.test(email) || EMAILS_IGNORES.test(email) || (aTexte && str(texteOffre).toLowerCase().indexOf(email) < 0))) email = '';
+    if (email && (!/^[^\s@]+@[^\s@]+\.[a-z]{2,}$/i.test(email) || EMAILS_IGNORES.test(email) || !present(email))) email = '';
+    var nom = couper(ia.nom, 80);
+    if (nom && !present(nom.replace(/^(m\.|mme|mlle|monsieur|madame)\s+/i, ''))) nom = '';
+    var tel = str(ia.telephone);
+    if (tel && (chiffres(tel).length < 9 || (aTexte && chiffres(texteOffre).indexOf(chiffres(tel).slice(-9)) < 0))) tel = '';
+    var lien = /^https?:\/\//i.test(str(ia.lienCandidature)) && present(str(ia.lienCandidature).replace(/^https?:\/\//i, '').replace(/\/$/, '')) ? str(ia.lienCandidature) : '';
     return {
       email: email || lu.emails[0] || '',
       autresEmails: lu.emails.filter(function (e) { return e !== (email || lu.emails[0]); }),
-      nom: couper(ia.nom, 80),
-      telephone: str(ia.telephone) || lu.telephones[0] || '',
+      nom: nom,
+      telephone: tel || lu.telephones[0] || '',
       commentPostuler: couper(ia.commentPostuler, 300) || lu.consignes[0] || '',
-      lienCandidature: /^https?:\/\//i.test(str(ia.lienCandidature)) ? str(ia.lienCandidature) : '',
+      lienCandidature: lien,
       verifie: aTexte
     };
   }
+  function sansAccentsMin(t) { return String(t || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().replace(/\s+/g, ' '); }
 
   // ---------- Mails ----------
   var CLIENTS_MAIL = [
@@ -541,7 +553,8 @@
     var poste = str(r.poste) || str(cand.poste) || 'le poste proposé';
     var ref = str(r.reference);
     var objet = str(r.lettre && r.lettre.objet) || ('Candidature au poste de ' + poste + (ref ? ' (réf. ' + ref + ')' : ''));
-    var salut = r.contact && str(r.contact.nom) ? 'Bonjour ' + str(r.contact.nom) + ',' : 'Madame, Monsieur,';
+    // Le nom du recruteur n'est repris que s'il a été vérifié dans le texte de l'annonce.
+    var salut = r.contact && str(r.contact.nom) && r.contact.verifie !== false ? 'Bonjour ' + str(r.contact.nom) + ',' : 'Madame, Monsieur,';
     var signature = [nom, idt.telephone, idt.email].filter(Boolean).join('\n');
     if (options.signature) signature = str(options.signature);
     var corps;

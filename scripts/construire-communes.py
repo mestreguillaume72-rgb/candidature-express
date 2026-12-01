@@ -22,10 +22,12 @@ def norme(s):
 
 def main(chemin_communes, chemin_villes, sortie):
     com = json.load(open(chemin_communes, encoding='utf-8'))
-    gn = [c for c in json.load(open(chemin_villes, encoding='utf-8')) if c.get('country') == 'FR']
+    # France métropolitaine + outre-mer (codes pays GeoNames propres : GP, MQ, GF, RE, YT, PM, BL, MF).
+    gn = [c for c in json.load(open(chemin_villes, encoding='utf-8')) if c.get('country') in ('FR', 'GP', 'MQ', 'GF', 'RE', 'YT', 'PM', 'BL', 'MF')]
     coord = {}
+    dep_pays = {'YT': '976', 'GP': '971', 'MQ': '972', 'GF': '973', 'RE': '974', 'PM': '975', 'BL': '977', 'MF': '978'}
     for g in gn:
-        cle = (norme(g['name']), g.get('admin2') or '')
+        cle = (norme(g['name']), g.get('admin2') or dep_pays.get(g.get('country'), ''))
         coord.setdefault(cle, (float(g['lat']), float(g['lng'])))
     actuelles = [c for c in com if c['type'] == 'commune-actuelle']
     anciennes = [c for c in com if c['type'] in ('commune-deleguee', 'commune-associee')]
@@ -70,10 +72,11 @@ def main(chemin_communes, chemin_villes, sortie):
     except FileNotFoundError:
         pass
     arr = collections.defaultdict(list)
-    for c in actuelles: arr[c.get('arrondissement')].append(c['code'])
+    for c in actuelles:
+        if c.get('arrondissement'): arr[c['arrondissement']].append(c['code'])
     centres_arr = centre_groupes(arr)
     for c in actuelles:
-        if c['code'] not in pos and c.get('arrondissement') in centres_arr: pos[c['code']] = centres_arr[c['arrondissement']]; prec[c['code']] = 'r'
+        if c['code'] not in pos and c.get('arrondissement') in centres_arr: pos[c['code']] = centres_arr[c.get('arrondissement')]; prec[c['code']] = 'r'
     # Centre du département.
     dep = collections.defaultdict(list)
     for c in actuelles:

@@ -1070,12 +1070,18 @@
         if (pieces.lettrePdf) chemins.push(await Docs.pdfPourEnvoi(Docs.pageLettre(D.profil, c, D.reglages.couleur), nomDoc(c, 'Lettre'), dossier));
         if (pieces.cvWord) chemins.push(await root.CEDesktop.fichierEnvoi(nomDoc(c, 'CV') + '.docx', new Uint8Array(await (await Docs.wordCV(Core.resolveCV(D.profil, r.cv), D.reglages.couleur)).arrayBuffer()), dossier));
         if (pieces.lettreWord) chemins.push(await root.CEDesktop.fichierEnvoi(nomDoc(c, 'Lettre') + '.docx', new Uint8Array(await (await Docs.wordLettre(D.profil, c)).arrayBuffer()), dossier));
-        const lien = Core.lienComposition(client === 'apple-mail' || client === 'outlook-mac' ? 'defaut' : client, { a, objet: mail.objet, corps: mail.corps, compte: compte && compte.adresse });
+        let corpsLien = mail.corps, copie = false;
+        // Certaines messageries (Windows notamment) coupent les liens trop longs : le message est alors copié.
+        if (client === 'defaut' && encodeURIComponent(mail.corps).length > 1800) {
+          if (root.CEDesktop.copier) await root.CEDesktop.copier(mail.corps);
+          corpsLien = '(Ton message a été copié : colle-le ici avec Ctrl+V ou Cmd+V.)'; copie = true;
+        }
+        const lien = Core.lienComposition(client === 'apple-mail' || client === 'outlook-mac' ? 'defaut' : client, { a, objet: mail.objet, corps: corpsLien, compte: compte && compte.adresse });
         const res = await root.CEDesktop.ouvrirMail({ client, a, objet: mail.objet, corps: mail.corps, chemins, lien });
         if (!res || !res.ok) { notifier((res && res.erreur) || "Le mail n'a pas pu être ouvert.", 'erreur'); return; }
         c.mailOuvertLe = Core.todayISO(); sauver(true);
         if (res.piecesJointes) notifier('Ton mail est prêt dans ' + (client === 'apple-mail' ? 'Mail' : 'Outlook') + ', avec ' + chemins.length + ' pièce(s) jointe(s). Relis-le, puis clique « Envoyer » dans ta messagerie.', 'ok');
-        else notifier('Ta messagerie s\'ouvre avec le message prêt. ' + (chemins.length ? "Le dossier des pièces jointes s'est ouvert : glisse les fichiers dans le mail. " : '') + (res.avertissement ? '(Mail / Outlook indisponible : ' + res.avertissement.slice(0, 120) + ')' : ''), res.avertissement ? '' : 'ok');
+        else notifier('Ta messagerie s\'ouvre ' + (copie ? 'avec l\'objet ; ton message, trop long pour le lien, est copié : colle-le (Ctrl+V / Cmd+V). ' : 'avec le message prêt. ') + (chemins.length ? "Le dossier des pièces jointes s'est ouvert : glisse les fichiers dans le mail. " : '') + (res.avertissement ? '(Mail / Outlook indisponible : ' + res.avertissement.slice(0, 120) + ')' : ''), res.avertissement ? '' : 'ok');
         return;
       }
       // Version en ligne : fichiers Word téléchargés (le PDF passe par la fenêtre d'impression), puis la messagerie s'ouvre.
@@ -1089,14 +1095,24 @@
     } catch (e) { notifier("Le mail n'a pas pu être préparé : " + (e.message || e), 'erreur'); }
   }
   // Téléphone : partage direct des fichiers (Gmail, Outlook…) quand le navigateur le permet.
-  async function partagerMail(c) {
-    const mail = brouillonMail(c), r = c.resultat;
-    const fichiers = [
-      new File([await Docs.wordCV(Core.resolveCV(D.profil, r.cv), D.reglages.couleur)], nomDoc(c, 'CV') + '.docx', { type: 'application/vnd.openxmlformats-officedocument.wordprocessingml.document' }),
-      new File([await Docs.wordLettre(D.profil, c)], nomDoc(c, 'Lettre') + '.docx', { type: 'application/vnd.openxmlformats-officedocument.wordprocessingml.document' })
-    ];
-    try { await navigator.share({ title: mail.objet, text: (mail.a ? 'À : ' + mail.a + '\n\n' : '') + mail.corps, files: fichiers }); }
-    catch (e) { if (e && e.name !== 'AbortError') notifier('Partage impossible : ' + (e.message || e), 'erreur'); }
+  // Les fichiers sont préparés dès l'affichage : au clic, le partage part tout de suite
+  // (Safari sur iPhone refuse un partage lancé après une attente).
+  async function preparerPartage(c) {
+    const r = c.resultat, type = 'application/vnd.openxmlformats-officedocument.wordprocessingml.document';
+    etat.partagePret = null;
+    try {
+      const fichiers = [
+        new File([await Docs.wordCV(Core.resolveCV(D.profil, r.cv), D.reglages.couleur)], nomDoc(c, 'CV') + '.docx', { type }),
+        new File([await Docs.wordLettre(D.profil, c)], nomDoc(c, 'Lettre') + '.docx', { type })
+      ];
+      etat.partagePret = { id: c.id, fichiers };
+    } catch (e) { /* le bouton dira de réessayer */ }
+  }
+  function partagerMail(c) {
+    const mail = brouillonMail(c);
+    if (!etat.partagePret || etat.partagePret.id !== c.id) { notifier('Préparation des fichiers… réessaie dans une seconde.', ''); preparerPartage(c); return; }
+    navigator.share({ title: mail.objet, text: (mail.a ? 'À : ' + mail.a + '\n\n' : '') + mail.corps, files: etat.partagePret.fichiers })
+      .catch((e) => { if (e && e.name !== 'AbortError') notifier('Partage impossible : ' + (e.message || e), 'erreur'); });
   }
 
   function vueEnvoi(main, c) {
@@ -1116,6 +1132,7 @@
 
     // 1) Comment postuler (d'après l'annonce)
     const etapes = [];
+    if ((contact.email || contact.nom || contact.telephone) && contact.verifie === false) etapes.push(h('li', { class: 'a-verifier' }, "⚠ Ces coordonnées ont été lues par l'IA directement sur le site de l'annonce : vérifie-les sur l'annonce avant d'écrire."));
     if (contact.email) etapes.push(h('li', null, "L'annonce donne une adresse mail : ", h('b', null, contact.email), '. Envoie ton CV et ta lettre par mail avec « Contacter par mail » ci-dessous.'));
     if (contact.commentPostuler) etapes.push(h('li', null, "Ce que dit l'annonce : « ", h('i', null, contact.commentPostuler), ' »'));
     if (contact.nom) etapes.push(h('li', null, 'Personne à contacter : ', h('b', null, contact.nom), ' (son nom est repris dans le message).'));
@@ -1123,7 +1140,7 @@
     if (contact.lienCandidature) etapes.push(h('li', null, 'Formulaire de candidature : ', h('a', { href: contact.lienCandidature, target: '_blank', rel: 'noopener' }, contact.lienCandidature)));
     if (!contact.email) etapes.push(h('li', null, lienOffre ? "Pas d'adresse mail dans l'annonce : postule sur le site. Ouvre l'annonce, clique « Postuler » (ou « Candidater ») et joins ton CV et ta lettre en PDF." : "Pas d'adresse mail ni de lien d'annonce enregistré : postule là où tu as trouvé l'offre.", lienOffre ? ' Tu peux aussi écrire directement à l\'entreprise si tu connais son adresse.' : ''));
     if (contact.email && lienOffre) etapes.push(h('li', null, "Tu peux aussi postuler directement sur le site de l'annonce."));
-    main.appendChild(carte(['Comment postuler', "Ce que l'application a trouvé dans l'annonce pour contacter l'employeur (adresse mail, téléphone, consignes). Rien n'est inventé : une adresse n'apparaît que si elle est écrite dans l'annonce. Vérifie toujours sur l'annonce elle-même."],
+    main.appendChild(carte(['Comment postuler', "Ce que l'application a trouvé dans l'annonce pour contacter l'employeur (adresse mail, téléphone, consignes). Rien n'est inventé : quand le texte de l'annonce est connu, une adresse, un nom ou un téléphone n'apparaît que s'il y est écrit. Si l'IA a lu l'annonce directement sur le site, c'est signalé « à vérifier »."],
       h('ol', { class: 'etapes', id: 'comment-postuler' }, etapes),
       h('div', { class: 'ligne' },
         lienOffre ? h('a', { class: 'btn principal', href: lienOffre, target: '_blank', rel: 'noopener', id: 'ouvrir-offre' }, "Ouvrir l'annonce ↗") : h('span', { class: 'petit' }, "Aucun lien d'annonce enregistré."),
@@ -1145,6 +1162,9 @@
     zoneCorps.oninput = () => { mail.corps = zoneCorps.value; sauver(); };
     const refaire = (mode) => { mail.mode = mode; const m = Core.messageMail(D.profil, c, { mode, signature: compte && compte.signature }); mail.objet = m.objet; mail.corps = m.corps; sauver(true); rendre(); };
     const pj = (cle, texte) => caseACocher(texte, mail.pieces, cle, () => sauver(), null, 'mail-pj-' + cle);
+    let peutPartager = false;
+    try { peutPartager = !root.CEDesktop && !!navigator.canShare && navigator.canShare({ files: [new File(['x'], 'x.docx', { type: 'application/vnd.openxmlformats-officedocument.wordprocessingml.document' })] }); } catch (e) { peutPartager = false; }
+    if (peutPartager && (!etat.partagePret || etat.partagePret.id !== c.id)) preparerPartage(c);
     main.appendChild(carte(['Contacter par mail', "Prépare un mail à l'employeur avec ton CV et ta lettre. L'application ouvre ta messagerie avec tout rempli ; c'est toi qui relis et qui cliques « Envoyer ». Ajoute tes adresses mail dans Réglages → Mes adresses mail pour choisir l'expéditeur."],
       h('div', { class: 'grille' },
         h('label', { class: 'champ', for: 'mail-compte' }, etiquette('Envoyer depuis', "L'adresse et la messagerie avec lesquelles le mail s'ouvre. Sur Mac, avec « Mail (Apple) » ou « Outlook (application Mac) », le CV et la lettre sont joints automatiquement. Avec Gmail, Outlook.com, Yahoo ou l'application par défaut, le dossier des fichiers s'ouvre et tu les glisses dans le mail."), selCompte),
@@ -1158,7 +1178,7 @@
         : "Version en ligne : ta messagerie s'ouvre avec le message ; ton CV et ta lettre sont téléchargés (Word) pour que tu les ajoutes en pièces jointes."),
       h('div', { class: 'ligne' },
         bouton('Contacter par mail', () => ouvrirMail(c), { classe: 'principal', id: 'mail-ouvrir' }),
-        !root.CEDesktop && navigator.canShare && navigator.canShare({ files: [new File(['x'], 'x.docx', { type: 'application/vnd.openxmlformats-officedocument.wordprocessingml.document' })] }) ? bouton('Partager (téléphone)', () => partagerMail(c), { id: 'mail-partager', titre: 'Ouvre le menu de partage : Gmail, Outlook… avec le CV et la lettre joints' }) : null,
+        peutPartager ? bouton('Partager (téléphone)', () => partagerMail(c), { id: 'mail-partager', titre: 'Ouvre le menu de partage : Gmail, Outlook… avec le CV et la lettre joints' }) : null,
         c.mailOuvertLe ? h('span', { class: 'petit' }, 'Mail préparé le ' + Core.dateCourte(c.mailOuvertLe)) : null)));
 
     // 3) Télécharger
@@ -1425,7 +1445,9 @@
 
   // Ville de l'offre vérifiée avec la base des communes (distance réelle).
   function badgeLieu(o) {
-    const g = o.geo;
+    // Recalculé avec la recherche actuelle (ville ou rayon modifiés depuis la découverte de l'offre).
+    const rech = D.veille.recherches.find(x => x.id === o.rechercheId);
+    const g = rech ? V.lieuOffre(o, rech) : o.geo;
     if (!g || g.sansCentre) return null;
     if (g.statut === 'dans') return h('div', { class: 'badge-lieu ok', title: g.approx ? "Distance estimée (petite commune : position approchée)" : 'Distance entre les centres des deux villes' }, '📍 ' + g.ville + (g.km > 1 ? ' — ' + (g.approx ? 'environ ' : '') + g.km + ' km de ta ville' : ' — ta ville'));
     if (g.statut === 'hors') return h('div', { class: 'badge-lieu ko' }, '📍 ' + g.ville + ' — ' + g.km + ' km : hors de ton rayon');
