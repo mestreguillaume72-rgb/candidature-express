@@ -1738,6 +1738,25 @@
     return bloc;
   }
 
+  // Lumière qui suit la souris sur les cartes (effet visuel, une mise à jour par image au plus).
+  (() => {
+    let cible = null, x = 0, y = 0, prevu = false;
+    document.addEventListener('pointermove', (e) => {
+      const el = e.target && e.target.closest ? e.target.closest('.carte, .tuile, .cand, .offre-trouvee') : null;
+      if (!el) return;
+      cible = el; x = e.clientX; y = e.clientY;
+      if (prevu) return;
+      prevu = true;
+      requestAnimationFrame(() => {
+        prevu = false;
+        if (!cible) return;
+        const r = cible.getBoundingClientRect();
+        cible.style.setProperty('--mx', Math.round(x - r.left) + 'px');
+        cible.style.setProperty('--my', Math.round(y - r.top) + 'px');
+      });
+    }, { passive: true });
+  })();
+
   // Recherche automatique : au démarrage puis toutes les 30 minutes (une seule fois par jour).
   function veilleAutomatique() {
     try { if (V.rechercheDue(D.veille) && moyensVeille().possible) lancerVeille(false); } catch (e) { /* on réessaiera */ }
