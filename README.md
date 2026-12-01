@@ -64,6 +64,10 @@ Onglet **Nouvelles offres**. Trois façons de chercher, combinables :
 
 **Toutes les pages** : le logiciel lit les pages de résultats une par une jusqu'à la dernière (arrêt automatique), jusqu'à 100 pages par site. Sans intitulé, il cherche quand même, sur tes critères seuls (lieu, contrat, date…).
 
+**Lieu vérifié** : la ville de chaque offre est retrouvée dans la liste des communes de France (sur l'appareil) ; les offres hors de ton rayon sont écartées et la distance est affichée.
+
+**Postuler** : l'onglet « Postuler et envoyer » indique comment postuler d'après l'annonce et prépare un mail à l'employeur avec ton CV et ta lettre (pièces jointes automatiques avec Mail ou Outlook sur Mac).
+
 **Automatique** : le logiciel peut s'ouvrir au démarrage de l'ordinateur et chercher une fois par jour. La version web cherche quand tu l'ouvres.
 
 ## Sites d'offres pris en charge
@@ -108,6 +112,7 @@ Le dépôt ne contient aucune donnée personnelle ni clé : tes CV et ta clé re
 - La version Word du CV est plus simple que le PDF et peut dépasser légèrement une page.
 
 ## Pour les développeurs
+- Villes : `app/vendor/communes.js`, généré par `scripts/construire-communes.py` à partir du découpage administratif Etalab (Licence Ouverte) et des coordonnées [GeoNames](https://www.geonames.org) (CC-BY 4.0). Les petites communes sans coordonnées sont placées de façon approchée (code postal voisin, puis intercommunalité).
 - HTML + JavaScript sans étape de construction ; bibliothèques dans `app/vendor/` (SDK Anthropic Apache-2.0, pdf.js Apache-2.0, mammoth BSD-2, docx MIT, Tesseract.js et données françaises Apache-2.0 dans `app/vendor/ocr/`, police Inter OFL-1.1 dans `app/vendor/polices/`).
 - Vérifications : `bash scripts/verifier.sh` (tests unitaires, contrôle de secrets, test navigateur si Playwright est présent, test du logiciel si Electron est installé dans `desktop/`).
 - Logiciel : `desktop/` (Electron **43**, dernière version compatible macOS 12 — ne pas monter à 44+ sans abandonner Monterey). Fabriqué par GitHub Actions (`.github/workflows/logiciel.yml`) sur macOS et Windows ; publication d'une Release à chaque mise à jour de `main`.

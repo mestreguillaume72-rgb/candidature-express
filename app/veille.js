@@ -6,6 +6,7 @@
 (function (root) {
   'use strict';
   var Core = root.CECore || (typeof require !== 'undefined' ? require('./core.js') : null);
+  var Geo = root.CEGeo || (typeof require !== 'undefined' ? require('./geo.js') : null);
 
   function str(v) { return typeof v === 'string' ? v.trim() : (typeof v === 'number' ? String(v) : ''); }
   function enc(v) { return encodeURIComponent(str(v)); }
@@ -13,6 +14,21 @@
   function sansAccents(t) { return String(t || '').normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase(); }
   var MOTS_VIDES = { de: 1, du: 1, des: 1, la: 1, le: 1, les: 1, et: 1, en: 1, un: 1, une: 1, pour: 1, avec: 1, sur: 1, au: 1, aux: 1, a: 1, h: 1, f: 1, hf: 1, 'h/f': 1, 'f/h': 1, cdi: 1, cdd: 1, poste: 1, emploi: 1, offre: 1, ou: 1, par: 1, dans: 1, temps: 1, plein: 1 };
   function mots(t) { return sansAccents(t).split(/[^a-z0-9+#]+/).filter(function (m) { return m.length >= 2 && !MOTS_VIDES[m]; }); }
+  // Rayon en km (0 = uniquement la ville choisie).
+  function rayonKm(r) { var n = Number(r && r.rayon); return r && (r.rayon === 0 || r.rayon === '0') ? 0 : (n > 0 ? n : 25); }
+  // Ville choisie dans la recherche, reconnue dans la base des communes (ou null).
+  function centreRecherche(r) {
+    if (!Geo || !str(r.lieu)) return null;
+    var dep = str(r.departement).replace(/[^0-9AB]/gi, '').toUpperCase();
+    var c = Geo.localiser(str(r.lieu) + (dep ? ' (' + dep + ')' : ''));
+    return c && c.niveau === 'commune' ? c : null;
+  }
+  // Lieu d'une offre par rapport à la recherche : { statut: 'dans'|'hors'|'inconnu'|'departement', km, ville… }.
+  function lieuOffre(o, r) {
+    var c = centreRecherche(r);
+    if (!c) return { statut: 'inconnu', sansCentre: true };
+    return Geo.verifierLieu(o, c, rayonKm(r));
+  }
   function contientMot(texte, mot) {
     var t = ' ' + sansAccents(texte).replace(/[^a-z0-9+#]+/g, ' ') + ' ';
     var m = ' ' + sansAccents(mot).replace(/[^a-z0-9+#]+/g, ' ').trim() + ' ';
@@ -47,7 +63,7 @@
   var SITES_RECHERCHE = [
     { id: 'indeed', nom: 'Indeed', sure: true, url: function (r, q) {
       var jt = { cdi: 'permanent', cdd: 'contract', interim: 'temporary', stage: 'internship', alternance: 'apprenticeship' };
-      var u = 'https://fr.indeed.com/jobs?q=' + enc(q) + '&l=' + enc(r.lieu) + '&radius=' + (Number(r.rayon) || 25) + '&fromage=' + (Number(r.jours) || 1) + '&sort=date';
+      var u = 'https://fr.indeed.com/jobs?q=' + enc(q) + '&l=' + enc(r.lieu) + '&radius=' + rayonKm(r) + '&fromage=' + (Number(r.jours) || 1) + '&sort=date';
       if (r.contrats && r.contrats.length === 1 && jt[r.contrats[0]]) u += '&jt=' + jt[r.contrats[0]];
       return u;
     } },
@@ -55,11 +71,14 @@
       var jt = { cdi: 'F', cdd: 'C', interim: 'T', stage: 'I' };
       var types = (r.contrats || []).map(function (c) { return jt[c]; }).filter(Boolean);
       var tt = { partiel: '3', complet: '2' }[r.teletravail];
-      return 'https://www.linkedin.com/jobs/search/?keywords=' + enc(q) + '&location=' + enc(r.lieu || 'France') + '&f_TPR=r' + ((Number(r.jours) || 1) * 86400) + '&sortBy=DD' + (types.length ? '&f_JT=' + types.join('%2C') : '') + (tt ? '&f_WT=' + tt : '');
+      return 'https://www.linkedin.com/jobs/search/?keywords=' + enc(q) + '&location=' + enc(r.lieu || 'France') + (str(r.lieu) ? '&distance=' + Math.max(0, Math.round(rayonKm(r) / 1.609)) : '') + '&f_TPR=r' + ((Number(r.jours) || 1) * 86400) + '&sortBy=DD' + (types.length ? '&f_JT=' + types.join('%2C') : '') + (tt ? '&f_WT=' + tt : '');
     } },
     { id: 'francetravail', nom: 'France Travail (site)', sure: false, url: function (r, q) {
       var dep = str(r.departement).replace(/[^0-9AB]/gi, '');
-      return 'https://candidat.francetravail.fr/offres/recherche?motsCles=' + enc(q) + (dep ? '&lieux=' + dep + 'D&rayon=' + (Number(r.rayon) || 10) : '') + '&offresPartenaires=true&tri=1';
+      var c = centreRecherche(r);
+      // Ville reconnue : code INSEE de la commune + rayon (plus précis que le département).
+      var lieux = c ? '&lieux=' + c.code + '&rayon=' + rayonKm(r) : dep ? '&lieux=' + dep + 'D' : '';
+      return 'https://candidat.francetravail.fr/offres/recherche?motsCles=' + enc(q) + lieux + '&offresPartenaires=true&tri=1';
     } },
     { id: 'hellowork', nom: 'HelloWork', sure: false, url: function (r, q) { return 'https://www.hellowork.com/fr-fr/emploi/recherche.html?k=' + enc(q) + '&l=' + enc(r.lieu); } },
     { id: 'wttj', nom: 'Welcome to the Jungle', sure: false, url: function (r, q) { return 'https://www.welcometothejungle.com/fr/jobs?query=' + enc(q) + (str(r.lieu) ? '&aroundQuery=' + enc(r.lieu) : ''); } },
@@ -75,7 +94,7 @@
     return {
       id: Core.uid('rech'), nom: '', active: true,
       intitules: [], motsObligatoires: '', exclure: '', niveau: 'indifferent', experienceMax: '', diplomeMax: '',
-      lieu: '', departement: '', rayon: 25, villesExclues: '', teletravail: 'indifferent', sansPermis: false,
+      lieu: '', departement: '', rayon: 25, lieuStrict: false, villesExclues: '', teletravail: 'indifferent', sansPermis: false,
       contrats: [], dureeMinCDD: '', tempsTravail: 'indifferent', horairesExclus: [],
       salaireMin: '', periodeSalaire: 'mois', masquerSansSalaire: false,
       exclureInterim: false, exclureCabinets: false, handicap: false, masquerSansDescription: false,
@@ -87,7 +106,7 @@
     return {
       recherches: [], offres: [], auto: true, ia: false, iaNotes: false,
       seuil: 40, tri: 'note', entreprisesExclues: '', entreprisesFavorites: '', cacherDejaPostule: false,
-      filtresRefuses: [], sitesPerso: [], pagesMax: PAGES_MAX, derniereRecherche: '', dernierBilan: '', resumeDuJour: null
+      filtresRefuses: [], sitesPerso: [], profilsRecherche: [], pagesMax: PAGES_MAX, derniereRecherche: '', dernierBilan: '', resumeDuJour: null
     };
   }
 
@@ -97,6 +116,8 @@
     delete n.motsCles;
     n.intitules = liste(n.intitules).slice(0, 8);
     ['contrats', 'sites', 'api', 'urlsPerso', 'horairesExclus'].forEach(function (k) { if (!Array.isArray(n[k])) n[k] = liste(n[k]); });
+    n.rayon = rayonKm(n);
+    n.lieuStrict = !!n.lieuStrict;
     return n;
   }
 
@@ -112,6 +133,9 @@
     out.filtresRefuses = Array.isArray(v.filtresRefuses) ? v.filtresRefuses : [];
     out.pagesMax = Math.max(1, Math.min(PAGES_MAX, Number(v.pagesMax) || PAGES_MAX));
     delete out.pagesParSite;
+    out.profilsRecherche = (Array.isArray(v.profilsRecherche) ? v.profilsRecherche : []).filter(function (x) { return x && x.recherche; }).map(function (x) {
+      return { id: x.id || Core.uid('prof'), nom: str(x.nom) || 'Profil de recherche', enregistreLe: str(x.enregistreLe), recherche: migrerRecherche(x.recherche) };
+    });
     out.sitesPerso = (Array.isArray(v.sitesPerso) ? v.sitesPerso : []).filter(function (x) { return x && /^https?:\/\//i.test(str(x.url)); });
     return out;
   }
@@ -174,6 +198,35 @@
 
   // Première page de chaque site ; « paginable » = les pages suivantes peuvent être lues
   // (avec pageSuivante) jusqu'à ce qu'elles n'apportent plus d'offre.
+  // ---------- Profils de recherche enregistrés (réutilisables) ----------
+  function resumeRecherche(r) {
+    var bouts = [liste(r.intitules).join(', ') || 'tous métiers'];
+    if (str(r.lieu)) bouts.push(str(r.lieu) + (rayonKm(r) ? ' + ' + rayonKm(r) + ' km' : ' (ville seule)'));
+    if ((r.contrats || []).length) bouts.push(r.contrats.map(function (c) { return (CONTRATS.filter(function (x) { return x.id === c; })[0] || { nom: c }).nom; }).join(', '));
+    if (salaireAnnuelDemande(r)) bouts.push('≥ ' + str(r.salaireMin) + ' € / ' + (r.periodeSalaire || 'mois'));
+    return bouts.join(' · ');
+  }
+  // Enregistre une copie de la recherche (un profil du même nom est remplacé).
+  function enregistrerProfilRecherche(veille, r, nom, aujourdhui) {
+    nom = str(nom) || str(r.nom) || liste(r.intitules).slice(0, 2).join(', ') || 'Profil de recherche';
+    var copie = migrerRecherche(JSON.parse(JSON.stringify(r)));
+    delete copie.id;
+    var deja = veille.profilsRecherche.filter(function (x) { return x.nom.toLowerCase() === nom.toLowerCase(); })[0];
+    if (deja) { deja.recherche = copie; deja.enregistreLe = aujourdhui || Core.todayISO(); return { profil: deja, remplace: true }; }
+    var p = { id: Core.uid('prof'), nom: nom.slice(0, 80), enregistreLe: aujourdhui || Core.todayISO(), recherche: copie };
+    veille.profilsRecherche.push(p);
+    return { profil: p, remplace: false };
+  }
+  // Crée une nouvelle recherche active à partir d'un profil enregistré.
+  function utiliserProfilRecherche(veille, id) {
+    var p = veille.profilsRecherche.filter(function (x) { return x.id === id; })[0];
+    if (!p) return null;
+    var r = migrerRecherche(JSON.parse(JSON.stringify(p.recherche)));
+    r.id = Core.uid('rech'); r.active = true; r.nom = p.nom;
+    veille.recherches.push(r);
+    return r;
+  }
+
   function adressesRecherche(r) {
     var out = [];
     var intit = intitulesEffectifs(r), intitules = intit.liste;
@@ -193,7 +246,7 @@
   function requeteAdzuna(r, q, ids, page) {
     var p = ['app_id=' + enc(ids.id), 'app_key=' + enc(ids.cle), 'results_per_page=50', 'sort_by=date', 'max_days_old=' + (Number(r.jours) || 1), 'content-type=application/json'];
     if (str(q)) p.push('what=' + enc(q));
-    if (str(r.lieu)) { p.push('where=' + enc(r.lieu)); p.push('distance=' + (Number(r.rayon) || 25)); }
+    if (str(r.lieu)) { p.push('where=' + enc(r.lieu)); p.push('distance=' + Math.max(1, rayonKm(r))); }
     var exclus = liste(r.exclure).filter(function (m) { return !/\s/.test(m); });
     if (exclus.length) p.push('what_exclude=' + enc(exclus.join(' ')));
     if (r.tempsTravail === 'plein') p.push('full_time=1');
@@ -212,7 +265,9 @@
     var p = ['range=' + debut + '-' + (debut + 149), 'sort=1'];
     if (str(q)) p.unshift('motsCles=' + enc(q));
     var dep = str(r.departement).replace(/[^0-9AB]/gi, '');
-    if (dep) p.push('departement=' + dep);
+    var c = centreRecherche(r);
+    if (c) { p.push('commune=' + c.code); p.push('distance=' + rayonKm(r)); }
+    else if (dep) p.push('departement=' + dep);
     var tc = r.contrats.map(function (c) { return types[c]; }).filter(Boolean);
     if (tc.length) p.push('typeContrat=' + tc.join(','));
     var jours = Number(r.jours) || 1;
@@ -356,6 +411,11 @@
     if (r.exclureCabinets && (CABINETS.some(function (a) { return ent && (' ' + ent + ' ').indexOf(' ' + a + ' ') >= 0; }) || /cabinet de recrutement|pour le compte de notre client|notre client,? (un|une|leader)/i.test(sansAccents(texte)))) raisons.push('cabinet de recrutement');
     var villes = liste(r.villesExclues).filter(function (v) { return contientMot(o.lieu, v); });
     if (villes.length) raisons.push('ville exclue : ' + villes[0]);
+    // Distance réelle entre la ville de l'offre et la ville choisie (base des communes sur l'appareil).
+    var geo = lieuOffre(o, r); // recalculé : la ville ou le rayon ont pu changer depuis
+    if (geo.statut === 'hors') raisons.push('trop loin : ' + geo.ville + ' à ' + geo.km + ' km (rayon ' + rayonKm(r) + ' km)');
+    if (geo.statut === 'departement' && !geo.memeDep && geo.horsRayon) raisons.push('hors zone : ' + geo.ville);
+    if (r.lieuStrict && !geo.sansCentre && (geo.statut === 'inconnu' || geo.statut === 'departement')) raisons.push('ville de l\'offre non reconnue');
     if (r.contrats && r.contrats.length) {
       var detectes = CONTRATS.filter(function (c) { return c.motifs.some(function (m) { return m.test(titre + ' ' + str(o.contrat) + ' ' + str(o.extrait)); }); }).map(function (c) { return c.id; });
       if (detectes.length && !detectes.some(function (c) { return r.contrats.indexOf(c) >= 0; })) raisons.push('contrat non souhaité');
@@ -411,7 +471,10 @@
     var pComp = str(o.description).length > 150 || str(o.extrait).length > 150 ? Math.round(Math.min(trouvees.length, 4) / 4 * 30) : 10;
     if (trouvees.length) raisons.push(trouvees.length + ' compétence' + (trouvees.length > 1 ? 's' : '') + ' (' + trouvees.slice(0, 3).join(', ') + ')');
     // 3) Lieu (10) et contrat (10)
-    var pLieu = !str(r.lieu) ? 10 : !str(o.lieu) ? 5 : contientMot(o.lieu, r.lieu) ? 10 : 4;
+    var g = lieuOffre(o, r);
+    var pLieu = !str(r.lieu) ? 10 : g.statut === 'dans' ? 10 : g.statut === 'hors' ? 0 : !str(o.lieu) ? 3 : contientMot(o.lieu, r.lieu) ? 10 : 4;
+    if (g.statut === 'dans' && g.km !== undefined) raisons.push(g.km <= 1 ? 'dans la ville choisie' : 'à ' + g.km + ' km');
+    if (str(r.lieu) && !g.sansCentre && (g.statut === 'inconnu' || g.statut === 'departement')) raisons.push('lieu à vérifier');
     var detectes = CONTRATS.filter(function (c) { return c.motifs.some(function (m) { return m.test(titre + ' ' + str(o.contrat) + ' ' + str(o.extrait)); }); }).map(function (c) { return c.id; });
     var pContrat = !(r.contrats || []).length ? 10 : !detectes.length ? 5 : detectes.some(function (c) { return r.contrats.indexOf(c) >= 0; }) ? 10 : 0;
     // 4) Bonus
@@ -498,6 +561,7 @@
         contrat: str(t.contrat).slice(0, 60), tempsTravail: str(t.tempsTravail).slice(0, 60), salaire: str(t.salaire).slice(0, 120),
         salaireAnnuel: Number(t.salaireAnnuel) || 0, experience: str(t.experience).slice(0, 80), permisExige: !!t.permisExige, date: str(t.date).slice(0, 10)
       };
+      o.geo = lieuOffre(o, r);
       if (raisonsExclusion(o, r, ctx).length) { ecartees++; parCle[cle] = { exclue: true }; return; }
       var emp = empreinteOffre(o);
       if (emp && parEmpreinte[emp]) {
@@ -629,7 +693,7 @@
       "Trouve des offres d'emploi récentes en France avec l'outil web_search, puis vérifie-les avec web_fetch si besoin.",
       'Date du jour : ' + (aujourdhui || Core.todayISO()) + '. Offres publiées depuis ' + (Number(r.jours) || 1) + ' jour(s) au plus si possible (sinon les plus récentes).',
       liste(r.intitules).length ? 'Intitulés recherchés (un seul suffit) : ' + liste(r.intitules).join(' ; ') : 'Aucun intitulé précisé : toutes les offres qui respectent les critères ci-dessous, tous métiers confondus.',
-      str(r.lieu) ? 'Lieu : ' + str(r.lieu) + ' (rayon ' + (Number(r.rayon) || 25) + ' km)' : 'Lieu : toute la France',
+      str(r.lieu) ? 'Lieu : ' + str(r.lieu) + (rayonKm(r) ? ' (rayon ' + rayonKm(r) + ' km, à respecter strictement)' : ' (uniquement dans cette ville)') : 'Lieu : toute la France',
       contrats.length ? 'Contrat : ' + contrats.join(' ou ') : '',
       str(r.exclure) ? 'À exclure : ' + str(r.exclure) : '',
       salaireAnnuelDemande(r) ? 'Salaire minimum : ' + salaireAnnuelDemande(r) + ' € brut par an' : '',
@@ -671,7 +735,7 @@
     SCHEMA_OFFRES: SCHEMA_OFFRES, SCHEMA_NOTES: SCHEMA_NOTES, FT_JETON: FT_JETON, FT_SCOPE: FT_SCOPE,
     nouvelleRecherche: nouvelleRecherche, defautVeille: defautVeille, migrerVeille: migrerVeille, migrerRecherche: migrerRecherche, rechercheDepuisProfil: rechercheDepuisProfil,
     adressesRecherche: adressesRecherche, requeteAdzuna: requeteAdzuna, requeteFranceTravail: requeteFranceTravail, depuisAdzuna: depuisAdzuna, depuisFranceTravail: depuisFranceTravail,
-    estLienOffre: estLienOffre, ajouterSitePerso: ajouterSitePerso, intitulesEffectifs: intitulesEffectifs, postesDuProfil: postesDuProfil, pageSuivante: pageSuivante, PAGES_MAX: PAGES_MAX, adresseResultatsDouteuse: adresseResultatsDouteuse, liensOffresLarges: liensOffresLarges, SCHEMA_TRI_LIENS: SCHEMA_TRI_LIENS, buildPromptTriLiens: buildPromptTriLiens, offresDepuisTriIA: offresDepuisTriIA, cleOffre: cleOffre, empreinteOffre: empreinteOffre, salaireAnnuelDemande: salaireAnnuelDemande, salaireAnnuelOffre: salaireAnnuelOffre,
+    estLienOffre: estLienOffre, ajouterSitePerso: ajouterSitePerso, intitulesEffectifs: intitulesEffectifs, rayonKm: rayonKm, resumeRecherche: resumeRecherche, enregistrerProfilRecherche: enregistrerProfilRecherche, utiliserProfilRecherche: utiliserProfilRecherche, centreRecherche: centreRecherche, lieuOffre: lieuOffre, postesDuProfil: postesDuProfil, pageSuivante: pageSuivante, PAGES_MAX: PAGES_MAX, adresseResultatsDouteuse: adresseResultatsDouteuse, liensOffresLarges: liensOffresLarges, SCHEMA_TRI_LIENS: SCHEMA_TRI_LIENS, buildPromptTriLiens: buildPromptTriLiens, offresDepuisTriIA: offresDepuisTriIA, cleOffre: cleOffre, empreinteOffre: empreinteOffre, salaireAnnuelDemande: salaireAnnuelDemande, salaireAnnuelOffre: salaireAnnuelOffre,
     anneesExperience: anneesExperience, raisonsExclusion: raisonsExclusion, notePertinence: notePertinence, dejaPostule: dejaPostule,
     fusionnerOffres: fusionnerOffres, noteAffichee: noteAffichee, estPertinente: estPertinente, trierOffres: trierOffres, rechercheDue: rechercheDue,
     suggestionsFiltres: suggestionsFiltres, appliquerSuggestion: appliquerSuggestion, resumeDuJour: resumeDuJour,

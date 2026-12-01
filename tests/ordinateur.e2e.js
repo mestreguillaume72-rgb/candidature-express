@@ -218,6 +218,36 @@ const SITE = 'http://127.0.0.1:' + PORT + '/tests/fixtures/';
   assert.equal(appli.windows().length, 1, 'les liens externes partent dans le navigateur habituel');
   await page.screenshot({ path: path.join(__dirname, 'captures', '6-ordinateur.png') });
 
+  // Contacter par mail : CV et lettre préparés en PDF dans le dossier d'envoi, messagerie ouverte
+  await page.evaluate(() => { const D = CEApp.donnees(); D.reglages.mails = [{ id: 'm1', adresse: 'camille@orange.fr', client: 'defaut', signature: '' }]; D.reglages.mailParDefaut = 'm1'; CEApp.rendre(); });
+  await page.click('#nav-candidatures');
+  await page.locator('#liste-cand .cand', { hasText: 'ACME' }).locator('button:has-text("Postuler")').click();
+  await page.waitForSelector('#mail-ouvrir');
+  await page.fill('#mail-a', 'rh@acme-services.fr');
+  await page.check('#mail-pj-cvWord');
+  await page.click('#mail-ouvrir');
+  const fichierMail = path.join(dossier, 'dernier-mail.json');
+  for (let i = 0; i < 50 && !fs.existsSync(fichierMail); i++) await new Promise(r => setTimeout(r, 200));
+  const mail = JSON.parse(fs.readFileSync(fichierMail, 'utf8'));
+  assert.equal(mail.client, 'defaut');
+  assert.equal(mail.a, 'rh@acme-services.fr');
+  assert.match(mail.lien, /^mailto:rh@acme-services\.fr\?subject=/);
+  assert.equal(mail.chemins.length, 3, 'CV PDF + lettre PDF + CV Word');
+  assert.deepEqual(mail.chemins.map(c => path.basename(c)).sort(), ['CV-Camille-Martin-ACME-Services.docx', 'CV-Camille-Martin-ACME-Services.pdf', 'Lettre-Camille-Martin-ACME-Services.pdf']);
+  for (const c of mail.chemins.filter(c => c.endsWith('.pdf'))) {
+    const pdfMail = fs.readFileSync(c, 'latin1');
+    assert.ok(pdfMail.startsWith('%PDF'));
+    assert.equal((pdfMail.match(/\/Type\s*\/Page[^s]/g) || []).length, 1, path.basename(c) + ' : une seule page');
+  }
+  assert.ok(fs.readFileSync(mail.chemins.find(c => c.endsWith('.docx'))).slice(0, 2).toString() === 'PK', 'fichier Word valide');
+  // Sécurité : fichiers hors du dossier d'envoi refusés, extensions contrôlées
+  fs.unlinkSync(fichierMail);
+  await page.evaluate(() => window.CEDesktop.ouvrirMail({ client: 'defaut', a: '', objet: 'x', corps: 'y', lien: 'mailto:?subject=x', chemins: ['/etc/passwd'] }));
+  assert.deepEqual(JSON.parse(fs.readFileSync(fichierMail, 'utf8')).chemins, [], 'fichier hors du dossier refusé');
+  await assert.rejects(page.evaluate(() => window.CEDesktop.fichierEnvoi('virus.sh', new Uint8Array([1, 2]), 'x')), /Type de fichier refusé/);
+  assert.equal((await page.evaluate(() => window.CEDesktop.ouvrirMail({ client: 'defaut', a: 'pas une adresse', lien: 'mailto:' }))).ok, false);
+  etape('Contacter par mail : CV et lettre en PDF (1 page) + Word préparés, messagerie ouverte ; fichiers étrangers refusés');
+
   // Annonce en capture d'écran, sans clé : texte reconnu dans le logiciel (fichiers locaux, sans Internet)
   await page.evaluate(() => { CEApp.donnees().reglages.mode = 'manuel'; CEApp.rendre(); });
   await page.click('#nav-candidatures');

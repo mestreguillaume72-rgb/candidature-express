@@ -122,6 +122,15 @@
     rendre();
     window.scrollTo(0, 0);
   }
+  // Bouton « ? » qui affiche une explication (pour tout ce qui n'est pas évident).
+  function aide(texte) {
+    if (!texte) return null;
+    const bulle = h('span', { class: 'aide-texte', role: 'note', hidden: true }, texte);
+    const b = h('button', { type: 'button', class: 'aide-btn', title: 'Explication', 'aria-label': 'Explication', 'aria-expanded': 'false' }, '?');
+    b.onclick = (e) => { e.preventDefault(); e.stopPropagation(); bulle.hidden = !bulle.hidden; b.setAttribute('aria-expanded', String(!bulle.hidden)); b.classList.toggle('ouvert', !bulle.hidden); };
+    return h('span', { class: 'aide' }, b, bulle);
+  }
+  function etiquette(texte, explication) { return h('span', null, texte, explication ? aide(explication) : null); }
   function champ(label, objet, cle, opts) {
     opts = opts || {};
     const id = opts.id || ('f-' + cle + '-' + Math.random().toString(36).slice(2, 7));
@@ -130,7 +139,7 @@
     el.addEventListener('input', () => { objet[cle] = el.value; sauver(); if (opts.apres) opts.apres(el.value); if (vider) vider.hidden = !el.value; });
     const vider = opts.effacable ? croix(() => { const ancien = el.value; el.value = ''; objet[cle] = ''; sauver(true); vider.hidden = true; if (opts.apres) opts.apres(''); notifier(label + ' vidé.', '', { texte: 'Annuler', faire: () => { objet[cle] = ancien; el.value = ancien; vider.hidden = !ancien; sauver(true); if (opts.apres) opts.apres(ancien); } }); }, 'Vider « ' + label + ' »') : null;
     if (vider) vider.hidden = !el.value;
-    return h('label', { class: 'champ' + (opts.large ? ' large' : '') + (vider ? ' avec-croix' : ''), for: id }, h('span', null, label), vider ? h('div', { class: 'saisie-croix' }, el, vider) : el);
+    return h('label', { class: 'champ' + (opts.large ? ' large' : '') + (vider ? ' avec-croix' : ''), for: id }, etiquette(label, opts.aide), vider ? h('div', { class: 'saisie-croix' }, el, vider) : el, opts.sous || null);
   }
   function lignes(label, objet, cle, opts) {
     opts = opts || {};
@@ -138,7 +147,7 @@
     const el = h('textarea', { id, rows: opts.rows || 4, placeholder: opts.placeholder || 'Une par ligne' });
     el.value = (objet[cle] || []).join('\n');
     el.addEventListener('input', () => { objet[cle] = el.value.split('\n').map(s => s.trim()).filter(Boolean); sauver(); if (opts.apres) opts.apres(); });
-    return h('label', { class: 'champ large', for: id }, h('span', null, label), el);
+    return h('label', { class: 'champ large', for: id }, etiquette(label, opts.aide), el);
   }
   function bouton(texte, action, opts) {
     opts = opts || {};
@@ -171,8 +180,10 @@
     }, { classe: 'petit-btn coller' });
   }
 
+  // titre : texte, ou [texte, explication].
   function carte(titre, ...contenu) {
-    return h('section', { class: 'carte' }, titre ? h('h2', null, titre) : null, ...contenu);
+    const t = Array.isArray(titre) ? h('h2', null, titre[0], aide(titre[1])) : titre ? h('h2', null, titre) : null;
+    return h('section', { class: 'carte' }, t, ...contenu);
   }
   function deplacer(liste, i, d) {
     const j = i + d;
@@ -461,7 +472,7 @@
       blocPhoto(p)));
 
     const etatCorr = h('div', { class: 'etat-import', id: 'etat-correction' });
-    main.appendChild(carte('Orthographe et abréviations',
+    main.appendChild(carte(['Orthographe et abréviations', "Les abréviations (févr., resp., dév.) sont écrites en entier automatiquement. « Vérifier l'orthographe » demande à l'IA de corriger les fautes : chaque correction t'est montrée, et refusée si elle change un chiffre ou trop de mots."],
       h('p', { class: 'petit' }, "Les abréviations de dates (« févr. » → « février »…) sont développées automatiquement. Pour corriger aussi les fautes d'orthographe de tout ton profil, demande une relecture par l'IA : chaque correction t'est montrée avant d'être appliquée."),
       h('div', { class: 'ligne' }, bouton('Corriger les fautes de mon profil', async () => {
         etatCorr.className = 'etat-import en-cours'; etatCorr.textContent = 'Relecture en cours… (environ 30 secondes)';
@@ -485,10 +496,10 @@
           }, { classe: 'principal', id: 'appliquer-corrections' })));
         } catch (e) { etatCorr.className = 'etat-import erreur'; etatCorr.textContent = e.message || String(e); }
       }, { id: 'btn-corriger' })), etatCorr));
-    main.appendChild(carte('Accroche générale', h('p', { class: 'petit' }, 'Quelques phrases qui te présentent. Elle sera réécrite pour chaque offre.'), champ('Accroche', p, 'accroche', { zone: true, rows: 3, large: true, id: 'p-accroche', effacable: true })));
+    main.appendChild(carte(['Accroche générale', "Deux ou trois phrases en haut du CV qui te présentent. Pour chaque offre, l'IA l'adapte au poste, sans inventer."], h('p', { class: 'petit' }, 'Quelques phrases qui te présentent. Elle sera réécrite pour chaque offre.'), champ('Accroche', p, 'accroche', { zone: true, rows: 3, large: true, id: 'p-accroche', effacable: true })));
 
     // Expériences
-    main.appendChild(carte('Expériences professionnelles',
+    main.appendChild(carte(['Expériences professionnelles', "Toutes tes expériences, même anciennes. Pour chaque offre, l'application garde les plus utiles pour que le CV tienne sur une page. Les dates et employeurs ne sont jamais modifiés par l'IA."],
       h('p', { class: 'petit' }, "Mets TOUTES tes expériences, même anciennes ou courtes (stages, intérim, saisonnier). Le CV adapté ne gardera que les plus utiles pour chaque offre."),
       p.experiences.map((x, i) => h('div', { class: 'element' },
         h('div', { class: 'element-tete' }, h('b', null, (x.poste || 'Nouvelle expérience') + (x.entreprise ? ' – ' + x.entreprise : '')),
@@ -512,7 +523,7 @@
       bouton('+ Ajouter une formation', () => { p.formations.push({ id: Core.uid('for'), diplome: '', etablissement: '', lieu: '', debut: '', fin: '', details: '' }); sauver(); rendre(); }, { id: 'ajout-for' })));
 
     // Compétences
-    main.appendChild(carte('Compétences', h('p', { class: 'petit' }, 'Clique sur × pour supprimer, ou écris une nouvelle compétence puis « + Ajouter » (ou Entrée).'), h('div', { class: 'grille trois' },
+    main.appendChild(carte(['Compétences', "Techniques (métier), logiciels et savoir-être. L'application met en avant celles que l'offre demande."], h('p', { class: 'petit' }, 'Clique sur × pour supprimer, ou écris une nouvelle compétence puis « + Ajouter » (ou Entrée).'), h('div', { class: 'grille trois' },
       zoneCompetences('Compétences métier', 'technique', 'comp-technique'),
       zoneCompetences('Logiciels et outils', 'logiciel', 'comp-logiciel'),
       zoneCompetences('Qualités (savoir-être)', 'savoir-etre', 'comp-savoir'))));
@@ -540,12 +551,12 @@
     main.appendChild(h('div', { class: 'suite' }, bouton('Mon profil est prêt → Créer des candidatures', () => aller('candidatures'), { classe: 'principal', id: 'vers-candidatures' })));
   }
 
-  function caseACocher(label, objet, cle, apres) {
-    const id = 'c-' + Math.random().toString(36).slice(2, 8);
+  function caseACocher(label, objet, cle, apres, explication, idCase) {
+    const id = idCase || 'c-' + Math.random().toString(36).slice(2, 8);
     const el = h('input', { type: 'checkbox', id });
     el.checked = !!objet[cle];
     el.onchange = () => { objet[cle] = el.checked; sauver(); if (apres) apres(); };
-    return h('label', { class: 'case', for: id }, el, ' ', label);
+    return h('label', { class: 'case', for: id }, el, ' ', label, explication ? aide(explication) : null);
   }
 
   function zoneCompetences(label, categorie, id) {
@@ -623,7 +634,7 @@
     const apercus = h('div', { class: 'captures-apercus', id: id + '-apercus' });
     const zone = h('label', { class: 'depot depot-compact', for: id + '-fichier', id },
       h('div', { class: 'depot-icone', 'aria-hidden': 'true' }, '⧉'),
-      h('div', null, h('b', null, "Capture(s) d'écran de l'annonce")),
+      h('div', null, h('b', null, "Capture(s) d'écran de l'annonce"), aide("Fais une capture d'écran de l'annonce (Mac : Cmd+Maj+4 ; téléphone : boutons volume bas + marche). Si l'annonce est longue, fais plusieurs captures en descendant. L'application lit le texte des images, sans rien inventer.")),
       h('div', { class: 'petit' }, "Choisis, glisse ou colle (Cmd+V / Ctrl+V) une ou plusieurs captures : l'application lit le texte et fait le reste. PDF accepté aussi."),
       entree);
     const dessiner = () => {
@@ -694,6 +705,7 @@
       } else {
         if (!res.cv.experiences.length && D.profil.experiences.length) res.cv = Object.assign(Core.cvComplet(D.profil), { titre: res.cv.titre, accroche: res.cv.accroche });
         c.resultat = res;
+        delete c.mail; // le message sera refait à partir de la nouvelle lettre
         c.entreprise = res.entreprise || c.entreprise;
         c.poste = res.poste || c.poste;
         c.lieu = res.lieu || c.lieu;
@@ -752,12 +764,12 @@
       for (const c of liste) { await generer(c); }
       if (liste.length === 1) aller('detail', liste[0].id);
     }, { classe: 'principal', id: 'btn-creer' });
-    main.appendChild(carte('Nouvelle(s) offre(s)',
-      h('label', { class: 'champ large', for: 'nouvelles-urls' }, h('span', { class: 'titre-champ' }, 'Lien(s) des offres — un par ligne', boutonColler(zUrls)), zUrls),
+    main.appendChild(carte(['Nouvelle(s) offre(s)', "Ajoute une offre par son lien, par son texte copié, ou par une capture d'écran. L'application lit l'annonce, adapte ton CV (une page) et écrit ta lettre. Tu relis tout avant d'envoyer."],
+      h('label', { class: 'champ large', for: 'nouvelles-urls' }, h('span', { class: 'titre-champ' }, h('span', null, 'Lien(s) des offres — un par ligne', aide("Sur le site de l'offre (Indeed, France Travail, LinkedIn…), copie l'adresse de la page de l'annonce (bouton Partager → Copier le lien) et colle-la ici. Plusieurs liens = plusieurs candidatures d'un coup.")), boutonColler(zUrls)), zUrls),
       sitesDetectes,
       captures.element,
       h('label', { class: 'champ large', for: 'nouveau-texte' }, h('span', null, api ? "Texte de l'annonce (facultatif, pour une seule offre — utile si le site demande une connexion, comme LinkedIn)" : "Texte de l'annonce (obligatoire en mode sans clé)"), zTexte),
-      h('label', { class: 'champ large', for: 'nouveaux-points' }, h('span', null, 'Ce que tu veux mettre en avant (facultatif)'), zPoints),
+      h('label', { class: 'champ large', for: 'nouveaux-points' }, etiquette('Ce que tu veux mettre en avant (facultatif)', "Une consigne pour l'IA, par ex. « mon expérience en magasin » ou « ma mobilité ». Elle sera mise en valeur dans le CV et la lettre, si c'est dans ton profil."), zPoints),
       h('div', { class: 'ligne' }, btn, api ? h('span', { class: 'petit' }, 'Coût estimé : environ ' + Core.estimerCout(D.reglages.modele, 1).toFixed(2).replace('.', ',') + ' $ par offre. Compte 1 à 2 minutes par offre.') : h('span', { class: 'petit' }, 'Une fenêtre te guidera pour le copier-coller.'))));
 
     const liste = h('div', { class: 'liste-cand', id: 'liste-cand' });
@@ -796,7 +808,8 @@
         occupe ? h('div', { class: 'petit occupe', 'data-etape': c.id }, c.etape || 'Génération en cours… (1 à 2 minutes)') : null,
         c.erreur ? h('div', { class: 'petit erreur-texte' }, c.erreur) : null),
       h('div', { class: 'outils' },
-        c.resultat ? bouton('Ouvrir', () => aller('detail', c.id), { classe: 'principal' }) : null,
+        c.resultat ? bouton('Ouvrir', () => { etat.onglet = 'cv'; aller('detail', c.id); }, { classe: 'principal' }) : null,
+        c.resultat ? bouton('Postuler', () => { etat.candId = c.id; etat.onglet = 'envoi'; aller('detail', c.id); }, { titre: "Comment postuler, mail à l'employeur, téléchargement du CV et de la lettre" }) : null,
         !occupe ? bouton(c.resultat ? 'Régénérer' : 'Générer', () => generer(c), { confirmer: c.resultat ? 'Écraser mes modifications ?' : null }) : null,
         !c.resultat ? bouton('Modifier', () => aller('detail', c.id)) : null,
         croix(() => supprimer('Candidature « ' + ([c.poste, c.entreprise].filter(Boolean).join(' — ') || 'offre') + ' »', () => { D.candidatures = D.candidatures.filter(x => x.id !== c.id); }), 'Supprimer cette candidature')));
@@ -835,12 +848,13 @@
       return;
     }
 
-    const onglets = [['cv', 'CV'], ['lettre', 'Lettre de motivation'], ['envoi', 'Vérifier et envoyer']];
+    const onglets = [['cv', 'CV'], ['lettre', 'Lettre de motivation'], ['envoi', 'Postuler et envoyer']];
     main.appendChild(h('div', { class: 'onglets' }, onglets.map(([o, t]) => {
       const b = h('button', { type: 'button', class: 'onglet' + (etat.onglet === o ? ' actif' : ''), id: 'onglet-' + o }, t);
       b.onclick = () => { etat.onglet = o; rendre(); };
       return b;
     })));
+    if (etat.onglet !== 'envoi') main.appendChild(blocTelechargements(c, 'haut'));
 
     if (etat.onglet === 'envoi') { vueEnvoi(main, c); return; }
 
@@ -880,7 +894,7 @@
   function panneauCV(panneau, c, changer) {
     const r = c.resultat, cv = r.cv, p = D.profil;
     if (r.motsCles.length || r.competencesManquantes.length || r.suggestions.length) {
-      panneau.appendChild(carte("Analyse de l'offre",
+      panneau.appendChild(carte(["Analyse de l'offre", "Ce que l'IA a repéré dans l'annonce : mots-clés repris dans ton CV, compétences demandées que tu n'as pas (à ajouter seulement si c'est vrai), conseils."],
         r.motsCles.length ? h('div', null, h('div', { class: 'petit-titre' }, 'Mots-clés repris dans ton CV'), h('div', { class: 'etiquettes' }, r.motsCles.map(m => h('span', { class: 'etiquette' }, m)))) : null,
         r.competencesManquantes.length ? h('div', null, h('div', { class: 'petit-titre' }, "Demandé par l'offre, absent de ton profil (non ajouté)"), h('div', { class: 'etiquettes' }, r.competencesManquantes.map(m => h('span', { class: 'etiquette manque' }, m)))) : null,
         r.suggestions.length ? h('div', { id: 'suggestions' }, h('div', { class: 'petit-titre' }, 'Suggestions (à ajouter seulement si c\'est vrai)'), h('ul', { class: 'suggestions' }, r.suggestions.map(s => h('li', null, s))), h('p', { class: 'petit' }, 'Pour ajouter une information, complète ', lien('ton profil', () => aller('profil')), ' puis régénère.')) : null));
@@ -913,7 +927,7 @@
       });
     };
     dessinerExp();
-    panneau.appendChild(carte('Expériences affichées', h('p', { class: 'petit' }, "Choisies et triées par pertinence pour cette offre. Les postes, employeurs et dates viennent toujours de ton profil."), blocExp));
+    panneau.appendChild(carte(['Expériences affichées', "Coche ou décoche les expériences à montrer sur ce CV. L'indicateur en haut dit si le CV tient sur une page A4."], h('p', { class: 'petit' }, "Choisies et triées par pertinence pour cette offre. Les postes, employeurs et dates viennent toujours de ton profil."), blocExp));
 
     const cases = (titre, liste, cle, libelle) => liste.length ? h('div', { class: 'groupe-cases' }, h('div', { class: 'petit-titre' }, titre), liste.map(x => {
       const id = 'cvc-' + cle + '-' + x.id;
@@ -951,7 +965,7 @@
     compter();
     if (!String(l.corps || '').trim()) {
       const etatGen = h('p', { class: 'petit' });
-      panneau.appendChild(carte('Lettre de motivation',
+      panneau.appendChild(carte(['Lettre de motivation', "Tu peux tout modifier. L'objet reprend le numéro de l'annonce quand il est connu. L'en-tête (tes coordonnées, la date) et la signature sont ajoutés automatiquement."],
         h('p', null, "La lettre n'est pas encore rédigée. L'application l'écrit pour toi à partir de l'offre et de ton profil."),
         h('div', { class: 'ligne' }, bouton('Rédiger la lettre', async () => {
           etatGen.textContent = 'Rédaction en cours… (environ 30 secondes)';
@@ -982,7 +996,7 @@
         } else etatIA.textContent = 'Réponse inutilisable, réessaie.';
       } catch (e) { etatIA.textContent = e.message; }
     };
-    panneau.appendChild(carte("Améliorer avec l'IA",
+    panneau.appendChild(carte(["Améliorer avec l'IA", "Demande une nouvelle version de la lettre avec une consigne (plus courte, plus dynamique…). La lettre actuelle est remplacée : tu peux annuler."],
       h('div', { class: 'etiquettes' }, ['Plus courte', 'Plus dynamique', 'Plus formelle', 'Plus personnelle', 'Corrige les fautes'].map(t => bouton(t, () => ameliorer(t), { classe: 'petit-btn' }))),
       h('div', { class: 'ligne' }, h('label', { class: 'champ large', for: 'l-consigne' }, h('span', null, 'Ta consigne'), zc), bouton('Réécrire', () => ameliorer(consigne.texte), { id: 'l-reecrire' })),
       etatIA));
@@ -991,9 +1005,122 @@
       bouton('Télécharger en Word', async () => { Docs.telecharger(await Docs.wordLettre(D.profil, c), nomDoc(c, 'Lettre') + '.docx'); }, { id: 'l-word' }))));
   }
 
+  // ---------- Téléchargements (CV et lettre, PDF ou Word) ----------
+  async function telechargerDoc(c, type, format) {
+    const r = c.resultat;
+    if (!r) return;
+    const nom = nomDoc(c, type === 'cv' ? 'CV' : 'Lettre');
+    if (format === 'pdf') {
+      const page = type === 'cv' ? Docs.pageCV(Core.resolveCV(D.profil, r.cv), D.reglages.couleur) : Docs.pageLettre(D.profil, c, D.reglages.couleur);
+      const ch = await Docs.imprimer(page, nom);
+      if (ch) notifier('PDF enregistré : ' + ch, 'ok');
+      else if (!root.CEDesktop) notifier("Dans la fenêtre qui s'ouvre, choisis « Enregistrer au format PDF » (ou « PDF » en bas à gauche sur Mac).", '');
+    } else {
+      Docs.telecharger(type === 'cv' ? await Docs.wordCV(Core.resolveCV(D.profil, r.cv), D.reglages.couleur) : await Docs.wordLettre(D.profil, c), nom + '.docx');
+      notifier('Fichier Word téléchargé : ' + nom + '.docx (dossier Téléchargements).', 'ok');
+    }
+  }
+  function blocTelechargements(c, prefixe) {
+    const p = prefixe || 'tel';
+    return h('div', { class: 'ligne telechargements' },
+      h('span', { class: 'petit-titre' }, 'Télécharger :', aide(root.CEDesktop
+        ? "PDF : enregistré directement (choisis le dossier). Word : modifiable dans Word ou Pages, enregistré dans Téléchargements. Pour un envoi, le PDF est conseillé : la mise en page ne bouge pas."
+        : "PDF : une fenêtre d'impression s'ouvre, choisis « Enregistrer au format PDF ». Word : fichier modifiable, enregistré dans Téléchargements. Pour un envoi, le PDF est conseillé : la mise en page ne bouge pas.")),
+      bouton('CV en PDF', () => telechargerDoc(c, 'cv', 'pdf'), { classe: 'petit-btn', id: p + '-cv-pdf' }),
+      bouton('CV en Word', () => telechargerDoc(c, 'cv', 'word'), { classe: 'petit-btn', id: p + '-cv-word' }),
+      bouton('Lettre en PDF', () => telechargerDoc(c, 'lettre', 'pdf'), { classe: 'petit-btn', id: p + '-l-pdf' }),
+      bouton('Lettre en Word', () => telechargerDoc(c, 'lettre', 'word'), { classe: 'petit-btn', id: p + '-l-word' }));
+  }
+
+  // ---------- Contacter par mail ----------
+  function brouillonMail(c) {
+    const r = c.resultat || {};
+    const contact = r.contact || {};
+    const comptes = D.reglages.mails || [];
+    const compte = comptes.find(m => m.id === D.reglages.mailParDefaut) || comptes[0] || null;
+    if (!c.mail) {
+      c.mail = { a: contact.email || '', compteId: compte ? compte.id : '', mode: 'court', pieces: { cvPdf: true, lettrePdf: true, cvWord: false, lettreWord: false } };
+      const msg = Core.messageMail(D.profil, c, { signature: compte && compte.signature });
+      c.mail.objet = msg.objet; c.mail.corps = msg.corps;
+    }
+    if (!c.mail.a && contact.email) c.mail.a = contact.email;
+    return c.mail;
+  }
+  function clientDuCompte(compte) {
+    if (compte && compte.client) return compte.client;
+    return root.CEDesktop && root.CEDesktop.plateforme === 'darwin' ? 'apple-mail' : 'defaut';
+  }
+  async function ouvrirMail(c) {
+    const mail = brouillonMail(c);
+    const compte = (D.reglages.mails || []).find(m => m.id === mail.compteId) || null;
+    let client = clientDuCompte(compte);
+    const mac = root.CEDesktop && root.CEDesktop.plateforme === 'darwin';
+    if ((client === 'apple-mail' || client === 'outlook-mac') && !mac) client = 'defaut';
+    const a = String(mail.a || '').trim();
+    if (a && !/^[^\s@,;]+@[^\s@,;]+\.[a-z]{2,}$/i.test(a)) { notifier("L'adresse du destinataire n'est pas valide.", 'erreur'); return; }
+    const r = c.resultat;
+    const dossier = [c.entreprise || r.entreprise, c.poste || r.poste, Core.todayISO()].filter(Boolean).join(' - ');
+    const pieces = mail.pieces || {};
+    const chemins = [];
+    const fichiersWeb = [];
+    try {
+      if (root.CEDesktop && root.CEDesktop.ouvrirMail) {
+        notifier('Préparation des pièces jointes…', '');
+        if (pieces.cvPdf) chemins.push(await Docs.pdfPourEnvoi(Docs.pageCV(Core.resolveCV(D.profil, r.cv), D.reglages.couleur), nomDoc(c, 'CV'), dossier));
+        if (pieces.lettrePdf) chemins.push(await Docs.pdfPourEnvoi(Docs.pageLettre(D.profil, c, D.reglages.couleur), nomDoc(c, 'Lettre'), dossier));
+        if (pieces.cvWord) chemins.push(await root.CEDesktop.fichierEnvoi(nomDoc(c, 'CV') + '.docx', new Uint8Array(await (await Docs.wordCV(Core.resolveCV(D.profil, r.cv), D.reglages.couleur)).arrayBuffer()), dossier));
+        if (pieces.lettreWord) chemins.push(await root.CEDesktop.fichierEnvoi(nomDoc(c, 'Lettre') + '.docx', new Uint8Array(await (await Docs.wordLettre(D.profil, c)).arrayBuffer()), dossier));
+        let corpsLien = mail.corps, copie = false;
+        // Certaines messageries (Windows notamment) coupent les liens trop longs : le message est alors copié.
+        if (client === 'defaut' && encodeURIComponent(mail.corps).length > 1800) {
+          if (root.CEDesktop.copier) await root.CEDesktop.copier(mail.corps);
+          corpsLien = '(Ton message a été copié : colle-le ici avec Ctrl+V ou Cmd+V.)'; copie = true;
+        }
+        const lien = Core.lienComposition(client === 'apple-mail' || client === 'outlook-mac' ? 'defaut' : client, { a, objet: mail.objet, corps: corpsLien, compte: compte && compte.adresse });
+        const res = await root.CEDesktop.ouvrirMail({ client, a, objet: mail.objet, corps: mail.corps, chemins, lien });
+        if (!res || !res.ok) { notifier((res && res.erreur) || "Le mail n'a pas pu être ouvert.", 'erreur'); return; }
+        c.mailOuvertLe = Core.todayISO(); sauver(true);
+        if (res.piecesJointes) notifier('Ton mail est prêt dans ' + (client === 'apple-mail' ? 'Mail' : 'Outlook') + ', avec ' + chemins.length + ' pièce(s) jointe(s). Relis-le, puis clique « Envoyer » dans ta messagerie.', 'ok');
+        else notifier('Ta messagerie s\'ouvre ' + (copie ? 'avec l\'objet ; ton message, trop long pour le lien, est copié : colle-le (Ctrl+V / Cmd+V). ' : 'avec le message prêt. ') + (chemins.length ? "Le dossier des pièces jointes s'est ouvert : glisse les fichiers dans le mail. " : '') + (res.avertissement ? '(Mail / Outlook indisponible : ' + res.avertissement.slice(0, 120) + ')' : ''), res.avertissement ? '' : 'ok');
+        return;
+      }
+      // Version en ligne : fichiers Word téléchargés (le PDF passe par la fenêtre d'impression), puis la messagerie s'ouvre.
+      if (pieces.cvWord || pieces.cvPdf) fichiersWeb.push(new File([await Docs.wordCV(Core.resolveCV(D.profil, r.cv), D.reglages.couleur)], nomDoc(c, 'CV') + '.docx', { type: 'application/vnd.openxmlformats-officedocument.wordprocessingml.document' }));
+      if (pieces.lettreWord || pieces.lettrePdf) fichiersWeb.push(new File([await Docs.wordLettre(D.profil, c)], nomDoc(c, 'Lettre') + '.docx', { type: 'application/vnd.openxmlformats-officedocument.wordprocessingml.document' }));
+      fichiersWeb.forEach(f => Docs.telecharger(f, f.name));
+      const lien = Core.lienComposition(client, { a, objet: mail.objet, corps: mail.corps, compte: compte && compte.adresse });
+      if (/^mailto:/.test(lien)) location.href = lien; else window.open(lien, '_blank', 'noopener');
+      c.mailOuvertLe = Core.todayISO(); sauver(true);
+      notifier('Ta messagerie s\'ouvre avec le message prêt.' + (fichiersWeb.length ? ' Ton CV et ta lettre ont été téléchargés (Word) : ajoute-les en pièces jointes. Pour du PDF, utilise d\'abord « CV en PDF » et « Lettre en PDF ».' : ''), 'ok');
+    } catch (e) { notifier("Le mail n'a pas pu être préparé : " + (e.message || e), 'erreur'); }
+  }
+  // Téléphone : partage direct des fichiers (Gmail, Outlook…) quand le navigateur le permet.
+  // Les fichiers sont préparés dès l'affichage : au clic, le partage part tout de suite
+  // (Safari sur iPhone refuse un partage lancé après une attente).
+  async function preparerPartage(c) {
+    const r = c.resultat, type = 'application/vnd.openxmlformats-officedocument.wordprocessingml.document';
+    etat.partagePret = null;
+    try {
+      const fichiers = [
+        new File([await Docs.wordCV(Core.resolveCV(D.profil, r.cv), D.reglages.couleur)], nomDoc(c, 'CV') + '.docx', { type }),
+        new File([await Docs.wordLettre(D.profil, c)], nomDoc(c, 'Lettre') + '.docx', { type })
+      ];
+      etat.partagePret = { id: c.id, fichiers };
+    } catch (e) { /* le bouton dira de réessayer */ }
+  }
+  function partagerMail(c) {
+    const mail = brouillonMail(c);
+    if (!etat.partagePret || etat.partagePret.id !== c.id) { notifier('Préparation des fichiers… réessaie dans une seconde.', ''); preparerPartage(c); return; }
+    navigator.share({ title: mail.objet, text: (mail.a ? 'À : ' + mail.a + '\n\n' : '') + mail.corps, files: etat.partagePret.fichiers })
+      .catch((e) => { if (e && e.name !== 'AbortError') notifier('Partage impossible : ' + (e.message || e), 'erreur'); });
+  }
+
   function vueEnvoi(main, c) {
     c.verifs = c.verifs || {};
-    const items = [['cv', "J'ai relu mon CV (noms, dates, fautes)"], ['lettre', "J'ai relu ma lettre et le nom de l'entreprise est juste"], ['pdf', "J'ai enregistré le CV et la lettre (PDF ou Word)"]];
+    const r = c.resultat || {};
+    const contact = r.contact || {};
+    const lienOffre = /^https?:\/\//.test(c.url) ? c.url : '';
+    const items = [['cv', "J'ai relu mon CV (noms, dates, fautes)"], ['lettre', "J'ai relu ma lettre et le nom de l'entreprise est juste"], ['pdf', "J'ai enregistré le CV et la lettre (PDF ou Word) ou préparé le mail"]];
     const btnEnvoye = bouton("J'ai envoyé ma candidature", () => {
       Core.marquerEnvoyee(c, Core.todayISO(), Number(D.reglages.delaiRelance) || 7);
       sauver(true);
@@ -1002,10 +1129,65 @@
     }, { classe: 'principal', id: 'btn-envoye' });
     const majBouton = () => { btnEnvoye.disabled = !items.every(([k]) => c.verifs[k]); };
     majBouton();
-    main.appendChild(carte('Avant d\'envoyer',
+
+    // 1) Comment postuler (d'après l'annonce)
+    const etapes = [];
+    if ((contact.email || contact.nom || contact.telephone) && contact.verifie === false) etapes.push(h('li', { class: 'a-verifier' }, "⚠ Ces coordonnées ont été lues par l'IA directement sur le site de l'annonce : vérifie-les sur l'annonce avant d'écrire."));
+    if (contact.email) etapes.push(h('li', null, "L'annonce donne une adresse mail : ", h('b', null, contact.email), '. Envoie ton CV et ta lettre par mail avec « Contacter par mail » ci-dessous.'));
+    if (contact.commentPostuler) etapes.push(h('li', null, "Ce que dit l'annonce : « ", h('i', null, contact.commentPostuler), ' »'));
+    if (contact.nom) etapes.push(h('li', null, 'Personne à contacter : ', h('b', null, contact.nom), ' (son nom est repris dans le message).'));
+    if (contact.telephone) etapes.push(h('li', null, 'Téléphone indiqué : ', h('a', { href: 'tel:' + contact.telephone.replace(/[^\d+]/g, '') }, contact.telephone), ' — utile pour te présenter ou relancer.'));
+    if (contact.lienCandidature) etapes.push(h('li', null, 'Formulaire de candidature : ', h('a', { href: contact.lienCandidature, target: '_blank', rel: 'noopener' }, contact.lienCandidature)));
+    if (!contact.email) etapes.push(h('li', null, lienOffre ? "Pas d'adresse mail dans l'annonce : postule sur le site. Ouvre l'annonce, clique « Postuler » (ou « Candidater ») et joins ton CV et ta lettre en PDF." : "Pas d'adresse mail ni de lien d'annonce enregistré : postule là où tu as trouvé l'offre.", lienOffre ? ' Tu peux aussi écrire directement à l\'entreprise si tu connais son adresse.' : ''));
+    if (contact.email && lienOffre) etapes.push(h('li', null, "Tu peux aussi postuler directement sur le site de l'annonce."));
+    main.appendChild(carte(['Comment postuler', "Ce que l'application a trouvé dans l'annonce pour contacter l'employeur (adresse mail, téléphone, consignes). Rien n'est inventé : quand le texte de l'annonce est connu, une adresse, un nom ou un téléphone n'apparaît que s'il y est écrit. Si l'IA a lu l'annonce directement sur le site, c'est signalé « à vérifier »."],
+      h('ol', { class: 'etapes', id: 'comment-postuler' }, etapes),
+      h('div', { class: 'ligne' },
+        lienOffre ? h('a', { class: 'btn principal', href: lienOffre, target: '_blank', rel: 'noopener', id: 'ouvrir-offre' }, "Ouvrir l'annonce ↗") : h('span', { class: 'petit' }, "Aucun lien d'annonce enregistré."),
+        contact.lienCandidature && contact.lienCandidature !== lienOffre ? h('a', { class: 'btn', href: contact.lienCandidature, target: '_blank', rel: 'noopener' }, 'Formulaire de candidature ↗') : null)));
+
+    // 2) Contacter par mail
+    const mail = brouillonMail(c);
+    const comptes = D.reglages.mails || [];
+    const selCompte = h('select', { id: 'mail-compte' });
+    comptes.forEach(m => selCompte.appendChild(h('option', { value: m.id }, m.adresse + ' — ' + (Core.CLIENTS_MAIL.find(x => x.id === m.client) || {}).nom)));
+    selCompte.appendChild(h('option', { value: '' }, root.CEDesktop && root.CEDesktop.plateforme === 'darwin' ? 'Mail (Apple), sans adresse choisie' : 'Application mail par défaut'));
+    selCompte.value = mail.compteId || '';
+    selCompte.onchange = () => { mail.compteId = selCompte.value; sauver(); rendre(); };
+    const compte = comptes.find(m => m.id === mail.compteId) || null;
+    const client = clientDuCompte(compte);
+    const avecPj = !!(root.CEDesktop && root.CEDesktop.plateforme === 'darwin' && (client === 'apple-mail' || client === 'outlook-mac'));
+    const zoneCorps = h('textarea', { id: 'mail-corps', rows: 10 });
+    zoneCorps.value = mail.corps || '';
+    zoneCorps.oninput = () => { mail.corps = zoneCorps.value; sauver(); };
+    const refaire = (mode) => { mail.mode = mode; const m = Core.messageMail(D.profil, c, { mode, signature: compte && compte.signature }); mail.objet = m.objet; mail.corps = m.corps; sauver(true); rendre(); };
+    const pj = (cle, texte) => caseACocher(texte, mail.pieces, cle, () => sauver(), null, 'mail-pj-' + cle);
+    let peutPartager = false;
+    try { peutPartager = !root.CEDesktop && !!navigator.canShare && navigator.canShare({ files: [new File(['x'], 'x.docx', { type: 'application/vnd.openxmlformats-officedocument.wordprocessingml.document' })] }); } catch (e) { peutPartager = false; }
+    if (peutPartager && (!etat.partagePret || etat.partagePret.id !== c.id)) preparerPartage(c);
+    main.appendChild(carte(['Contacter par mail', "Prépare un mail à l'employeur avec ton CV et ta lettre. L'application ouvre ta messagerie avec tout rempli ; c'est toi qui relis et qui cliques « Envoyer ». Ajoute tes adresses mail dans Réglages → Mes adresses mail pour choisir l'expéditeur."],
+      h('div', { class: 'grille' },
+        h('label', { class: 'champ', for: 'mail-compte' }, etiquette('Envoyer depuis', "L'adresse et la messagerie avec lesquelles le mail s'ouvre. Sur Mac, avec « Mail (Apple) » ou « Outlook (application Mac) », le CV et la lettre sont joints automatiquement. Avec Gmail, Outlook.com, Yahoo ou l'application par défaut, le dossier des fichiers s'ouvre et tu les glisses dans le mail."), selCompte),
+        champ('Destinataire', mail, 'a', { id: 'mail-a', placeholder: 'adresse de l\'employeur', aide: contact.email ? "Adresse trouvée dans l'annonce. Tu peux la modifier." : "Aucune adresse dans l'annonce : écris celle de l'entreprise si tu la connais, ou laisse vide et choisis le destinataire dans ta messagerie." }),
+        champ('Objet', mail, 'objet', { id: 'mail-objet', large: true })),
+      h('label', { class: 'champ large', for: 'mail-corps' }, etiquette('Message', "Message court par défaut, le CV et la lettre étant en pièces jointes. « Lettre dans le message » met toute ta lettre dans le mail (utile si tu ne peux pas joindre de fichier)."), zoneCorps),
+      h('div', { class: 'ligne' }, bouton('Message court', () => refaire('court'), { classe: 'petit-btn' + (mail.mode !== 'lettre' ? ' actif' : ''), id: 'mail-court' }), bouton('Lettre dans le message', () => refaire('lettre'), { classe: 'petit-btn' + (mail.mode === 'lettre' ? ' actif' : ''), id: 'mail-lettre' })),
+      h('div', { class: 'groupe-cases ligne-cases' }, h('span', { class: 'petit-titre' }, 'Pièces jointes : '), pj('cvPdf', 'CV (PDF)'), pj('lettrePdf', 'Lettre (PDF)'), pj('cvWord', 'CV (Word)'), pj('lettreWord', 'Lettre (Word)')),
+      h('p', { class: 'petit', id: 'mail-explication' }, root.CEDesktop
+        ? (avecPj ? '✓ Les fichiers cochés seront joints automatiquement au mail.' : "Les fichiers cochés sont préparés dans Documents › Candidature Express › Envois ; le dossier s'ouvre pour que tu les glisses dans le mail.")
+        : "Version en ligne : ta messagerie s'ouvre avec le message ; ton CV et ta lettre sont téléchargés (Word) pour que tu les ajoutes en pièces jointes."),
+      h('div', { class: 'ligne' },
+        bouton('Contacter par mail', () => ouvrirMail(c), { classe: 'principal', id: 'mail-ouvrir' }),
+        peutPartager ? bouton('Partager (téléphone)', () => partagerMail(c), { id: 'mail-partager', titre: 'Ouvre le menu de partage : Gmail, Outlook… avec le CV et la lettre joints' }) : null,
+        c.mailOuvertLe ? h('span', { class: 'petit' }, 'Mail préparé le ' + Core.dateCourte(c.mailOuvertLe)) : null)));
+
+    // 3) Télécharger
+    main.appendChild(carte(['Mes documents', "Ton CV et ta lettre adaptés à cette offre, à joindre sur le site ou dans un mail."], blocTelechargements(c, 'envoi')));
+
+    // 4) Avant d'envoyer
+    main.appendChild(carte(['Avant d\'envoyer', "Une dernière vérification. Le bouton « J'ai envoyé ma candidature » se débloque quand tout est coché : la candidature passe dans le Suivi, avec une date de relance."],
       h('p', null, "L'application n'envoie jamais rien à ta place : c'est toi qui postules, sur le site de l'offre ou par e-mail."),
       h('div', { class: 'groupe-cases' }, items.map(([k, t]) => caseACocher(t, c.verifs, k, majBouton))),
-      /^https?:\/\//.test(c.url) ? h('p', null, h('a', { class: 'btn', href: c.url, target: '_blank', rel: 'noopener', id: 'ouvrir-offre' }, "Ouvrir l'offre pour postuler")) : h('p', { class: 'petit' }, "Pas d'adresse d'offre enregistrée : postule là où tu as trouvé l'annonce."),
       h('div', { class: 'ligne' }, btnEnvoye, c.statut !== 'prete' && c.statut !== 'brouillon' ? h('span', { class: 'petit' }, 'Statut actuel : ' + Core.nomStatut(c.statut)) : null)));
   }
 
@@ -1073,6 +1255,9 @@
     if (!actives.length && !(m.desktop && veille.sitesPerso.length)) { if (manuel) notifier("Ajoute d'abord une recherche ou un site à surveiller.", 'erreur'); return; }
     if (!m.possible) { if (manuel) notifier("Aucune source disponible ici : ajoute la clé Adzuna ou la clé API Claude (Réglages), ou utilise le logiciel pour ordinateur. Sinon, « Ouvrir sur les sites ».", 'erreur'); return; }
     etat.veilleEnCours = { texte: 'Démarrage…' };
+    etat.veilleArret = false;
+    const arretee = () => etat.veilleArret;
+    etat.dernierPassage = null;
     if (etat.vue === 'veille') rendre();
     const progression = (t) => { etat.veilleEnCours.texte = t; const el = document.getElementById('veille-progression'); if (el) el.textContent = t; };
     const contexte = { profil: D.profil, candidatures: D.candidatures };
@@ -1125,6 +1310,7 @@
       const suite = { vus: new Set(), page: 1 };
       const max = a.paginable ? Math.max(1, Number(veille.pagesMax) || V.PAGES_MAX) : 1;
       for (let n = 1; n <= max; n++) {
+        if (arretee()) break;
         const url = V.pageSuivante(a.site, a.url, n);
         if (!url) break;
         suite.page = n;
@@ -1136,23 +1322,25 @@
     };
     try {
       for (const r of actives) {
+        if (arretee()) break;
         const nomR = r.nom || V.liste(r.intitules)[0] || 'critères seuls';
         if ((r.api || []).indexOf('api-adzuna') >= 0 && m.adzuna) {
           progression('« ' + nomR + ' » : Adzuna…');
           try { ajouter(await root.CESources.chercherAdzuna(r, D.reglages), r, 'Adzuna'); } catch (e) { journal.push(e.message); rapport.push({ nom: 'Adzuna', statut: 'erreur', detail: e.message }); }
         }
-        if ((r.api || []).indexOf('api-francetravail') >= 0 && m.ft) {
+        if ((r.api || []).indexOf('api-francetravail') >= 0 && m.ft && !arretee()) {
           progression('« ' + nomR + ' » : France Travail…');
           try { ajouter(await root.CESources.chercherFranceTravail(r, D.reglages), r, 'France Travail (API)'); } catch (e) { journal.push(e.message); rapport.push({ nom: 'France Travail (API)', statut: 'erreur', detail: e.message }); }
         }
         if (m.desktop) {
           for (const a of V.adressesRecherche(r)) {
+            if (arretee()) break;
             const avant = rapport.length;
             await lireToutesPages(a, r, nomR);
             if (rapport.length > avant && !a.perso) rapport[rapport.length - 1].aConfirmer = !a.sure;
           }
         }
-        if (m.ia) {
+        if (m.ia && !arretee()) {
           progression('« ' + nomR + " » : recherche avec l'IA… (1 à 2 minutes)");
           try {
             const res = await AI.tache(Object.assign({}, D.reglages, { mode: 'api' }), V.buildPromptRecherche(r), V.SCHEMA_OFFRES, { lireUrl: true, domaines: V.domainesRecherche(r), maxTokens: 12000 });
@@ -1161,15 +1349,16 @@
         }
       }
       // Mes sites à surveiller : visités une fois, avec les filtres de la première recherche active.
-      if (m.desktop && veille.sitesPerso.length) {
+      if (m.desktop && veille.sitesPerso.length && !arretee()) {
         const rRef = actives[0] || V.nouvelleRecherche();
         for (const x of veille.sitesPerso) {
+          if (arretee()) break;
           const info = Core.analyserUrl(x.url);
           await lireToutesPages({ site: info.site, nom: x.nom + ' (mes sites)', url: x.url, perso: true, paginable: !!(V.pageSuivante(info.site, x.url, 2)) }, rRef, 'Mes sites');
         }
       }
       // Notes par l'IA (facultatif) pour les nouvelles offres.
-      if (veille.iaNotes && m.cle && nouvelles.length) {
+      if (veille.iaNotes && m.cle && nouvelles.length && !arretee()) {
         progression("Notation des offres par l'IA…");
         for (let i = 0; i < nouvelles.length && i < 60; i += 15) {
           try {
@@ -1181,14 +1370,19 @@
       veille.derniereRecherche = Core.todayISO();
       veille.resumeDuJour = V.resumeDuJour(veille);
       const pert = nouvelles.filter(o => V.estPertinente(o, veille)).length;
+      if (arretee()) journal.unshift('Recherche arrêtée avant la fin : offres déjà trouvées gardées');
       veille.dernierBilan = new Date().toLocaleTimeString('fr-FR', { hour: '2-digit', minute: '2-digit' }) + ' — ' + nouvelles.length + ' nouvelle(s) offre(s), dont ' + pert + ' pertinente(s) ; ' + ecartees + ' écartée(s) par tes filtres, ' + doublons + ' doublon(s). ' + journal.join(' · ');
-      etat.dernierPassage = { nouvelles: nouvelles.length, pertinentes: pert };
+      etat.dernierPassage = { nouvelles: nouvelles.length, pertinentes: pert, arretee: arretee() };
       veille.rapport = rapport.slice(0, 60);
     } finally {
+      const arret = etat.veilleArret;
       etat.veilleEnCours = null;
+      etat.veilleArret = false;
       sauver(true);
       rendre();
+      if (arret) notifier('Recherche arrêtée. ' + nouvelles.length + ' nouvelle(s) offre(s) gardée(s).', 'ok');
     }
+    if (etat.dernierPassage && etat.dernierPassage.arretee) return;
     const pert = etat.dernierPassage ? etat.dernierPassage.pertinentes : 0;
     if (nouvelles.length) {
       notifier(pert + ' offre(s) pertinente(s) sur ' + nouvelles.length + ' nouvelle(s).', 'ok');
@@ -1200,6 +1394,36 @@
         }
       } catch (e) { /* notifications indisponibles */ }
     } else if (manuel) notifier('Aucune nouvelle offre pour le moment.');
+  }
+
+  async function diagnosticSites() {
+    if (etat.veilleEnCours || (etat.diagnostic && etat.diagnostic.enCours)) return;
+    const base = D.veille.recherches.find(x => x.active);
+    const r = Object.assign(V.nouvelleRecherche(), base ? JSON.parse(JSON.stringify(base)) : { intitules: ['vendeur'] }, { sites: V.SITES_RECHERCHE.map(x => x.id), urlsPerso: [] });
+    r.intitules = V.liste(r.intitules).slice(0, 1);
+    const adresses = V.adressesRecherche(r);
+    etat.diagnostic = { enCours: true, lignes: [], texte: 'Test en cours…' };
+    rendre();
+    const centre = V.centreRecherche(r);
+    for (const a of adresses) {
+      etat.diagnostic.texte = 'Test de ' + a.nom + '…';
+      const el = document.getElementById('diagnostic-etat'); if (el) el.textContent = etat.diagnostic.texte;
+      let res;
+      try { res = await root.CEDesktop.chercherOffres(a.url); } catch (e) { res = { liens: [], erreur: String(e.message || e) }; }
+      const offres = (res.liens || []).filter(l => V.estLienOffre(l.url));
+      const geos = offres.map(l => V.lieuOffre({ lieu: '', extrait: [l.titre, l.extrait].join(' ') }, r));
+      etat.diagnostic.lignes.push({
+        nom: a.nom, url: a.url, ok: !res.erreur && !res.bloque && offres.length > 0,
+        lecture: res.erreur ? '⚠ erreur : ' + res.erreur.slice(0, 80) : res.bloque ? '⚠ bloqué (vérification ou connexion demandée)' : offres.length ? '✓ lue' : '⚠ aucune offre reconnue',
+        offres: offres.length, centre: !!centre,
+        reconnues: geos.filter(g => g.statut === 'dans' || g.statut === 'hors').length,
+        dans: geos.filter(g => g.statut === 'dans').length, hors: geos.filter(g => g.statut === 'hors').length
+      });
+      if (etat.vue === 'veille') rendre();
+    }
+    etat.diagnostic.enCours = false;
+    etat.diagnostic.fini = new Date().toLocaleString('fr-FR', { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' });
+    rendre();
   }
 
   function choix(id, valeurs, objet, cle, apres) {
@@ -1219,6 +1443,16 @@
     });
   }
 
+  // Ville de l'offre vérifiée avec la base des communes (distance réelle).
+  function badgeLieu(o) {
+    // Recalculé avec la recherche actuelle (ville ou rayon modifiés depuis la découverte de l'offre).
+    const rech = D.veille.recherches.find(x => x.id === o.rechercheId);
+    const g = rech ? V.lieuOffre(o, rech) : o.geo;
+    if (!g || g.sansCentre) return null;
+    if (g.statut === 'dans') return h('div', { class: 'badge-lieu ok', title: g.approx ? "Distance estimée (petite commune : position approchée)" : 'Distance entre les centres des deux villes' }, '📍 ' + g.ville + (g.km > 1 ? ' — ' + (g.approx ? 'environ ' : '') + g.km + ' km de ta ville' : ' — ta ville'));
+    if (g.statut === 'hors') return h('div', { class: 'badge-lieu ko' }, '📍 ' + g.ville + ' — ' + g.km + ' km : hors de ton rayon');
+    return h('div', { class: 'badge-lieu doute', title: "La ville n'est pas écrite clairement dans l'annonce" }, '📍 Lieu à vérifier' + (g.statut === 'departement' ? ' (' + g.ville + ')' : ''));
+  }
   function carteOffre(o) {
     const veille = D.veille;
     const note = V.noteAffichee(o);
@@ -1232,6 +1466,7 @@
       h('div', { class: 'cand-info' },
         h('b', null, lienOffre),
         h('div', { class: 'petit' }, [o.reference ? 'Offre n° ' + o.reference + ' vue sur ' + o.site : o.site, o.entreprise, o.lieu, o.contrat, o.salaire, o.date ? 'publiée le ' + Core.dateCourte(o.date) : 'trouvée le ' + Core.dateCourte(o.trouveeLe)].filter(Boolean).join(' · ')),
+        badgeLieu(o),
         h('div', { class: 'etiquettes' },
           o.dejaPostule ? h('span', { class: 'etiquette manque' }, 'Déjà postulé dans cette entreprise') : null,
           (o.autresSources || []).length ? h('span', { class: 'etiquette' }, 'Aussi sur ' + o.autresSources.join(', ')) : null,
@@ -1282,7 +1517,7 @@
     const zoneEtat = h('div', null);
     if (etat.veilleEnCours) zoneEtat.appendChild(h('div', { class: 'bandeau', id: 'veille-progression' }, etat.veilleEnCours.texte));
     else if (veille.dernierBilan) zoneEtat.appendChild(h('p', { class: 'petit', id: 'veille-bilan' }, 'Dernière recherche : ' + Core.dateCourte(veille.derniereRecherche) + ' à ' + veille.dernierBilan));
-    const options = [caseACocher('Chercher automatiquement une fois par jour', veille, 'auto')];
+    const options = [caseACocher('Chercher automatiquement une fois par jour', veille, 'auto', null, "Si le logiciel (ou la page) est ouvert, la recherche se lance seule une fois par jour. Tu reçois ensuite le résumé du jour.")];
     if (m.desktop) {
       const demarrage = { valeur: false };
       const c = caseACocher("Ouvrir le logiciel au démarrage de l'ordinateur (pour la recherche du jour)", demarrage, 'valeur', () => root.CEDesktop.demarrageAuto(demarrage.valeur).catch(() => {}));
@@ -1293,10 +1528,36 @@
     if (m.cle) options.push(caseACocher("Noter les offres avec l'IA (plus précis, quelques centimes par jour)", veille, 'iaNotes'));
     const sources = [m.desktop ? 'sites lus par le logiciel ✓ (Indeed, LinkedIn, France Travail, HelloWork… + tes sites)' : 'sites (lus par le logiciel uniquement)', m.adzuna ? 'Adzuna ✓' : 'Adzuna (clé à ajouter)', m.ft ? 'France Travail API ✓' : 'France Travail API (accès à demander)', m.cle ? 'IA ✓' : 'IA (clé API)'];
     main.appendChild(carte('Recherche des nouvelles offres',
-      h('div', { class: 'ligne' }, etat.veilleEnCours ? h('span', { class: 'occupe' }, 'Recherche en cours…') : bouton('Chercher maintenant', () => lancerVeille(true), { classe: 'principal', id: 'veille-lancer' })),
+      h('div', { class: 'ligne' }, etat.veilleEnCours
+        ? [h('span', { class: 'occupe' }, etat.veilleArret ? 'Arrêt en cours…' : 'Recherche en cours…'), etat.veilleArret ? null : bouton('Arrêter la recherche', () => {
+            etat.veilleArret = true;
+            const el = document.getElementById('veille-progression'); if (el) el.textContent = "Arrêt en cours : fin de la page en cours de lecture, puis les offres déjà trouvées sont gardées…";
+            rendre();
+          }, { classe: 'danger', id: 'veille-arreter', titre: 'Arrête la recherche ; les offres déjà trouvées sont gardées' })]
+        : bouton('Chercher maintenant', () => lancerVeille(true), { classe: 'principal', id: 'veille-lancer' }),
+        aide("Lance la recherche sur toutes tes recherches actives et tes sites. Le logiciel lit les pages de résultats une par une : ça peut prendre plusieurs minutes. « Arrêter la recherche » stoppe proprement : les offres déjà trouvées sont gardées.")),
       zoneEtat,
       h('div', { class: 'groupe-cases' }, options),
       h('p', { class: 'petit', id: 'sources-dispo' }, 'Sources : ' + sources.join(' · ') + '. ', lien('Réglages des sources', () => aller('reglages')))));
+
+    // Diagnostic des sites (logiciel) : chaque site est lu une fois avec ta recherche, sans rien enregistrer.
+    if (m.desktop) {
+      const diag = etat.diagnostic;
+      main.appendChild(h('details', { class: 'carte', id: 'diagnostic-sites', open: !!diag },
+        h('summary', null, h('b', null, 'Tester les sites'), aide("Vérifie, site par site, que la recherche marche avec tes critères : la page est-elle lue ? combien d'offres ? les villes sont-elles reconnues et dans ton rayon ? Rien n'est enregistré. Fais une capture de ce tableau si quelque chose ne va pas.")),
+        h('div', { class: 'ligne' }, diag && diag.enCours ? h('span', { class: 'occupe', id: 'diagnostic-etat' }, diag.texte || 'Test en cours…') : bouton('Lancer le test des sites', () => diagnosticSites(), { classe: 'principal', id: 'diagnostic-lancer' }),
+          h('span', { class: 'petit' }, 'Recherche testée : ' + (() => { const r = veille.recherches.find(x => x.active) || null; return r ? V.resumeRecherche(r) : 'vendeur (exemple), toute la France'; })())),
+        diag && diag.lignes && diag.lignes.length ? h('div', { class: 'tableau-scroll' }, h('table', { class: 'suivi', id: 'diagnostic-tableau' },
+          h('thead', null, h('tr', null, ['Site', 'Lecture', 'Offres vues', 'Villes reconnues', 'Dans ton rayon', 'Hors rayon'].map(t => h('th', null, t)))),
+          h('tbody', null, diag.lignes.map(l => h('tr', { class: l.ok ? 'rap-ok' : 'rap-ko' },
+            h('td', { 'data-l': 'Site' }, h('b', null, l.nom), ' ', h('a', { href: l.url, target: '_blank', rel: 'noopener', class: 'petit' }, 'ouvrir ↗')),
+            h('td', { 'data-l': 'Lecture' }, l.lecture),
+            h('td', { 'data-l': 'Offres vues' }, String(l.offres)),
+            h('td', { 'data-l': 'Villes reconnues' }, l.centre ? l.reconnues + ' / ' + l.offres : '—'),
+            h('td', { 'data-l': 'Dans ton rayon' }, l.centre ? String(l.dans) : '—'),
+            h('td', { 'data-l': 'Hors rayon' }, l.centre ? String(l.hors) + (l.hors ? ' (écartées)' : '') : '—')))))) : null,
+        diag && diag.fini ? h('p', { class: 'petit' }, 'Test du ' + diag.fini + '. « Hors rayon » : offres montrées par le site mais trop loin de ta ville ; elles sont écartées automatiquement pendant la recherche.') : null));
+    }
 
     // Rapport site par site de la dernière recherche
     if ((veille.rapport || []).length && !etat.veilleEnCours) {
@@ -1364,7 +1625,7 @@
       notifier('Site ajouté : ' + res.site.nom + (res.avertissement ? '. ' + res.avertissement : ''), res.avertissement ? '' : 'ok');
     };
     zSite.addEventListener('keydown', (e) => { if (e.key === 'Enter') { e.preventDefault(); ajouterSite(); } });
-    main.appendChild(carte('Mes sites à surveiller',
+    main.appendChild(carte(['Mes sites à surveiller', "N'importe quel site d'offres (agence d'intérim, site d'une entreprise…) : colle l'adresse de la page de résultats. Le logiciel la relit à chaque recherche, toutes les pages, et ne garde que les offres nouvelles."],
       h('p', { class: 'petit' }, (root.CEDesktop ? 'Ajoute n\'importe quel site : ' : 'Ajoute n\'importe quel site (lu automatiquement par le logiciel pour ordinateur ; ici, liens à ouvrir) : ') + "fais une recherche sur le site (poste, ville, filtres), copie l'adresse de la page de résultats et colle-la ici. Chaque site est visité à chaque recherche, avec les filtres de ta première recherche active."),
       h('div', { class: 'ligne ajout-site' }, h('label', { class: 'champ large', for: 'site-perso-url' }, h('span', { class: 'titre-champ' }, 'Lien du site', boutonColler(zSite)), zSite), h('label', { class: 'champ', for: 'site-perso-nom' }, h('span', null, 'Nom'), zNom), bouton('Ajouter ce site', ajouterSite, { classe: 'principal', id: 'site-perso-ajouter' })),
       veille.sitesPerso.length ? h('ul', { class: 'liste-sites', id: 'liste-sites' }, veille.sitesPerso.map((x, i) => h('li', null,
@@ -1373,7 +1634,7 @@
 
     // Recherches enregistrées
     const blocs = veille.recherches.map((r, i) => blocRecherche(r, i));
-    main.appendChild(carte('Mes recherches',
+    main.appendChild(carte(['Mes recherches', "Une recherche = des intitulés + des filtres + des sites. Toutes les recherches actives sont lancées par « Chercher maintenant ». « Enregistrer comme profil » garde une copie que tu peux réutiliser même après avoir supprimé la recherche."],
       h('p', { class: 'petit' }, 'Trois façons de chercher, combinables : selon tes filtres (formulaire), selon tes propres recherches faites sur les sites (adresses collées), ou selon ton profil (créée à partir de ton CV).'),
       h('div', { id: 'liste-recherches' }, blocs.length ? blocs : h('p', { class: 'vide' }, 'Aucune recherche enregistrée.')),
       h('div', { class: 'ligne' },
@@ -1388,6 +1649,15 @@
           veille.recherches.push(r); etat.rechercheOuverte = r.id; sauver(true); rendre();
           notifier('Recherche créée à partir de ton CV : vérifie les intitulés et les filtres.', 'ok');
         }, { id: 'ajout-recherche-profil' }))));
+
+    // Profils de recherche enregistrés
+    const profils = veille.profilsRecherche || [];
+    main.appendChild(carte(['Mes profils de recherche (' + profils.length + ')', "Des recherches mises de côté, avec tous leurs filtres. « Utiliser » crée une nouvelle recherche active à partir du profil. Supprimer un profil ne touche pas à tes recherches en cours."],
+      profils.length ? h('ul', { class: 'liste-sites', id: 'liste-profils' }, profils.map((x, j) => h('li', null,
+        h('div', { class: 'cand-info' }, h('b', null, x.nom), h('div', { class: 'petit' }, V.resumeRecherche(x.recherche) + (x.enregistreLe ? ' — enregistré le ' + Core.dateCourte(x.enregistreLe) : ''))),
+        h('div', { class: 'outils' },
+          bouton('Utiliser', () => { const r = V.utiliserProfilRecherche(veille, x.id); etat.rechercheOuverte = r && r.id; sauver(true); rendre(); notifier('Recherche « ' + x.nom + ' » ajoutée et activée.', 'ok'); }, { classe: 'principal petit-btn', id: 'profil-utiliser-' + j }),
+          croix(() => supprimer('Profil « ' + x.nom + ' »', () => veille.profilsRecherche.splice(j, 1)), 'Supprimer ce profil', 'profil-supprimer-' + j))))) : h('p', { class: 'vide' }, "Aucun profil enregistré. Ouvre une recherche et clique « Enregistrer comme profil ».")));
   }
 
   function blocRecherche(r, i) {
@@ -1396,51 +1666,72 @@
     const postesCV = V.postesDuProfil(D.profil);
     const douteuses = (r.urlsPerso || []).filter(V.adresseResultatsDouteuse);
     const p = 'r' + i;
+    // Ville vérifiée dans la base des communes, mise à jour pendant la saisie.
+    const villeVerifiee = h('span', { class: 'petit verif-ville', id: p + '-ville-verif' });
+    const majVille = () => {
+      villeVerifiee.textContent = '';
+      villeVerifiee.className = 'petit verif-ville';
+      if (!String(r.lieu || '').trim()) { villeVerifiee.textContent = 'Aucune ville : toute la France' + (String(r.departement || '').trim() ? ' (ou le département indiqué)' : '') + '.'; return; }
+      if (!root.CEGeo || !root.CEGeo.disponible()) return;
+      const c = V.centreRecherche(r);
+      if (c) { villeVerifiee.textContent = '✓ ' + c.nom + ' (' + c.dep + ') reconnue — ' + (V.rayonKm(r) ? 'offres à ' + V.rayonKm(r) + ' km au plus' : 'offres de cette ville uniquement'); villeVerifiee.classList.add('ok'); }
+      else { villeVerifiee.textContent = "⚠ Ville non reconnue : vérifie l'orthographe (ex. « Saint-Étienne »), ou indique le département. Sans ville reconnue, le rayon ne peut pas être vérifié."; villeVerifiee.classList.add('ko'); }
+    };
+    majVille();
     const section = (titre, ...contenu) => h('details', { class: 'section-filtres', open: true }, h('summary', null, titre), ...contenu);
     const bloc = h('details', { class: 'element recherche', open: etat.rechercheOuverte === r.id || veille.recherches.length === 1 },
       h('summary', null, h('b', null, r.nom || V.liste(r.intitules).join(', ') || 'Nouvelle recherche'), r.active ? '' : ' (en pause)'),
-      h('div', { class: 'ligne' }, caseACocher('Recherche active', r, 'active'), champ('Nom (facultatif)', r, 'nom'), croix(() => supprimer('Recherche « ' + (r.nom || V.liste(r.intitules)[0] || 'sans titre') + ' »', () => veille.recherches.splice(i, 1)), 'Supprimer cette recherche')),
+      h('div', { class: 'ligne' }, caseACocher('Recherche active', r, 'active', null, "Décoche pour mettre la recherche en pause sans la supprimer : elle n'est plus lancée, mais tout est gardé."), champ('Nom (facultatif)', r, 'nom'),
+        bouton('Enregistrer comme profil', () => {
+          const res = V.enregistrerProfilRecherche(veille, r, r.nom);
+          sauver(true); rendre();
+          notifier('Profil de recherche « ' + res.profil.nom + ' » ' + (res.remplace ? 'mis à jour' : 'enregistré') + '. Tu le retrouves dans « Mes profils de recherche ».', 'ok');
+        }, { id: p + '-enregistrer-profil', titre: 'Garde une copie de cette recherche pour la réutiliser plus tard' }),
+        bouton('Supprimer', () => supprimer('Recherche « ' + (r.nom || V.liste(r.intitules)[0] || 'sans titre') + ' »', () => veille.recherches.splice(i, 1)), { classe: 'danger', id: p + '-supprimer', titre: 'Supprime cette recherche (les offres déjà trouvées restent)' })),
       section('Poste',
         !V.liste(r.intitules).length ? h('div', { class: 'bandeau', id: p + '-alerte-intitules' },
           "Aucun intitulé : la recherche prend toutes les offres qui respectent tes critères (lieu, contrat, date, salaire…), tous métiers confondus. Pour des offres plus ciblées, écris un ou plusieurs intitulés.",
           postesCV.length ? h('div', { class: 'ligne' }, bouton('Utiliser les postes de mon CV (' + postesCV.join(', ') + ')', () => { r.intitules = postesCV.slice(); etat.rechercheOuverte = r.id; sauver(true); rendre(); }, { id: p + '-postes-cv' })) : null) : null,
-        lignes('Intitulés recherchés (un par ligne) — ex. assistante commerciale, assistante ADV, chargée de clientèle', r, 'intitules', { id: p + '-intitules', rows: 3 }),
+        lignes('Intitulés recherchés (un par ligne) — ex. assistante commerciale, assistante ADV, chargée de clientèle', r, 'intitules', { id: p + '-intitules', rows: 3, aide: "Les postes que tu cherches. Chaque intitulé est cherché séparément sur chaque site. Mets les variantes (ex. « vendeur » et « conseiller de vente »). Sans intitulé, toutes les offres qui respectent tes autres critères sont prises." }),
         h('div', { class: 'grille' },
-          champ("Mots obligatoires dans l'intitulé (au moins un, séparés par des virgules)", r, 'motsObligatoires', { id: p + '-obligatoires' }),
-          champ('Mots à exclure (séparés par des virgules)', r, 'exclure', { id: p + '-exclure', placeholder: 'ex. alternance, terrain, nuit' }),
-          h('label', { class: 'champ' }, h('span', null, 'Niveau'), choix(p + '-niveau', [['indifferent', 'Indifférent'], ['non-cadre', 'Non cadre'], ['cadre', 'Cadre']], r, 'niveau')),
-          h('label', { class: 'champ' }, h('span', null, 'Expérience demandée au maximum'), choix(p + '-exp', [['', 'Indifférent'], ['0', 'Débutant accepté'], ['1', '1 an'], ['2', '2 ans'], ['3', '3 ans'], ['5', '5 ans']], r, 'experienceMax')))),
+          champ("Mots obligatoires dans l'intitulé (au moins un, séparés par des virgules)", r, 'motsObligatoires', { id: p + '-obligatoires', aide: "Une offre est gardée seulement si son intitulé contient au moins un de ces mots. Ex. « commercial, vente » écarte « Préparateur de commandes »." }),
+          champ('Mots à exclure (séparés par des virgules)', r, 'exclure', { id: p + '-exclure', placeholder: 'ex. alternance, terrain, nuit', aide: "Une offre est écartée si son intitulé ou son texte contient un de ces mots." }),
+          h('label', { class: 'champ' }, etiquette('Niveau', "Cadre ou non cadre, quand l'annonce le précise."), choix(p + '-niveau', [['indifferent', 'Indifférent'], ['non-cadre', 'Non cadre'], ['cadre', 'Cadre']], r, 'niveau')),
+          h('label', { class: 'champ' }, etiquette('Expérience demandée au maximum', "Écarte les annonces qui exigent plus d'années d'expérience que le nombre choisi (quand l'annonce l'écrit, ex. « 5 ans d'expérience exigés »)."), choix(p + '-exp', [['', 'Indifférent'], ['0', 'Débutant accepté'], ['1', '1 an'], ['2', '2 ans'], ['3', '3 ans'], ['5', '5 ans']], r, 'experienceMax')))),
       section('Lieu',
         h('div', { class: 'grille' },
-          champ('Ville', r, 'lieu', { id: p + '-lieu', placeholder: 'ex. Lyon' }),
-          champ('Département', r, 'departement', { id: p + '-dep', placeholder: 'ex. 69' }),
-          champ('Rayon (km)', r, 'rayon', { type: 'number' }),
-          champ('Villes à exclure', r, 'villesExclues', { placeholder: 'ex. Vénissieux, Villefranche' }),
-          h('label', { class: 'champ' }, h('span', null, 'Télétravail'), choix(p + '-tt', [['indifferent', 'Indifférent'], ['partiel', 'Au moins partiel'], ['complet', 'Complet']], r, 'teletravail'))),
-        caseACocher("Je n'ai pas le permis : écarter les offres qui l'exigent", r, 'sansPermis')),
+          champ('Ville', r, 'lieu', { id: p + '-lieu', placeholder: 'ex. Limoges', apres: () => majVille(), sous: villeVerifiee,
+            aide: "La ville autour de laquelle chercher. Elle est vérifiée dans la liste de toutes les communes de France, enregistrée dans l'application (sans Internet). Chaque offre trouvée est ensuite placée sur la carte : celles hors de ton rayon sont écartées, même si le site les a montrées." }),
+          champ('Département', r, 'departement', { id: p + '-dep', placeholder: 'ex. 87', apres: () => majVille(), aide: "Facultatif. Utile si plusieurs villes portent le même nom (ex. Saint-Denis 93 ou 974). Sans ville, la recherche se fait sur tout le département." }),
+          h('label', { class: 'champ' }, etiquette('Rayon autour de la ville', "Distance maximum, à vol d'oiseau, entre ta ville et celle de l'offre. « Uniquement cette ville » : seules les offres situées dans la ville choisie sont gardées. Pour les très petites communes, la position est estimée à quelques km près : une petite marge est alors ajoutée."),
+            choix(p + '-rayon', [0, 5, 10, 15, 20, 25, 30, 40, 50, 75, 100, 150].concat([Number(r.rayon)].filter(x => x > 0 && [5, 10, 15, 20, 25, 30, 40, 50, 75, 100, 150].indexOf(x) < 0)).sort((a, b) => a - b).map(x => [x, x === 0 ? 'Uniquement cette ville' : x + ' km']), r, 'rayon', () => majVille())),
+          champ('Villes à exclure', r, 'villesExclues', { placeholder: 'ex. Vénissieux, Villefranche', aide: "Les offres situées dans ces villes sont écartées, même si elles sont dans ton rayon. Sépare les villes par des virgules." }),
+          h('label', { class: 'champ' }, etiquette('Télétravail', "« Au moins partiel » : garde en priorité les offres qui mentionnent du télétravail. « Complet » : 100 % à distance."), choix(p + '-tt', [['indifferent', 'Indifférent'], ['partiel', 'Au moins partiel'], ['complet', 'Complet']], r, 'teletravail'))),
+        caseACocher("Cacher les offres dont la ville n'est pas reconnue", r, 'lieuStrict', null, "Certaines annonces n'indiquent pas clairement leur ville. Par défaut, elles sont gardées avec la mention « Lieu à vérifier » (et une note plus basse). Coche cette case pour ne voir que les offres dont la ville est sûre et dans ton rayon."),
+        caseACocher("Je n'ai pas le permis : écarter les offres qui l'exigent", r, 'sansPermis', null, "Les annonces qui écrivent « permis B exigé » ou « véhicule indispensable » sont écartées.")),
       section('Contrat et horaires',
         h('div', { class: 'groupe-cases ligne-cases' }, casesListe(p + '-ct', V.CONTRATS, () => r.contrats)),
         h('div', { class: 'grille' },
-          champ('Durée minimum d\'un CDD (mois)', r, 'dureeMinCDD', { type: 'number' }),
+          champ('Durée minimum d\'un CDD (mois)', r, 'dureeMinCDD', { type: 'number', aide: "Écarte les CDD plus courts que ce nombre de mois (quand l'annonce indique la durée)." }),
           h('label', { class: 'champ' }, h('span', null, 'Temps de travail'), choix(p + '-temps', [['indifferent', 'Indifférent'], ['plein', 'Temps plein'], ['partiel', 'Temps partiel']], r, 'tempsTravail'))),
         h('div', { class: 'groupe-cases ligne-cases' }, h('span', { class: 'petit-titre' }, 'Écarter : '), casesListe(p + '-hz', V.HORAIRES, () => r.horairesExclus))),
       section('Salaire',
         h('div', { class: 'grille' },
-          champ('Salaire minimum (brut)', r, 'salaireMin', { type: 'number', id: p + '-salaire' }),
+          champ('Salaire minimum (brut)', r, 'salaireMin', { type: 'number', id: p + '-salaire', aide: "Salaire brut. Les offres qui indiquent un salaire plus bas sont écartées ; celles sans salaire sont gardées, sauf si tu coches la case ci-dessous. La conversion mois / an / heure est automatique (35 h par semaine)." }),
           h('label', { class: 'champ' }, h('span', null, 'Par'), choix(p + '-periode', [['mois', 'mois'], ['an', 'an'], ['heure', 'heure']], r, 'periodeSalaire'))),
         caseACocher("Cacher les offres qui n'indiquent pas de salaire", r, 'masquerSansSalaire')),
       section('Entreprise et annonce',
-        caseACocher("Exclure les agences d'intérim", r, 'exclureInterim'),
-        caseACocher('Exclure les cabinets de recrutement', r, 'exclureCabinets'),
+        caseACocher("Exclure les agences d'intérim", r, 'exclureInterim', null, "Écarte les offres publiées par Adecco, Randstad, Manpower, etc. ou qui parlent de mission d'intérim."),
+        caseACocher('Exclure les cabinets de recrutement', r, 'exclureCabinets', null, "Écarte les annonces de cabinets (« pour le compte de notre client… »), où l'entreprise qui recrute n'est pas nommée."),
         caseACocher('Offres accessibles aux travailleurs handicapés (France Travail)', r, 'handicap'),
         caseACocher('Cacher les annonces sans vraie description', r, 'masquerSansDescription'),
         h('label', { class: 'champ' }, h('span', null, 'Publiées depuis'), choix(p + '-jours', V.PERIODES.map(x => [x.jours, x.nom]), r, 'jours'))),
       section('Sources',
-        h('div', { class: 'groupe-cases' }, h('div', { class: 'petit-titre' }, 'API officielles'), casesListe(p + '-api', V.SOURCES_API, () => r.api)),
+        h('div', { class: 'groupe-cases' }, h('div', { class: 'petit-titre' }, 'API officielles', aide("Les API sont des accès officiels aux offres, sans passer par les pages des sites : plus fiables. Adzuna : clé gratuite à créer sur developer.adzuna.com. France Travail : accès à demander sur francetravail.io. Les clés se collent dans Réglages.")), casesListe(p + '-api', V.SOURCES_API, () => r.api)),
         h('div', { class: 'groupe-cases' }, h('div', { class: 'petit-titre' }, root.CEDesktop ? 'Sites lus par le logiciel' : 'Sites (lus par le logiciel ; ici : liens à ouvrir)'), casesListe(p + '-site', V.SITES_RECHERCHE, () => r.sites, () => { etat.rechercheOuverte = r.id; rendre(); })),
         (() => { const l = lignes("Tes propres recherches : fais une recherche sur n'importe quel site avec tous ses filtres, copie l'adresse de la page de résultats et colle-la ici (une par ligne)", r, 'urlsPerso', { rows: 2, id: p + '-perso', placeholder: 'https://…' }); l.querySelector('span').appendChild(boutonColler(l.querySelector('textarea'))); return l; })(),
         douteuses.length ? h('div', { class: 'bandeau erreur' }, '⚠ Ces adresses ressemblent à une page de formulaire, pas à une liste d\'offres : ' + douteuses.join(', ') + ". Fais ta recherche sur le site, attends que la liste d'offres s'affiche, puis copie l'adresse de cette page (elle contient en général un « ? »).") : null,
-        h('label', { class: 'champ' }, h('span', null, 'Pages de résultats lues par site (arrêt automatique à la dernière page)'), choix(p + '-pages', [[V.PAGES_MAX, 'Toutes (jusqu\'à ' + V.PAGES_MAX + ')'], [30, '30 pages au plus'], [10, '10 pages au plus'], [3, '3 pages au plus'], [1, '1 page']], veille, 'pagesMax')),
+        h('label', { class: 'champ' }, etiquette('Pages de résultats lues par site (arrêt automatique à la dernière page)', "Le logiciel lit la page 1, puis la 2, la 3… jusqu'à ce qu'une page n'apporte plus d'offre nouvelle. Limite le nombre de pages si la recherche est trop longue."), choix(p + '-pages', [[V.PAGES_MAX, 'Toutes (jusqu\'à ' + V.PAGES_MAX + ')'], [30, '30 pages au plus'], [10, '10 pages au plus'], [3, '3 pages au plus'], [1, '1 page']], veille, 'pagesMax')),
         adresses.length ? h('details', null, h('summary', null, 'Ouvrir sur les sites (' + adresses.length + ')'),
           h('ul', { class: 'liens-recherche' }, adresses.map(a => h('li', null, h('a', { href: a.url, target: '_blank', rel: 'noopener' }, a.nom), a.sure ? '' : h('span', { class: 'petit' }, ' — adresse à confirmer'))))) : null));
     bloc.addEventListener('toggle', () => { if (bloc.open) etat.rechercheOuverte = r.id; else if (etat.rechercheOuverte === r.id) etat.rechercheOuverte = null; });
@@ -1464,7 +1755,7 @@
       el.onchange = () => { R.mode = val; sauver(true); rendre(); };
       return h('label', { class: 'case bloc', for: 'mode-' + val }, el, ' ', h('b', null, texte), h('div', { class: 'petit' }, detail));
     };
-    main.appendChild(carte("Comment l'IA travaille",
+    main.appendChild(carte(["Comment l'IA travaille", "L'IA écrit ton CV adapté et ta lettre à partir de ton profil et de l'offre. « Avec ma clé API » : tout est automatique, payé à l'usage chez le fournisseur. « Sans clé » : gratuit, l'application prépare une demande que tu colles toi-même dans ChatGPT ou Claude."],
       radio('api', 'Avec ma clé API (automatique) — Claude, ChatGPT, Mistral, Gemini…', "Tout se fait en un clic. Avec Claude, l'application lit aussi elle-même les adresses des offres. Payant à l'usage chez le fournisseur choisi, quelques centimes par candidature."),
       radio('manuel', 'Sans clé (copier-coller)', "Gratuit : l'application prépare la demande, tu la colles dans ChatGPT ou Claude, puis tu recolles la réponse.")));
     if (R.mode === 'api') {
@@ -1472,7 +1763,7 @@
       Object.keys(AI.FOURNISSEURS).forEach(k => selF.appendChild(h('option', { value: k }, AI.FOURNISSEURS[k].nom)));
       selF.value = AI.fournisseur(R);
       selF.onchange = () => { R.fournisseur = selF.value; R.autreModele = ''; sauver(true); rendre(); };
-      main.appendChild(carte('Quelle IA utiliser ?', h('label', { class: 'champ large', for: 'fournisseur' }, h('span', null, 'Fournisseur'), selF),
+      main.appendChild(carte(['Quelle IA utiliser ?', "Le service d'IA qui rédige. Chacun a sa propre clé et son propre tarif. Claude est le seul qui sait aussi ouvrir lui-même les liens des offres sur le web."], h('label', { class: 'champ large', for: 'fournisseur' }, h('span', null, 'Fournisseur'), selF),
         h('p', { class: 'petit' }, "Claude est le plus complet : il lit aussi les liens des offres et cherche des offres sur le web. Avec les autres IA, l'application lit les offres elle-même dans le logiciel pour ordinateur ; sur la version web, colle le texte de l'annonce.")));
     }
     if (R.mode === 'api' && AI.fournisseur(R) !== 'claude') {
@@ -1509,7 +1800,7 @@
       Core.MODELES.forEach(m => sel.appendChild(h('option', { value: m.id }, m.nom + ' — environ ' + Core.estimerCout(m.id, 100).toFixed(2).replace('.', ',') + ' $ pour 100 candidatures')));
       sel.value = R.modele;
       sel.onchange = () => { R.modele = sel.value; sauver(true); };
-      main.appendChild(carte('Clé API Claude',
+      main.appendChild(carte(['Clé API Claude', "Une clé API est un code secret qui permet à l'application d'utiliser Claude avec ton compte. Elle reste sur cet appareil et n'est jamais dans les sauvegardes. Le crédit ajouté sur la console est consommé à chaque candidature (quelques centimes)."],
         h('ol', { class: 'etapes' },
           h('li', null, 'Va sur ', h('a', { href: 'https://console.anthropic.com', target: '_blank', rel: 'noopener' }, 'console.anthropic.com'), ' et crée un compte.'),
           h('li', null, 'Dans « Billing », ajoute un petit crédit (par exemple 5 $).'),
@@ -1517,7 +1808,7 @@
         h('div', { class: 'ligne' }, h('label', { class: 'champ large', for: 'cle-api' }, h('span', null, 'Ta clé'), cle), voir,
           bouton('Tester la clé', async () => { etatTest.textContent = 'Test en cours…'; try { await AI.testerCle(R); etatTest.textContent = '✓ La clé fonctionne.'; } catch (e) { etatTest.textContent = e.message; } }, { id: 'tester-cle' }), etatTest),
         h('p', { class: 'petit' }, "La clé reste uniquement dans ce navigateur, sur cet ordinateur. Ne la donne à personne et ne l'envoie jamais par message."),
-        h('label', { class: 'champ large', for: 'modele' }, h('span', null, 'Modèle (estimation, pas une mesure)'), sel)));
+        h('label', { class: 'champ large', for: 'modele' }, etiquette('Modèle (estimation, pas une mesure)', "Opus : meilleure qualité, plus cher. Sonnet : très bon et moins cher. Le coût affiché est une estimation pour 100 candidatures."), sel)));
     }
     const ton = h('select', { id: 'ton' });
     ['professionnel et chaleureux', 'formel et sobre', 'dynamique et enthousiaste', 'simple et direct'].forEach(t => ton.appendChild(h('option', { value: t }, t)));
@@ -1535,7 +1826,7 @@
     delai.oninput = () => { R.delaiRelance = Math.max(1, Number(delai.value) || 7); sauver(); };
     const etatAz = h('span', { class: 'petit', id: 'etat-adzuna' }), etatFt = h('span', { class: 'petit', id: 'etat-ft' });
     const tester = (source, el) => async () => { el.textContent = 'Test en cours…'; try { const n = await root.CESources.tester(source, R); el.textContent = '✓ Fonctionne (' + n + ' offres de test).'; } catch (e) { el.textContent = e.message; } };
-    main.appendChild(carte("Sources officielles d'offres (pour « Nouvelles offres »)",
+    main.appendChild(carte(["Sources officielles d'offres (pour « Nouvelles offres »)", "Des accès officiels aux offres d'emploi, en plus de la lecture des sites. Ils sont plus fiables (pas de blocage) mais demandent un compte gratuit chez Adzuna ou France Travail."],
       h('p', { class: 'petit' }, "Facultatif. Ces identifiants restent sur cet appareil, ne sont jamais dans les sauvegardes ni sur GitHub." + (root.CEDesktop ? '' : " Dans la version web, le navigateur peut bloquer ces sources : elles fonctionnent à coup sûr dans le logiciel.")),
       h('h3', null, 'Adzuna (gratuit, limité)'),
       h('ol', { class: 'etapes' }, h('li', null, 'Crée un compte sur ', h('a', { href: 'https://developer.adzuna.com/signup', target: '_blank', rel: 'noopener' }, 'developer.adzuna.com'), '.'), h('li', null, 'Dans ton tableau de bord, copie « Application ID » et « Application Key ».')),
@@ -1554,10 +1845,45 @@
     themeSel.onchange = () => { R.theme = themeSel.value; sauver(true); rendre(); };
     main.appendChild(carte('Apparence', h('label', { class: 'champ', for: 'theme' }, h('span', null, 'Thème'), themeSel)));
     main.appendChild(carte('Lettre et CV', h('div', { class: 'grille' },
-      h('label', { class: 'champ', for: 'ton' }, h('span', null, 'Ton de la lettre'), ton),
+      h('label', { class: 'champ', for: 'ton' }, etiquette('Ton de la lettre', "Le style d'écriture demandé à l'IA pour toutes tes lettres. Tu peux toujours retoucher chaque lettre ensuite."), ton),
       h('label', { class: 'champ', for: 'longueur' }, h('span', null, 'Longueur de la lettre'), longueur),
       h('label', { class: 'champ', for: 'couleur' }, h('span', null, 'Couleur du CV'), couleur),
-      h('label', { class: 'champ', for: 'delai-relance' }, h('span', null, 'Relance après (jours)'), delai))));
+      h('label', { class: 'champ', for: 'delai-relance' }, etiquette('Relance après (jours)', "Après l'envoi d'une candidature, le Suivi te rappelle de relancer l'employeur au bout de ce nombre de jours, s'il n'a pas répondu."), delai))));
+
+    // Mes adresses mail (pour « Contacter par mail »)
+    R.mails = R.mails || [];
+    const zAdresse = h('input', { id: 'mail-nouvelle', type: 'email', placeholder: 'ton.adresse@exemple.fr', autocomplete: 'email' });
+    const selClient = h('select', { id: 'mail-nouveau-client' });
+    const mac = root.CEDesktop && root.CEDesktop.plateforme === 'darwin';
+    Core.CLIENTS_MAIL.filter(x => !x.mac || mac).forEach(x => selClient.appendChild(h('option', { value: x.id }, x.nom + (x.pj && mac ? ' — pièces jointes automatiques' : ''))));
+    zAdresse.oninput = () => { selClient.value = Core.clientConseille(zAdresse.value, mac ? 'darwin' : ''); };
+    selClient.value = mac ? 'apple-mail' : 'defaut';
+    const ajouterMail = () => {
+      const l = Core.normaliserMails([{ adresse: zAdresse.value, client: selClient.value }]);
+      if (!l.length) { notifier('Adresse mail invalide.', 'erreur'); return; }
+      if (R.mails.some(m => m.adresse === l[0].adresse)) { notifier('Cette adresse est déjà enregistrée.', 'erreur'); return; }
+      R.mails.push(l[0]);
+      if (!R.mailParDefaut) R.mailParDefaut = l[0].id;
+      sauver(true); rendre(); notifier('Adresse ajoutée : ' + l[0].adresse, 'ok');
+    };
+    zAdresse.addEventListener('keydown', (e) => { if (e.key === 'Enter') { e.preventDefault(); ajouterMail(); } });
+    main.appendChild(carte(['Mes adresses mail', "Les adresses avec lesquelles tu écris aux employeurs. Pour chacune, choisis où le mail s'ouvre : l'application Mail ou Outlook du Mac (le CV et la lettre sont alors joints automatiquement), Gmail / Outlook.com / Yahoo dans le navigateur, ou l'application mail par défaut. L'application ne se connecte pas à ta boîte mail et ne connaît pas ton mot de passe : elle prépare le message, c'est toi qui l'envoies."],
+      R.mails.length ? h('ul', { class: 'liste-sites', id: 'liste-mails' }, R.mails.map((m, i) => {
+        const sel = h('select', { 'aria-label': 'Messagerie pour ' + m.adresse, id: 'mail-client-' + i });
+        Core.CLIENTS_MAIL.filter(x => !x.mac || mac || x.id === m.client).forEach(x => sel.appendChild(h('option', { value: x.id }, x.nom)));
+        sel.value = m.client;
+        sel.onchange = () => { m.client = sel.value; sauver(true); };
+        const sig = h('textarea', { rows: 2, placeholder: 'Signature (facultatif) — sinon : ton nom, téléphone et e-mail du profil', 'aria-label': 'Signature pour ' + m.adresse });
+        sig.value = m.signature || '';
+        sig.oninput = () => { m.signature = sig.value.slice(0, 500); sauver(); };
+        return h('li', null,
+          h('div', { class: 'cand-info' }, h('b', null, m.adresse, R.mailParDefaut === m.id ? h('span', { class: 'petit' }, ' — par défaut') : null), h('div', { class: 'ligne' }, sel, R.mailParDefaut !== m.id ? bouton('Par défaut', () => { R.mailParDefaut = m.id; sauver(true); rendre(); }, { classe: 'petit-btn' }) : null), sig),
+          croix(() => supprimer('Adresse « ' + m.adresse + ' »', () => { R.mails.splice(i, 1); if (R.mailParDefaut === m.id) R.mailParDefaut = R.mails[0] ? R.mails[0].id : ''; }), 'Retirer cette adresse'));
+      })) : h('p', { class: 'vide' }, 'Aucune adresse enregistrée.'),
+      h('div', { class: 'ligne ajout-site' },
+        h('label', { class: 'champ large', for: 'mail-nouvelle' }, h('span', null, 'Ajouter une adresse'), zAdresse),
+        h('label', { class: 'champ', for: 'mail-nouveau-client' }, h('span', null, "S'ouvre dans"), selClient),
+        bouton('+ Ajouter', ajouterMail, { classe: 'principal', id: 'mail-ajouter' }))));
 
     if (root.CEDesktop) main.appendChild(carte('Version ordinateur',
       h('p', { class: 'petit' }, "Tu utilises le logiciel Candidature Express pour " + (root.CEDesktop.plateforme === 'darwin' ? 'Mac' : 'Windows') + ". Il lit lui-même les pages des offres et enregistre les PDF directement."),
@@ -1581,7 +1907,7 @@
         D = data; sauver(true); notifier('Sauvegarde restaurée.', 'ok'); rendre();
       } catch (e) { notifier("Ce fichier n'est pas une sauvegarde valide.", 'erreur'); }
     };
-    main.appendChild(carte('Sauvegarde',
+    main.appendChild(carte(['Sauvegarde', "Tes données (profil, candidatures, recherches) sont enregistrées sur cet appareil uniquement. La sauvegarde est un fichier à garder ou à ouvrir sur un autre appareil. Elle ne contient jamais tes clés API."],
       h('p', { class: 'petit' }, "Tes données sont dans ce navigateur. Exporte régulièrement une sauvegarde (elle ne contient pas ta clé API), par exemple avant de vider l'historique ou de changer d'ordinateur."),
       h('div', { class: 'ligne' },
         bouton('Exporter mes données', () => { const copie = JSON.parse(JSON.stringify(D)); copie.reglages.cleApi = ''; copie.reglages.adzunaCle = ''; copie.reglages.ftSecret = ''; copie.reglages.autreCle = ''; Docs.telecharger(new Blob([JSON.stringify(copie, null, 2)], { type: 'application/json' }), 'candidature-express-sauvegarde-' + Core.todayISO() + '.json'); }, { id: 'export-json' }),

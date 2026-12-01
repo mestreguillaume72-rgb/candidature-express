@@ -1,5 +1,27 @@
 # Journal des versions
 
+## 1.3.0 — lieu vérifié, mails, profils de recherche, explications (étape 09)
+- Recherche : bouton « Arrêter la recherche » (arrêt propre, offres déjà trouvées gardées).
+- Lieu vérifié sur l'appareil, sans Internet : base de toutes les communes de France
+  (app/vendor/communes.js). La ville de la recherche est contrôlée pendant la saisie ; chaque
+  offre est placée sur la carte et écartée si elle est hors du rayon (distance affichée).
+  Rayon au choix, dont « Uniquement cette ville ». Option pour cacher les offres dont la ville
+  n'est pas reconnue. France Travail reçoit le code de la ville (plus précis que le département).
+- « Tester les sites » (logiciel) : tableau site par site (lecture, offres, villes, rayon).
+- Profils de recherche : « Enregistrer comme profil », réutiliser, supprimer (avec annulation) ;
+  bouton « Supprimer » pour chaque recherche.
+- Candidature : boutons de téléchargement du CV et de la lettre (PDF ou Word) dans chaque onglet.
+- Onglet « Postuler et envoyer » : comment postuler d'après l'annonce (adresse mail, nom,
+  téléphone, consigne — jamais inventés), bouton vers l'annonce, « Contacter par mail ».
+- Mail : adresses enregistrées dans Réglages (Mail ou Outlook du Mac avec pièces jointes
+  automatiques ; Gmail, Outlook.com, Yahoo ou application par défaut). Destinataire prérempli
+  si l'annonce donne une adresse. Rien n'est envoyé sans toi.
+- Explications « ? » sur les réglages et champs importants.
+- Après relecture : un nom de région (« Bretagne », « Pays de la Loire »…) ou une ville citée au
+  passage dans l'annonce ne fait jamais écarter une offre (elle passe « à vérifier ») ; communes
+  d'outre-mer ajoutées ; nom, téléphone et lien de contact donnés par l'IA vérifiés dans le texte
+  de l'annonce ; adresse mail mieux découpée ; partage sur iPhone fiabilisé.
+
 ## 1.2.0 — annonce en capture d'écran (étape 08)
 - Nouvelle offre : zone « Capture(s) d'écran de l'annonce » (choisir, glisser-déposer ou
   coller avec Cmd+V / Ctrl+V, jusqu'à 6 captures, PDF accepté). L'application lit le texte

@@ -1,7 +1,7 @@
 {
   "name": "candidature-express",
   "productName": "Candidature Express",
-  "version": "1.2.0",
+  "version": "1.3.0",
   "description": "CV d'une page et lettre de motivation adaptés à chaque offre d'emploi, avec suivi des candidatures.",
   "main": "main.js",
   "private": true,
@@ -30,7 +30,8 @@
       "minimumSystemVersion": "12.0",
       "identity": "-",
       "hardenedRuntime": false,
-      "icon": "build/icon.png"
+      "icon": "build/icon.png",
+      "extendInfo": { "NSAppleEventsUsageDescription": "Candidature Express prépare un nouveau message dans Mail ou Outlook, avec ton CV et ta lettre en pièces jointes. Rien n'est envoyé sans toi." }
     },
     "dmg": { "title": "Candidature Express ${version}" },
     "win": { "target": ["nsis"], "icon": "build/icon.png" },

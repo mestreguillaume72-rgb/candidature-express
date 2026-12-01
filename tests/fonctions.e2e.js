@@ -1,0 +1,240 @@
+// Nouvelles fonctions : explications « ? », lieu vérifié (base des communes), profils de recherche,
+// arrêt d'une recherche, test des sites, contact de l'employeur, mail, téléchargements.
+// Lancement : node tests/fonctions.e2e.js
+const { chromium } = require('playwright');
+const path = require('path');
+const assert = require('assert/strict');
+const { spawn } = require('child_process');
+
+const RACINE = path.resolve(__dirname, '..');
+const PORT = 8767;
+const URL_APP = 'http://127.0.0.1:' + PORT + '/index.html';
+const etape = (t) => console.log('• ' + t);
+
+// Faux logiciel : chaque site renvoie 3 pages de 4 offres (villes variées), lecture lente pour tester l'arrêt.
+const FAUX_LOGICIEL = () => {
+  window.__lues = [];
+  window.__lent = 0;
+  const VILLES = ['Limoges (87)', 'Panazol - 87', 'Bordeaux (33)', 'Agent polyvalent'];
+  window.CEDesktop = {
+    plateforme: 'linux',
+    http: async () => ({ status: 500, body: '' }),
+    demarrageAuto: async (v) => !!v,
+    chercherOffres: async (url) => {
+      window.__lues.push(url);
+      if (window.__lent) await new Promise(r => setTimeout(r, window.__lent));
+      const u = new URL(url);
+      if (u.hostname !== 'fr.indeed.com') return { liens: [] };
+      const n = Number(u.searchParams.get('start') || 0) / 10;
+      if (n >= 3) return { adresse: url, liens: [] };
+      return { adresse: url, titrePage: 'Indeed', liens: VILLES.map((v, i) => ({ url: 'https://fr.indeed.com/viewjob?jk=' + (n * 10 + i + 0x100000).toString(16).padStart(12, '0'), titre: 'Vendeur conseil H/F', extrait: 'Magasin Sport — ' + v + ' — CDI' })) };
+    }
+  };
+};
+
+(async () => {
+  const serveur = spawn('python3', ['-m', 'http.server', String(PORT), '--bind', '127.0.0.1'], { cwd: RACINE, stdio: 'ignore' });
+  process.on('exit', () => serveur.kill());
+  await new Promise(r => setTimeout(r, 800));
+  const navigateur = await chromium.launch();
+  const erreurs = [];
+
+  // ---------- 1) Logiciel simulé : recherche, lieu, profils, arrêt, test des sites ----------
+  {
+    const page = await navigateur.newPage({ viewport: { width: 1280, height: 900 } });
+    page.on('pageerror', e => erreurs.push(e.message));
+    await page.addInitScript(FAUX_LOGICIEL);
+    await page.goto(URL_APP);
+    await page.waitForSelector('#nav-veille');
+    await page.evaluate(() => { const D = CEApp.donnees(); D.veille.auto = false; D.veille.seuil = 0; CEApp.rendre(); });
+    await page.click('#nav-veille');
+    await page.click('#ajout-recherche');
+
+    // Explication « ? »
+    const bulle = page.locator('#veille-lancer ~ .aide .aide-texte');
+    assert.ok(await bulle.isHidden(), 'explication cachée au départ');
+    await page.click('#veille-lancer ~ .aide .aide-btn');
+    assert.ok(await bulle.isVisible(), 'explication affichée au clic');
+    assert.match(await bulle.textContent(), /Arrêter la recherche/);
+    await page.click('#veille-lancer ~ .aide .aide-btn');
+    assert.ok(await bulle.isHidden());
+    assert.ok(await page.locator('.aide-btn').count() >= 20, 'explications présentes partout : ' + await page.locator('.aide-btn').count());
+    etape('Explications « ? » : affichées et cachées au clic, présentes sur les réglages importants');
+
+    // Ville vérifiée
+    await page.fill('#r0-intitules', 'vendeur');
+    await page.fill('#r0-lieu', 'Limogs');
+    assert.match(await page.textContent('#r0-ville-verif'), /Ville non reconnue/);
+    await page.fill('#r0-lieu', 'Limoges');
+    assert.match(await page.textContent('#r0-ville-verif'), /✓ Limoges \(87\) reconnue — offres à 25 km au plus/);
+    await page.selectOption('#r0-rayon', '20');
+    assert.match(await page.textContent('#r0-ville-verif'), /20 km au plus/);
+    assert.ok((await page.locator('#r0-rayon option').allTextContents()).includes('Uniquement cette ville'));
+    await page.evaluate(() => { CEApp.donnees().veille.recherches[0].sites = ['indeed']; CEApp.donnees().veille.recherches[0].api = []; CEApp.rendre(); });
+    etape('Ville vérifiée pendant la saisie (base des communes), rayon au choix');
+
+    // Recherche complète : offres hors rayon écartées
+    await page.click('#veille-lancer');
+    await page.waitForFunction(() => !document.querySelector('#veille-progression') && document.querySelector('#rapport-sites'), null, { timeout: 60000 });
+    const offres = await page.evaluate(() => CEApp.donnees().veille.offres.map(o => ({ ville: o.geo && o.geo.ville, statut: o.geo && o.geo.statut })));
+    assert.equal(offres.length, 9, '3 pages × (Limoges + Panazol + sans ville) ; Bordeaux écarté : ' + JSON.stringify(offres));
+    assert.ok(!offres.some(o => o.ville === 'Bordeaux'), 'Bordeaux (220 km) écarté');
+    assert.equal(offres.filter(o => o.statut === 'inconnu').length, 3, 'offres sans ville : gardées, « lieu à vérifier »');
+    await page.click('#filtre-toutes');
+    const badges = await page.locator('.badge-lieu').allTextContents();
+    assert.ok(badges.some(b => /📍 Limoges — ta ville/.test(b)), badges.join(' | '));
+    assert.ok(badges.some(b => /📍 Panazol — 5 km de ta ville/.test(b)), badges.join(' | '));
+    assert.ok(badges.some(b => /Lieu à vérifier/.test(b)));
+    await page.click('#rapport-sites summary').catch(() => {});
+    assert.match(await page.textContent('#rapport-sites'), /3 écartée\(s\) par tes filtres/);
+    etape('Recherche : villes placées sur la carte, offres hors rayon écartées, distance affichée');
+
+    // Ville non reconnue cachée sur demande
+    await page.evaluate(() => { const D = CEApp.donnees(); D.veille.offres = []; D.veille.derniereRecherche = ''; D.veille.recherches[0].lieuStrict = true; CEApp.rendre(); });
+    await page.click('#veille-lancer');
+    await page.waitForFunction(() => !document.querySelector('#veille-progression'), null, { timeout: 60000 });
+    assert.equal(await page.evaluate(() => CEApp.donnees().veille.offres.length), 6, 'case cochée : offres sans ville cachées');
+    etape('« Cacher les offres dont la ville n\'est pas reconnue » OK');
+
+    // Arrêter la recherche
+    await page.evaluate(() => { const D = CEApp.donnees(); D.veille.offres = []; D.veille.recherches[0].lieuStrict = false; window.__lues = []; window.__lent = 700; CEApp.rendre(); });
+    await page.click('#veille-lancer');
+    await page.waitForSelector('#veille-arreter');
+    await page.waitForFunction(() => window.__lues.length >= 1);
+    await page.click('#veille-arreter');
+    await page.waitForFunction(() => !document.querySelector('#veille-progression'), null, { timeout: 30000 });
+    const lues = await page.evaluate(() => window.__lues.length);
+    assert.ok(lues <= 2, 'arrêt après la page en cours (' + lues + ' page(s) lue(s) sur 4)');
+    assert.match(await page.textContent('#notifs'), /Recherche arrêtée\. \d+ nouvelle\(s\) offre\(s\) gardée\(s\)/);
+    assert.ok(await page.evaluate(() => CEApp.donnees().veille.offres.length) >= 1, 'offres déjà trouvées gardées');
+    assert.match(await page.textContent('#veille-bilan'), /Recherche arrêtée avant la fin/);
+    await page.evaluate(() => { window.__lent = 0; });
+    etape('« Arrêter la recherche » : arrêt propre, offres déjà trouvées gardées');
+
+    // Profils de recherche : enregistrer, supprimer la recherche, réutiliser, supprimer le profil (+ annuler)
+    await page.fill('#r0-intitules', 'vendeur conseil');
+    await page.click('#r0-enregistrer-profil');
+    assert.match(await page.textContent('#liste-profils'), /vendeur conseil · Limoges \+ 20 km/);
+    await page.click('#r0-supprimer');
+    assert.equal(await page.evaluate(() => CEApp.donnees().veille.recherches.length), 0, 'recherche supprimée');
+    assert.equal(await page.locator('#liste-profils li').count(), 1, 'le profil reste enregistré');
+    await page.click('#profil-utiliser-0');
+    assert.equal(await page.inputValue('#r0-lieu'), 'Limoges', 'recherche recréée depuis le profil');
+    assert.equal(await page.inputValue('#r0-intitules'), 'vendeur conseil');
+    await page.click('#profil-supprimer-0');
+    assert.equal(await page.locator('#liste-profils li').count(), 0);
+    await page.click('.notif-action');
+    assert.equal(await page.locator('#liste-profils li').count(), 1, 'suppression annulée');
+    await page.reload();
+    await page.waitForSelector('#nav-veille');
+    await page.click('#nav-veille');
+    assert.equal(await page.locator('#liste-profils li').count(), 1, 'profil conservé après rechargement');
+    etape('Profils de recherche : enregistrer, supprimer la recherche, réutiliser, supprimer (+ annuler), conservés');
+
+    // Test des sites
+    await page.click('#diagnostic-sites summary');
+    await page.click('#diagnostic-lancer');
+    await page.waitForSelector('#diagnostic-tableau', { timeout: 60000 });
+    await page.waitForFunction(() => !document.querySelector('#diagnostic-etat'), null, { timeout: 60000 });
+    const lignes = await page.locator('#diagnostic-tableau tbody tr').allTextContents();
+    assert.equal(lignes.length, 7, 'un test par site connu');
+    const cellules = await page.locator('#diagnostic-tableau tbody tr').first().locator('td').allTextContents();
+    assert.deepEqual(cellules.slice(1), ['✓ lue', '4', '3 / 4', '2', '1 (écartées)'], cellules.join(' | '));
+    assert.ok(lignes.filter(l => /aucune offre reconnue/.test(l)).length === 6);
+    etape('« Tester les sites » : tableau site par site (lecture, offres, villes, rayon)');
+    await page.close();
+  }
+
+  // ---------- 2) Version en ligne : contact de l'employeur, mail, téléchargements ----------
+  {
+    const ctx = await navigateur.newContext({ viewport: { width: 1280, height: 900 }, acceptDownloads: true });
+    const page = await ctx.newPage();
+    page.on('pageerror', e => erreurs.push(e.message));
+    await page.addInitScript(() => { window.__ouvert = []; window.open = (u) => { window.__ouvert.push(u); return null; }; });
+    await page.goto(URL_APP);
+    await page.waitForSelector('#nav-profil');
+    await page.evaluate(() => {
+      const D = CEApp.donnees();
+      D.reglages.mode = 'manuel';
+      D.profil = CECore.normalizeProfil({ identite: { prenom: 'Camille', nom: 'Martin', telephone: '06 00 00 00 00', email: 'camille.martin@exemple.fr', ville: 'Limoges' }, experiences: [{ poste: 'Vendeuse', entreprise: 'Maison & Déco', debut: '2018', fin: '2021', missions: ['Conseil client'] }], formations: [{ diplome: 'BTS NRC', etablissement: 'Lycée X', fin: '2018' }] }, true);
+      const texte = "Magasinier cariste H/F — GAMMA Logistique, Limoges. Offre n° 199ABCD. Envoyez votre CV et votre lettre de motivation à recrutement@gamma-logistique.fr avant le 15 décembre. Contact : Mme Durand, 05 55 12 34 56. Candidature aussi possible via noreply@hellowork.com.";
+      const c = { id: 'cand-test', url: 'https://candidat.francetravail.fr/offres/recherche/detail/199ABCD', texteOffre: texte, pointsForts: '', entreprise: '', poste: '', lieu: '', creeLe: CECore.todayISO(), statut: 'brouillon', dateEnvoi: '', dateRelance: '', notes: '', erreur: '' };
+      const ia = { offreLue: true, erreurOffre: '', entreprise: 'GAMMA Logistique', poste: 'Magasinier cariste', lieu: 'Limoges', reference: '199ABCD', titreCV: 'Magasinier', accroche: '', experiences: [{ id: D.profil.experiences[0].id, missions: ['Conseil client'] }], formations: [D.profil.formations[0].id], competences: [], langues: [], certifications: [], projets: [], interets: [],
+        lettre: { objet: '', corps: 'Madame, Monsieur,\n\nJe suis motivée.\n\nCordialement.' }, motsCles: [], competencesManquantes: [], suggestions: [],
+        contact: { email: 'recrutement@gamma-logistique.fr', nom: 'Mme Durand', telephone: '', commentPostuler: 'Envoyez votre CV et votre lettre de motivation avant le 15 décembre.', lienCandidature: '' } };
+      c.resultat = CECore.applyGeneration(D.profil, ia, c);
+      c.entreprise = 'GAMMA Logistique'; c.poste = 'Magasinier cariste'; c.statut = 'prete';
+      D.candidatures.unshift(c);
+      CEApp.rendre();
+    });
+    // Adresse mail Gmail dans Réglages
+    await page.click('#nav-reglages');
+    await page.fill('#mail-nouvelle', 'camille.martin@gmail.com');
+    assert.equal(await page.inputValue('#mail-nouveau-client'), 'gmail', 'Gmail proposé automatiquement');
+    await page.click('#mail-ajouter');
+    assert.match(await page.textContent('#liste-mails'), /camille\.martin@gmail\.com — par défaut/);
+    etape('Réglages : adresse mail ajoutée (Gmail reconnu), par défaut');
+
+    // Candidature → Postuler
+    await page.click('#nav-candidatures');
+    await page.locator('#liste-cand .cand', { hasText: 'GAMMA' }).locator('button:has-text("Postuler")').click();
+    await page.waitForSelector('#comment-postuler');
+    const comment = await page.textContent('#comment-postuler');
+    assert.match(comment, /recrutement@gamma-logistique\.fr/);
+    assert.match(comment, /avant le 15 décembre/);
+    assert.match(comment, /Mme Durand/);
+    assert.match(comment, /05 55 12 34 56|0555123456/);
+    assert.doesNotMatch(comment, /noreply@hellowork/, 'adresse du site ignorée');
+    assert.equal(await page.getAttribute('#ouvrir-offre', 'href'), 'https://candidat.francetravail.fr/offres/recherche/detail/199ABCD');
+    assert.equal(await page.inputValue('#mail-a'), 'recrutement@gamma-logistique.fr', 'destinataire prérempli');
+    assert.match(await page.inputValue('#mail-objet'), /Réponse à l'annonce n° 199ABCD/);
+    const corps = await page.inputValue('#mail-corps');
+    assert.match(corps, /^Bonjour Mme Durand,/);
+    assert.match(corps, /ci-joint mon CV et ma lettre/);
+    assert.match(corps, /Camille Martin\n06 00 00 00 00/);
+    etape("Postuler : contact de l'employeur lu dans l'annonce (mail, nom, téléphone, consigne), bouton vers l'annonce");
+
+    // Ouvrir le mail (Gmail) : fichiers téléchargés + composition ouverte
+    const telechargements = [];
+    page.on('download', d => telechargements.push(d.suggestedFilename()));
+    await page.click('#mail-ouvrir');
+    await page.waitForFunction(() => window.__ouvert.length === 1);
+    const lien = await page.evaluate(() => window.__ouvert[0]);
+    assert.match(lien, /^https:\/\/mail\.google\.com\/mail\/\?view=cm&fs=1&to=recrutement%40gamma-logistique\.fr&su=R%C3%A9ponse/);
+    assert.match(lien, /&authuser=camille\.martin%40gmail\.com$/);
+    await page.waitForFunction(() => true);
+    await new Promise(r => setTimeout(r, 500));
+    assert.deepEqual(telechargements.sort(), ['CV-Camille-Martin-GAMMA-Logistique.docx', 'Lettre-Camille-Martin-GAMMA-Logistique.docx'], telechargements.join(', '));
+    assert.match(await page.textContent('#notifs'), /ajoute-les en pièces jointes/);
+    etape('Contacter par mail (version en ligne) : Gmail du bon compte ouvert, CV et lettre téléchargés');
+
+    // Lettre dans le message
+    await page.click('#mail-lettre');
+    assert.match(await page.inputValue('#mail-corps'), /^Madame, Monsieur,\n\nJe suis motivée/);
+    await page.click('#mail-court');
+    assert.match(await page.inputValue('#mail-corps'), /^Bonjour Mme Durand/);
+
+    // Téléchargements depuis les onglets
+    telechargements.length = 0;
+    await page.click('#onglet-cv');
+    await page.click('#haut-cv-word');
+    await page.click('#haut-l-word');
+    await new Promise(r => setTimeout(r, 500));
+    assert.deepEqual(telechargements.sort(), ['CV-Camille-Martin-GAMMA-Logistique.docx', 'Lettre-Camille-Martin-GAMMA-Logistique.docx']);
+    assert.ok(await page.isVisible('#haut-cv-pdf') && await page.isVisible('#haut-l-pdf'));
+    etape('Télécharger CV et lettre (PDF ou Word) depuis chaque onglet');
+
+    // Sans adresse dans l'annonce : explication + lien vers l'annonce
+    await page.evaluate(() => { const c = CEApp.donnees().candidatures[0]; c.resultat.contact = CECore.fusionnerContact({}, 'Pas de contact.'); delete c.mail; CEApp.rendre(); });
+    await page.click('#onglet-envoi');
+    assert.match(await page.textContent('#comment-postuler'), /Pas d'adresse mail dans l'annonce : postule sur le site/);
+    assert.equal(await page.inputValue('#mail-a'), '');
+    etape("Sans adresse dans l'annonce : explication claire et bouton vers l'annonce");
+    await ctx.close();
+  }
+
+  assert.deepEqual(erreurs, [], 'aucune erreur JavaScript : ' + erreurs.join(' | '));
+  await navigateur.close();
+  serveur.kill();
+  console.log('TESTS DES FONCTIONS PASSÉS');
+})().catch((e) => { console.error('ÉCHEC :', e); process.exit(1); });

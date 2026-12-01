@@ -1,6 +1,7 @@
 // Candidature Express — programme pour Mac (macOS 12+) et Windows (10/11).
 'use strict';
 const { app, BrowserWindow, ipcMain, shell, dialog, Menu, clipboard } = require('electron');
+const { execFile } = require('child_process');
 const path = require('path');
 const fs = require('fs');
 const { lireOffre, chercherOffres, ouvrirSiteVisible, capturerPage } = require('./lecteur-offre');
@@ -56,6 +57,96 @@ ipcMain.handle('ce:enregistrer-pdf', async (e, nom) => {
   fs.writeFileSync(chemin, pdf);
   if (!TEST) shell.showItemInFolder(chemin);
   return chemin;
+});
+
+// ---------- Envoi par mail : documents préparés dans Documents/Candidature Express/Envois ----------
+function nomPropre(n, defaut) {
+  const v = String(n || defaut).replace(/[\\/:*?"<>|\u0000-\u001f]+/g, '-').replace(/\s+/g, ' ').trim().slice(0, 90);
+  return !v || /^\.+$/.test(v) ? defaut : v; // jamais « . » ni « .. » (sortie du dossier)
+}
+function dossierEnvoi(nom) {
+  const base = TEST ? path.join(TEST, 'envois') : path.join(app.getPath('documents'), 'Candidature Express', 'Envois');
+  const d = path.join(base, nomPropre(nom, 'candidature'));
+  fs.mkdirSync(d, { recursive: true });
+  return d;
+}
+ipcMain.handle('ce:pdf-envoi', async (e, nom, dossier) => {
+  const pdf = await e.sender.printToPDF({ pageSize: 'A4', printBackground: true, margins: { marginType: 'none' }, preferCSSPageSize: true });
+  const chemin = path.join(dossierEnvoi(dossier), nomPropre(nom, 'document') + '.pdf');
+  fs.writeFileSync(chemin, pdf);
+  return chemin;
+});
+ipcMain.handle('ce:fichier-envoi', (_e, nom, octets, dossier) => {
+  if (!(octets instanceof Uint8Array) || octets.length > 30 * 1024 * 1024) throw new Error('Fichier invalide.');
+  const n = nomPropre(nom, 'document.docx');
+  if (!/\.(docx|pdf)$/i.test(n)) throw new Error('Type de fichier refusé.');
+  const chemin = path.join(dossierEnvoi(dossier), n);
+  fs.writeFileSync(chemin, Buffer.from(octets));
+  return chemin;
+});
+const SCRIPT_MAIL_APPLE = [
+  'on run argv',
+  'set dest to item 1 of argv',
+  'tell application "Mail"',
+  'set m to make new outgoing message with properties {subject:(item 2 of argv), content:(item 3 of argv) & return & return, visible:true}',
+  'tell m',
+  'if dest is not "" then make new to recipient at end of to recipients with properties {address:dest}',
+  'delay 0.3',
+  'repeat with i from 4 to count of argv',
+  'make new attachment with properties {file name:((POSIX file (item i of argv)) as alias)} at after the last paragraph',
+  'end repeat',
+  'end tell',
+  'activate',
+  'end tell',
+  'end run'
+];
+const SCRIPT_MAIL_OUTLOOK = [
+  'on run argv',
+  'set dest to item 1 of argv',
+  'tell application "Microsoft Outlook"',
+  'set m to make new outgoing message with properties {subject:(item 2 of argv), plain text content:(item 3 of argv)}',
+  'if dest is not "" then make new to recipient at m with properties {email address:{address:dest}}',
+  'repeat with i from 4 to count of argv',
+  'make new attachment at m with properties {file:(POSIX file (item i of argv))}',
+  'end repeat',
+  'open m',
+  'activate',
+  'end tell',
+  'end run'
+];
+function lancerAppleScript(lignes, args) {
+  return new Promise((resolve, reject) => {
+    const params = [];
+    lignes.forEach((l) => params.push('-e', l));
+    execFile('osascript', params.concat(args), { timeout: 30000 }, (err, _out, errOut) => (err ? reject(new Error(String(errOut || err.message).trim())) : resolve()));
+  });
+}
+const WEBMAILS = /^https:\/\/(mail\.google\.com|outlook\.live\.com|outlook\.office\.com|compose\.mail\.yahoo\.com)\//;
+// m = { client, a, objet, corps, chemins, lien } ; rien n'est envoyé : le message s'ouvre, prêt à relire.
+ipcMain.handle('ce:ouvrir-mail', async (_e, m) => {
+  m = m || {};
+  const a = String(m.a || '').trim();
+  if (a && !/^[^\s@,;]+@[^\s@,;]+\.[a-z]{2,}$/i.test(a)) return { ok: false, erreur: 'Adresse du destinataire invalide.' };
+  const base = TEST ? path.join(TEST, 'envois') : path.join(app.getPath('documents'), 'Candidature Express', 'Envois');
+  const chemins = (Array.isArray(m.chemins) ? m.chemins : []).map(String).filter((c) => path.resolve(c).startsWith(path.resolve(base) + path.sep) && fs.existsSync(c));
+  const lien = String(m.lien || '');
+  const client = String(m.client || 'defaut');
+  if (TEST) { fs.writeFileSync(path.join(TEST, 'dernier-mail.json'), JSON.stringify({ client, a, objet: m.objet, corps: m.corps, chemins, lien })); return { ok: true, methode: client === 'apple-mail' || client === 'outlook-mac' ? 'application' : 'lien', piecesJointes: client === 'apple-mail' || client === 'outlook-mac', dossier: chemins[0] ? path.dirname(chemins[0]) : '' }; }
+  if (process.platform === 'darwin' && (client === 'apple-mail' || client === 'outlook-mac')) {
+    try {
+      await lancerAppleScript(client === 'apple-mail' ? SCRIPT_MAIL_APPLE : SCRIPT_MAIL_OUTLOOK, [a, String(m.objet || ''), String(m.corps || '')].concat(chemins));
+      return { ok: true, methode: 'application', piecesJointes: true, dossier: chemins[0] ? path.dirname(chemins[0]) : '' };
+    } catch (err) {
+      // Repli : application mail par défaut + dossier des pièces jointes ouvert.
+      if (/^mailto:/.test(lien)) await shell.openExternal(lien);
+      if (chemins[0]) shell.showItemInFolder(chemins[0]);
+      return { ok: true, methode: 'lien', piecesJointes: false, dossier: chemins[0] ? path.dirname(chemins[0]) : '', avertissement: String(err.message || err).slice(0, 300) };
+    }
+  }
+  if (!/^mailto:/.test(lien) && !WEBMAILS.test(lien)) return { ok: false, erreur: 'Adresse de messagerie non reconnue.' };
+  await shell.openExternal(lien);
+  if (chemins[0]) shell.showItemInFolder(chemins[0]);
+  return { ok: true, methode: 'lien', piecesJointes: false, dossier: chemins[0] ? path.dirname(chemins[0]) : '' };
 });
 
 ipcMain.handle('ce:copier', (_e, texte) => { clipboard.writeText(String(texte || '')); return true; });
