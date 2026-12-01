@@ -1,8 +1,8 @@
 /* Candidature Express — fonctionnement hors ligne de l'interface (les appels à l'IA restent en ligne). */
-const CACHE = 'candidature-express-1.2.0';
+const CACHE = 'candidature-express-1.3.0';
 const FICHIERS = [
   './', './index.html', './manifest.webmanifest',
-  './app/style.css', './app/core.js', './app/documents.js', './app/ai.js', './app/ui.js', './app/veille.js', './app/sources.js',
+  './app/style.css', './app/core.js', './app/documents.js', './app/ai.js', './app/ui.js', './app/veille.js', './app/sources.js', './app/geo.js', './app/vendor/communes.js',
   './app/vendor/pdf.min.js', './app/vendor/pdf.worker.min.js', './app/vendor/mammoth.browser.min.js',
   './app/vendor/docx.min.js', './app/vendor/anthropic-sdk.min.js',
   './app/icones/icone-192.png', './app/vendor/polices/inter-latin-wght-normal.woff2', './app/vendor/polices/inter-latin-ext-wght-normal.woff2', './app/icones/icone-512.png'

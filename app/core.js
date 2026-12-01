@@ -5,7 +5,7 @@
 (function (root) {
   'use strict';
 
-  var VERSION = '1.2.0';
+  var VERSION = '1.3.0';
 
   var MODELES = [
     { id: 'claude-opus-5-5', nom: 'Claude Opus 5.5 (meilleure qualité)', entree: 4, sortie: 20 },
@@ -56,7 +56,7 @@
   function defaultData() {
     return {
       version: 1,
-      reglages: { mode: 'api', cleApi: '', modele: 'claude-opus-5-5', ton: 'professionnel et chaleureux', longueurLettre: 300, couleur: '#1f4e79', delaiRelance: 7, theme: 'clair', fournisseur: 'claude', autreCle: '', autreModele: '', autreBase: '' },
+      reglages: { mode: 'api', cleApi: '', modele: 'claude-opus-5-5', ton: 'professionnel et chaleureux', longueurLettre: 300, couleur: '#1f4e79', delaiRelance: 7, theme: 'clair', fournisseur: 'claude', autreCle: '', autreModele: '', autreBase: '', mails: [], mailParDefaut: '' },
       profil: emptyProfil(),
       candidatures: []
     };
@@ -68,7 +68,7 @@
     if (!data || typeof data !== 'object') return base;
     var out = {
       version: 1,
-      reglages: Object.assign({}, base.reglages, data.reglages || {}),
+      reglages: Object.assign({}, base.reglages, data.reglages || {}, { mails: normaliserMails(data.reglages && data.reglages.mails) }),
       veille: data.veille && typeof data.veille === 'object' ? data.veille : null,
       profil: normalizeProfil(data.profil || {}, true),
       candidatures: arr(data.candidatures).filter(function (c) { return c && typeof c === 'object'; }).map(function (c) {
@@ -255,7 +255,8 @@
     lettre: obj({ objet: S, corps: S }),
     motsCles: SL,
     competencesManquantes: SL,
-    suggestions: SL
+    suggestions: SL,
+    contact: obj({ email: S, nom: S, telephone: S, commentPostuler: S, lienCandidature: S })
   });
 
   var SCHEMA_LETTRE = obj({ objet: S, corps: S });
@@ -350,9 +351,10 @@
       '- competencesManquantes : compétences ou exigences de l\'offre absentes du profil.',
       '- suggestions : jusqu\'à 6 conseils concrets, formulés au conditionnel, sur ce que la personne pourrait ajouter à son profil SI c\'est vrai (ex. "Si tu as déjà utilisé SAP, ajoute-le dans tes logiciels").',
       '- offreLue : true si tu as bien eu le contenu de l\'offre ; erreurOffre : "" sinon une phrase d\'explication.',
+      '- contact : ce que l\'annonce dit pour postuler, recopié EXACTEMENT (jamais inventé, "" si absent) : email = adresse e-mail où envoyer la candidature ; nom = nom du ou de la recruteur(se) ; telephone ; commentPostuler = la consigne de l\'annonce en une phrase (ex. « Envoyer CV et lettre à … avant le 15 décembre ») ; lienCandidature = adresse du formulaire de candidature si elle est indiquée.',
       '',
       'Réponds UNIQUEMENT avec un objet JSON de cette forme :',
-      '{"offreLue":true,"erreurOffre":"","entreprise":"","poste":"","lieu":"","titreCV":"","accroche":"","experiences":[{"id":"","missions":[""]}],"formations":["id"],"competences":["id"],"langues":["id"],"certifications":["id"],"projets":["id"],"interets":[""],"lettre":{"objet":"","corps":""},"motsCles":[""],"competencesManquantes":[""],"suggestions":[""]}',
+      '{"offreLue":true,"erreurOffre":"","entreprise":"","poste":"","lieu":"","titreCV":"","accroche":"","experiences":[{"id":"","missions":[""]}],"formations":["id"],"competences":["id"],"langues":["id"],"certifications":["id"],"projets":["id"],"interets":[""],"lettre":{"objet":"","corps":""},"motsCles":[""],"competencesManquantes":[""],"suggestions":[""],"contact":{"email":"","nom":"","telephone":"","commentPostuler":"","lienCandidature":""}}',
       '',
       'PROFIL COMPLET DE LA PERSONNE (JSON) :',
       JSON.stringify(profilPourPrompt(profil)),
@@ -462,11 +464,104 @@
       suggestions: strList(ia.suggestions).slice(0, 6),
       genereLe: todayISO()
     };
+    res.contact = fusionnerContact(ia.contact, cand.texteOffre);
     var refUrl = referenceOffre(cand.url, cand.texteOffre);
     res.reference = str(ia.reference) || refUrl.reference;
     res.nomSite = refUrl.nomSite;
     if (res.reference || !res.lettre.objet) res.lettre.objet = objetLettre(res.reference, cand.url ? refUrl.nomSite : '', res.poste || cand.poste) || res.lettre.objet;
     return res;
+  }
+
+  // ---------- Contact de l'employeur (lu dans l'annonce, jamais inventé) ----------
+  var EMAILS_IGNORES = /^(no-?reply|ne-?pas-?repondre|noreply|donotreply|privacy|dpo|rgpd|cnil|support|webmaster|abuse|newsletter|info-?cookies?)@|@(francetravail|pole-emploi|indeed|linkedin|hellowork|meteojob|apec|welcometothejungle|monster|jobteaser|glassdoor|adzuna|cadremploi|regionsjob)\./i;
+  function contactsOffre(texte) {
+    texte = String(texte || '');
+    var emails = [];
+    (texte.match(/[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}/g) || []).forEach(function (e) {
+      e = e.replace(/\.+$/, '').toLowerCase();
+      if (!EMAILS_IGNORES.test(e) && emails.indexOf(e) < 0) emails.push(e);
+    });
+    var tels = [];
+    var vus = {};
+    (texte.match(/(?:\+33\s?|0)[1-9](?:[ .-]?\d{2}){4}/g) || []).forEach(function (t) { var n = t.replace(/[^\d+]/g, ''); if (!vus[n]) { vus[n] = 1; tels.push(t.trim()); } });
+    var consignes = (texte.match(/[^.!?\n]+[.!?]?/g) || []).map(function (p) { return p.trim(); }).filter(function (p) {
+      return p.length >= 15 && p.length <= 260 && /(envoy|adress|transmet|faire parvenir|postul|candidat)/i.test(p) && /(mail|courriel|cv|lettre|candidature)/i.test(p) && !/cookies?|connectez-vous|cr[ée]ez (un|votre) compte/i.test(p);
+    }).slice(0, 2);
+    return { emails: emails.slice(0, 3), telephones: tels.slice(0, 2), consignes: consignes };
+  }
+  // Contact donné par l'IA + ce que l'annonce contient vraiment. Une adresse e-mail donnée par
+  // l'IA est gardée seulement si elle figure dans le texte de l'annonce (quand on l'a).
+  function fusionnerContact(ia, texteOffre) {
+    ia = ia || {};
+    var lu = contactsOffre(texteOffre);
+    var aTexte = str(texteOffre).length > 50;
+    var email = str(ia.email).toLowerCase();
+    if (email && (!/^[^\s@]+@[^\s@]+\.[a-z]{2,}$/i.test(email) || EMAILS_IGNORES.test(email) || (aTexte && str(texteOffre).toLowerCase().indexOf(email) < 0))) email = '';
+    return {
+      email: email || lu.emails[0] || '',
+      autresEmails: lu.emails.filter(function (e) { return e !== (email || lu.emails[0]); }),
+      nom: couper(ia.nom, 80),
+      telephone: str(ia.telephone) || lu.telephones[0] || '',
+      commentPostuler: couper(ia.commentPostuler, 300) || lu.consignes[0] || '',
+      lienCandidature: /^https?:\/\//i.test(str(ia.lienCandidature)) ? str(ia.lienCandidature) : '',
+      verifie: aTexte
+    };
+  }
+
+  // ---------- Mails ----------
+  var CLIENTS_MAIL = [
+    { id: 'defaut', nom: 'Application mail par défaut', pj: false, ordi: true, web: true },
+    { id: 'apple-mail', nom: 'Mail (Apple)', pj: true, mac: true },
+    { id: 'outlook-mac', nom: 'Outlook (application Mac)', pj: true, mac: true },
+    { id: 'gmail', nom: 'Gmail (dans le navigateur)', pj: false, ordi: true, web: true },
+    { id: 'outlook-web', nom: 'Outlook.com / Hotmail (navigateur)', pj: false, ordi: true, web: true },
+    { id: 'outlook-365', nom: 'Outlook Microsoft 365 (navigateur)', pj: false, ordi: true, web: true },
+    { id: 'yahoo', nom: 'Yahoo Mail (navigateur)', pj: false, ordi: true, web: true }
+  ];
+  function normaliserMails(l) {
+    return (Array.isArray(l) ? l : []).filter(function (m) { return m && /^[^\s@]+@[^\s@]+\.[a-z]{2,}$/i.test(str(m.adresse)); }).map(function (m) {
+      var client = CLIENTS_MAIL.some(function (c) { return c.id === m.client; }) ? m.client : clientConseille(m.adresse);
+      return { id: str(m.id) || uid('mail'), adresse: str(m.adresse).toLowerCase(), client: client, signature: str(m.signature).slice(0, 500) };
+    });
+  }
+  function clientConseille(adresse, plateforme) {
+    var a = str(adresse).toLowerCase();
+    if (/@(gmail|googlemail)\./.test(a)) return 'gmail';
+    if (/@(outlook|hotmail|live|msn)\./.test(a)) return 'outlook-web';
+    if (/@(yahoo|ymail)\./.test(a)) return 'yahoo';
+    if (/@(icloud|me|mac)\.com$/.test(a) && plateforme === 'darwin') return 'apple-mail';
+    return plateforme === 'darwin' ? 'apple-mail' : 'defaut';
+  }
+  // Message d'accompagnement : court (CV et lettre en pièces jointes) ou lettre complète.
+  function messageMail(profil, cand, options) {
+    options = options || {};
+    var r = cand.resultat || {};
+    var idt = (profil && profil.identite) || {};
+    var nom = [idt.prenom, idt.nom].filter(Boolean).join(' ');
+    var poste = str(r.poste) || str(cand.poste) || 'le poste proposé';
+    var ref = str(r.reference);
+    var objet = str(r.lettre && r.lettre.objet) || ('Candidature au poste de ' + poste + (ref ? ' (réf. ' + ref + ')' : ''));
+    var salut = r.contact && str(r.contact.nom) ? 'Bonjour ' + str(r.contact.nom) + ',' : 'Madame, Monsieur,';
+    var signature = [nom, idt.telephone, idt.email].filter(Boolean).join('\n');
+    if (options.signature) signature = str(options.signature);
+    var corps;
+    if (options.mode === 'lettre' && r.lettre && str(r.lettre.corps)) corps = str(r.lettre.corps) + '\n\n' + signature;
+    else corps = [salut, '',
+      'Je vous adresse ma candidature au poste de ' + poste + (ref ? ' (offre n° ' + ref + ')' : '') + (str(r.entreprise) || str(cand.entreprise) ? ' au sein de ' + (str(r.entreprise) || str(cand.entreprise)) : '') + '.',
+      options.piecesJointes === false ? 'Vous trouverez ma lettre de motivation ci-dessous ; mon CV peut vous être transmis sur simple demande.' : 'Vous trouverez ci-joint mon CV et ma lettre de motivation.',
+      '', 'Je reste à votre disposition pour un entretien.', '', 'Cordialement,', signature].join('\n');
+    if (options.mode !== 'lettre' && options.piecesJointes === false && r.lettre && str(r.lettre.corps)) corps += '\n\n— Lettre de motivation —\n\n' + str(r.lettre.corps);
+    return { objet: objet, corps: corps };
+  }
+  // Adresse qui ouvre un nouveau message (application de mail ou webmail).
+  function lienComposition(client, m) {
+    m = m || {};
+    var e = encodeURIComponent, a = str(m.a), o = str(m.objet), c = str(m.corps);
+    if (client === 'gmail') return 'https://mail.google.com/mail/?view=cm&fs=1&to=' + e(a) + '&su=' + e(o) + '&body=' + e(c) + (m.compte ? '&authuser=' + e(m.compte) : '');
+    if (client === 'outlook-web') return 'https://outlook.live.com/mail/0/deeplink/compose?to=' + e(a) + '&subject=' + e(o) + '&body=' + e(c);
+    if (client === 'outlook-365') return 'https://outlook.office.com/mail/deeplink/compose?to=' + e(a) + '&subject=' + e(o) + '&body=' + e(c);
+    if (client === 'yahoo') return 'https://compose.mail.yahoo.com/?to=' + e(a) + '&subject=' + e(o) + '&body=' + e(c);
+    return 'mailto:' + a.split(/[,;\s]+/).filter(Boolean).map(function (x) { return e(x).replace(/%40/g, '@'); }).join(',') + '?subject=' + e(o) + '&body=' + e(c);
   }
 
   // CV vierge (sans IA) : tout le profil, dans l'ordre, pour partir d'une base.
@@ -815,6 +910,7 @@
     buildLettrePrompt: buildLettrePrompt, applyGeneration: applyGeneration, cvComplet: cvComplet, resolveCV: resolveCV,
     periode: periode, todayISO: todayISO, addDays: addDays, dateLongue: dateLongue, dateCourte: dateCourte,
     relanceAFaire: relanceAFaire, marquerEnvoyee: marquerEnvoyee, nomStatut: nomStatut, toCSV: toCSV,
+    contactsOffre: contactsOffre, fusionnerContact: fusionnerContact, CLIENTS_MAIL: CLIENTS_MAIL, normaliserMails: normaliserMails, clientConseille: clientConseille, messageMail: messageMail, lienComposition: lienComposition,
     estimerCout: estimerCout, SCHEMA_ASSISTANT: SCHEMA_ASSISTANT, contexteAssistant: contexteAssistant, buildPromptAssistant: buildPromptAssistant, decrireAction: decrireAction, appliquerActionAssistant: appliquerActionAssistant, developperAbreviations: developperAbreviations, buildCorrectionPrompt: buildCorrectionPrompt, comparerCorrections: comparerCorrections, appliquerCorrections: appliquerCorrections, SCHEMA_CORRECTION: SCHEMA_CORRECTION, referenceOffre: referenceOffre, objetLettre: objetLettre, nomFichier: nomFichier, extraireUrls: extraireUrls
   };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;

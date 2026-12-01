@@ -19,7 +19,7 @@ test('adresses : un lien par intitulé et par site, plus les adresses collées',
   assert.equal(a.length, 7);
   assert.equal(a[0].url, 'https://fr.indeed.com/jobs?q=assistante%20commerciale&l=Lyon&radius=20&fromage=1&sort=date&jt=permanent');
   assert.ok(a.some(x => /keywords=assistante%20ADV/.test(x.url)));
-  assert.match(a.find(x => x.site === 'francetravail').url, /lieux=69D&rayon=20/);
+  assert.match(a.find(x => x.site === 'francetravail').url, /lieux=69123&rayon=20/, 'code INSEE de Lyon + rayon');
   assert.ok(a.find(x => x.perso));
 });
 
@@ -35,7 +35,9 @@ test('requêtes API : Adzuna et France Travail', () => {
   assert.match(az, /salary_min=24000/);
   const ft = V.requeteFranceTravail(r, 'assistante commerciale');
   assert.match(ft, /^https:\/\/api\.francetravail\.io\/partenaire\/offresdemploi\/v2\/offres\/search\?motsCles=assistante%20commerciale/);
-  assert.match(ft, /departement=69/);
+  assert.match(ft, /commune=69123&distance=20/, 'ville reconnue : code INSEE + distance');
+  assert.doesNotMatch(ft, /departement=/);
+  assert.match(V.requeteFranceTravail(rech({ lieu: '', departement: '69' }), 'x'), /departement=69/, 'sans ville : département');
   assert.match(ft, /typeContrat=CDI/);
   assert.match(ft, /minCreationDate=\d{4}-\d\d-\d\dT\d\d:\d\d:\d\dZ/);
   assert.match(ft, /tempsPlein=true/);
@@ -297,4 +299,27 @@ test('adresse collée : formulaire vide détecté', () => {
   assert.ok(!V.adresseResultatsDouteuse('https://www.hellowork.com/fr-fr/emplois/12345678.html'), 'une offre précise n’est pas un formulaire');
   const v = V.defautVeille();
   assert.match(V.ajouterSitePerso(v, 'https://candidat.francetravail.fr/rechercheoffre/emploi').avertissement, /formulaire vide/);
+});
+
+test('profils de recherche : enregistrer, remplacer, réutiliser, conservés après migration', () => {
+  const v = V.defautVeille();
+  const r = rech({ nom: 'Vendeur Limoges', intitules: ['vendeur'], lieu: 'Limoges', rayon: 15 });
+  const a = V.enregistrerProfilRecherche(v, r, '', '2026-12-01');
+  assert.equal(a.profil.nom, 'Vendeur Limoges');
+  assert.equal(a.remplace, false);
+  r.rayon = 30;
+  assert.equal(V.profilsRecherche === undefined, true);
+  assert.equal(v.profilsRecherche[0].recherche.rayon, 15, 'copie indépendante');
+  assert.equal(V.enregistrerProfilRecherche(v, r, 'vendeur limoges').remplace, true, 'même nom : remplacé');
+  assert.equal(v.profilsRecherche.length, 1);
+  assert.equal(v.profilsRecherche[0].recherche.rayon, 30);
+  const n = V.utiliserProfilRecherche(v, v.profilsRecherche[0].id);
+  assert.ok(n.id && n.id !== r.id && n.active);
+  assert.equal(v.recherches.length, 1);
+  assert.equal(n.lieu, 'Limoges');
+  assert.match(V.resumeRecherche(n), /vendeur · Limoges \+ 30 km/);
+  const m = V.migrerVeille(JSON.parse(JSON.stringify(v)));
+  assert.equal(m.profilsRecherche.length, 1);
+  assert.equal(m.profilsRecherche[0].recherche.lieu, 'Limoges');
+  assert.equal(V.utiliserProfilRecherche(v, 'inconnu'), null);
 });

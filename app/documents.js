@@ -126,6 +126,16 @@
     setTimeout(function () { window.print(); setTimeout(fin, 1000); }, 50);
   }
 
+  // Logiciel : PDF enregistré sans boîte de dialogue dans le dossier d'envoi (pièce jointe d'un mail).
+  function pdfPourEnvoi(page, nom, dossier) {
+    var zone = document.getElementById('zone-impression');
+    zone.textContent = '';
+    zone.appendChild(page);
+    ajuster(page);
+    document.body.classList.add('impression');
+    return root.CEDesktop.pdfEnvoi(nom || 'document', dossier || '').finally(function () { document.body.classList.remove('impression'); zone.textContent = ''; });
+  }
+
   // ---------- Word (.docx) ----------
   function telecharger(blob, nom) {
     var url = URL.createObjectURL(blob);
@@ -230,5 +240,5 @@
     return D.Packer.toBlob(doc);
   }
 
-  root.CEDocs = { pageCV: pageCV, pageLettre: pageLettre, ajuster: ajuster, imprimer: imprimer, wordCV: wordCV, wordLettre: wordLettre, telecharger: telecharger };
+  root.CEDocs = { pageCV: pageCV, pageLettre: pageLettre, ajuster: ajuster, imprimer: imprimer, pdfPourEnvoi: pdfPourEnvoi, wordCV: wordCV, wordLettre: wordLettre, telecharger: telecharger };
 })(this);

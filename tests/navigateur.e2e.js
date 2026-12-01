@@ -236,7 +236,7 @@ function reponseApi(obj) {
   assert.match(await page.textContent('#apercu'), /ACME Services/);
   await page.screenshot({ path: path.join(CAPTURES, '3-lettre.png') });
   prochaine = () => reponseApi({ objet: 'Candidature au poste de Chargée de clientèle', corps: 'Madame, Monsieur,\n\nVersion plus courte.\n\nCordialement.' });
-  await page.click('text=Plus courte');
+  await page.click('button:has-text("Plus courte")');
   await page.waitForFunction(() => /Version plus courte/.test(document.querySelector('#apercu').textContent));
   dl = page.waitForEvent('download');
   await page.click('#l-word');

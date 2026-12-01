@@ -281,3 +281,45 @@ test("capture d'écran d'une annonce : consigne de recopie et fusion du texte", 
   assert.equal(Core.fusionnerTexteOffre('Vendeur  H/F chez ACME', 'vendeur h/f'), 'Vendeur  H/F chez ACME', 'pas de doublon');
   assert.match(Core.fusionnerTexteOffre('Offre collée', 'Texte de la capture'), /Offre collée\n\n— Texte lu sur la capture d'écran —\nTexte de la capture/);
 });
+
+test("contact de l'employeur lu dans l'annonce, jamais inventé", () => {
+  const texte = "Magasinier H/F. Envoyez votre CV et lettre de motivation à recrutement@gamma-logistique.fr avant le 15 décembre. Tél : 05 55 12 34 56. Contact site : noreply@hellowork.com. Postulez via Indeed.";
+  const c = Core.contactsOffre(texte);
+  assert.deepEqual(c.emails, ['recrutement@gamma-logistique.fr'], 'adresses des sites ignorées');
+  assert.deepEqual(c.telephones, ['05 55 12 34 56'], 'écrit comme dans l’annonce');
+  assert.match(c.consignes[0], /Envoyez votre CV/);
+  const f = Core.fusionnerContact({ email: 'invente@acme.fr', nom: 'Mme Durand', telephone: '', commentPostuler: '', lienCandidature: 'pas une url' }, texte);
+  assert.equal(f.email, 'recrutement@gamma-logistique.fr', "adresse de l'IA absente du texte : refusée");
+  assert.equal(f.nom, 'Mme Durand');
+  assert.equal(f.telephone, '05 55 12 34 56');
+  assert.equal(f.lienCandidature, '');
+  assert.equal(Core.fusionnerContact({ email: 'rh@acme.fr' }, '').email, 'rh@acme.fr', 'sans texte (lien lu par l’IA) : gardée');
+  assert.equal(Core.fusionnerContact({}, 'Aucune adresse ici.').email, '');
+});
+
+test('mails : comptes, message et adresses de composition', () => {
+  const m = Core.normaliserMails([{ adresse: 'Camille@Gmail.com' }, { adresse: 'pas une adresse' }, { adresse: 'c@orange.fr', client: 'inconnu' }]);
+  assert.equal(m.length, 2);
+  assert.equal(m[0].adresse, 'camille@gmail.com');
+  assert.equal(m[0].client, 'gmail');
+  assert.equal(m[1].client, 'defaut');
+  assert.equal(Core.clientConseille('x@orange.fr', 'darwin'), 'apple-mail');
+  assert.equal(Core.migrate({ reglages: { mails: [{ adresse: 'a@b.fr' }] } }).reglages.mails.length, 1);
+  assert.deepEqual(Core.migrate({}).reglages.mails, []);
+  const profil = Core.normalizeProfil({ identite: { prenom: 'Camille', nom: 'Martin', telephone: '06 00 00 00 00', email: 'camille@gmail.com' } }, true);
+  const cand = { poste: '', entreprise: '', resultat: { poste: 'Magasinier', entreprise: 'GAMMA', reference: '199ABCD', lettre: { objet: "Réponse à l'annonce n° 199ABCD", corps: 'Madame, Monsieur,\n\nTexte.\n\nCordialement.' }, contact: { nom: 'Mme Durand' } } };
+  const court = Core.messageMail(profil, cand, {});
+  assert.equal(court.objet, "Réponse à l'annonce n° 199ABCD");
+  assert.match(court.corps, /^Bonjour Mme Durand,/);
+  assert.match(court.corps, /poste de Magasinier \(offre n° 199ABCD\) au sein de GAMMA/);
+  assert.match(court.corps, /ci-joint mon CV et ma lettre/);
+  assert.match(court.corps, /Camille Martin\n06 00 00 00 00/);
+  const sansPj = Core.messageMail(profil, cand, { piecesJointes: false });
+  assert.match(sansPj.corps, /— Lettre de motivation —\n\nMadame, Monsieur,/);
+  assert.match(Core.messageMail(profil, cand, { mode: 'lettre' }).corps, /^Madame, Monsieur,\n\nTexte/);
+  const g = Core.lienComposition('gmail', { a: 'rh@x.fr', objet: 'Objet é', corps: 'L1\nL2', compte: 'camille@gmail.com' });
+  assert.match(g, /^https:\/\/mail\.google\.com\/mail\/\?view=cm&fs=1&to=rh%40x\.fr&su=Objet%20%C3%A9&body=L1%0AL2&authuser=camille%40gmail\.com$/);
+  assert.match(Core.lienComposition('defaut', { a: 'rh@x.fr', objet: 'O', corps: 'C' }), /^mailto:rh@x\.fr\?subject=O&body=C$/);
+  assert.match(Core.lienComposition('outlook-web', { a: '', objet: 'O', corps: 'C' }), /^https:\/\/outlook\.live\.com\/mail\/0\/deeplink\/compose\?to=&subject=O/);
+  assert.match(Core.lienComposition('yahoo', { a: 'a@b.fr' }), /^https:\/\/compose\.mail\.yahoo\.com\/\?to=a%40b\.fr/);
+});
