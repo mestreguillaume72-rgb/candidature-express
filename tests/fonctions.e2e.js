@@ -367,6 +367,198 @@ const FAUX_LOGICIEL = () => {
     await ctx.close();
   }
 
+  // ---------- 4) CV sans annonce (candidature spontanée / intérim), modèles de CV, refaire le CV ----------
+  {
+    const ctx = await navigateur.newContext({ viewport: { width: 1280, height: 900 } });
+    const page = await ctx.newPage();
+    page.on('pageerror', e => erreurs.push(e.message));
+    await page.goto(URL_APP);
+    await page.waitForSelector('#nav-profil');
+    const ids = await page.evaluate(() => {
+      const D = CEApp.donnees(); D.reglages.mode = 'manuel'; D.veille.auto = false;
+      D.profil = CECore.normalizeProfil({ identite: { prenom: 'Maxime', nom: 'Arnaud', ville: 'Limoges', permis: 'B', disponibilite: 'Immédiate', mobilite: 'Limoges et 30 km' },
+        experiences: [{ poste: 'Cariste', entreprise: 'Logis', debut: '2020', missions: ['Charger les camions'] }, { poste: 'Vendeur', entreprise: 'Boutique', debut: '2018', fin: '2019', missions: ['Conseil'] }, { poste: 'Serveur', entreprise: 'Café', debut: '2016', fin: '2017', missions: ['Service'] }],
+        certifications: [{ nom: 'CACES R489 cat. 3', organisme: 'AFPA', date: '2021' }], competences: [{ nom: 'Gestion de stock', categorie: 'technique' }] }, true);
+      CEApp.rendre();
+      return { e: D.profil.experiences.map(x => x.id), c: D.profil.certifications.map(x => x.id), k: D.profil.competences.map(x => x.id) };
+    });
+    await page.click('#nav-candidatures');
+    await page.click('#mode-spontanee');
+    await page.fill('#sp-poste', 'Cariste');
+    await page.selectOption('#sp-contrat', 'Intérim');
+    await page.fill('#sp-entreprise', 'Adecco Limoges');
+    await page.fill('#sp-adresse', '12 rue de la Gare, 87000 Limoges');
+    await page.fill('#sp-destinataire', 'Mme Dupont');
+    await page.fill('#sp-motivation', 'agence proche de chez moi');
+    await page.click('.etiquettes .cliquable >> text=CV court');
+    assert.match(await page.inputValue('#sp-consignes'), /cv court/);
+    await page.click('#sp-modele-pratique');
+    await page.click('#sp-creer');
+    await page.waitForSelector('#manuel-prompt');
+    const demande = await page.inputValue('#manuel-prompt');
+    assert.match(demande, /OBJECTIF \(SANS ANNONCE\)/);
+    assert.match(demande, /Type de contrat : Intérim/);
+    assert.match(demande, /cv court/);
+    const reponse = (exps, modele) => JSON.stringify({ offreLue: true, erreurOffre: '', entreprise: 'Adecco Limoges', poste: 'Cariste', lieu: 'Limoges', titreCV: 'Cariste', accroche: 'Cariste CACES 3, disponible immédiatement.', experiences: exps.map(id => ({ id, missions: ['Charger et décharger les camions'] })), formations: [], competences: ids.k, langues: [], certifications: ids.c, projets: [], interets: [], reference: '',
+      lettre: { objet: '', corps: 'Madame Dupont,\n\nJe vous propose ma candidature spontanée.\n\nCordialement.' }, motsCles: [], competencesManquantes: [], suggestions: [], contact: { email: '', nom: '', telephone: '', commentPostuler: '', lienCandidature: '' }, style: { modele, couleur: '' } });
+    await page.fill('#manuel-reponse', reponse([ids.e[0], ids.e[1]], 'moderne'));
+    await page.click('#manuel-valider');
+    await page.waitForSelector('#apercu .page');
+    assert.ok(await page.$('#apercu .page.modele-pratique'), 'modèle choisi par la personne appliqué (pratique)');
+    assert.match(await page.textContent('#apercu .cv-atouts'), /Permis B.*CACES R489/);
+    assert.match(await page.textContent('.titre-vue'), /Candidature spontanée, sans annonce/);
+    await page.click('#onglet-lettre');
+    await page.waitForSelector('#apercu .l-dest');
+    const dest = await page.textContent('#apercu .l-dest');
+    assert.match(dest, /Adecco Limoges/); assert.match(dest, /À l'attention de Mme Dupont/); assert.match(dest, /12 rue de la Gare, 87000 Limoges/);
+    assert.match(await page.textContent('#apercu .l-objet'), /Candidature spontanée — Cariste/);
+    etape('CV sans annonce (intérim) : objectif, consignes, modèle « Pratique », lettre spontanée adressée (destinataire, adresse)');
+    // Changer de modèle en un clic (sans IA) : les 5 modèles s'affichent et tiennent sur une page
+    await page.click('#onglet-cv');
+    for (const m of ['classique', 'moderne', 'compact', 'elegant', 'pratique']) {
+      if (!(await page.isVisible('#cv-modele-' + m))) await page.click('#carte-modele-cv summary');
+      await page.click('#cv-modele-' + m);
+      await page.waitForSelector('#apercu .page.modele-' + m);
+      await page.waitForSelector('#indicateur-page.bon', { timeout: 5000 });
+    }
+    etape('Les 5 modèles de CV (Classique, Moderne, Compact, Élégant, Pratique) : changement en un clic, une page');
+    // Refaire le CV avec une consigne, sans toucher à la lettre
+    const lettreAvant = await page.evaluate(() => CEApp.donnees().candidatures[0].resultat.lettre.corps);
+    await page.click('#carte-refaire-cv summary');
+    await page.fill('#cv-consigne', 'garde seulement le poste de cariste, style moderne');
+    await page.click('#cv-refaire');
+    await page.waitForSelector('#manuel-prompt');
+    assert.match(await page.inputValue('#manuel-prompt'), /garde seulement le poste de cariste/);
+    await page.fill('#manuel-reponse', reponse([ids.e[0]], 'moderne'));
+    await page.click('#manuel-valider');
+    await page.waitForFunction(() => CEApp.donnees().candidatures[0].resultat.cv.experiences.length === 1);
+    const apres = await page.evaluate(() => { const r = CEApp.donnees().candidatures[0].resultat; return { m: r.cv.modele, l: r.lettre.corps }; });
+    assert.equal(apres.m, 'moderne', 'modèle « Automatique » : celui de la consigne');
+    assert.equal(apres.l, lettreAvant, 'lettre inchangée');
+    await page.click('.notif-action');
+    assert.equal(await page.evaluate(() => CEApp.donnees().candidatures[0].resultat.cv.experiences.length), 2, '« Annuler » remet l’ancien CV');
+    etape('« Refaire ce CV avec mes consignes » : CV refait, lettre gardée, Annuler possible');
+    // Les 100 modèles : affichage sans erreur, une page A4, texte lisible (≥ 8,5 pt)
+    const bilan = await page.evaluate(() => {
+      const D = CEApp.donnees(), res = [];
+      const zone = document.createElement('div'); zone.style.cssText = 'position:fixed;left:-3000px;top:0'; document.body.appendChild(zone);
+      for (const m of CECore.MODELES_CV) {
+        const cv = Object.assign(CECore.cvComplet(D.profil), { modele: m.id });
+        zone.textContent = '';
+        const p = CEDocs.pageCV(CECore.resolveCV(D.profil, cv), '#1f4e79');
+        zone.appendChild(p);
+        const tient = CEDocs.ajuster(p);
+        res.push({ id: m.id, tient, px: parseFloat(getComputedStyle(p).fontSize), classes: p.className });
+      }
+      zone.remove();
+      return res;
+    });
+    assert.equal(bilan.length, 100, '100 modèles');
+    assert.deepEqual(bilan.filter(b => !b.tient).map(b => b.id), [], 'tous tiennent sur une page');
+    assert.deepEqual(bilan.filter(b => b.px < 11.3).map(b => b.id + ' ' + b.px), [], 'texte jamais sous 8,5 pt');
+    assert.ok(bilan.some(b => /motif-confettis/.test(b.classes)) && bilan.some(b => /dispo-duo/.test(b.classes)) && bilan.some(b => /police-lora/.test(b.classes)));
+    etape('Les 100 modèles : affichés sans erreur, une page A4 chacun, texte toujours lisible');
+    // Galerie : filtres et curseur sobre → fun
+    if (!(await page.isVisible('#cv-modele-cat-fun'))) await page.click('#carte-modele-cv summary');
+    await page.click('#cv-modele-cat-fun');
+    const nbFun = await page.locator('#carte-modele-cv .vignette-modele').count();
+    assert.ok(nbFun >= 20, 'catégorie Fun : ' + nbFun);
+    await page.locator('#cv-modele-humeur').fill('1');
+    await page.locator('#cv-modele-humeur').dispatchEvent('change');
+    await page.click('#cv-modele-cat-tous');
+    assert.match(await page.textContent('#carte-modele-cv'), /\d+ modèle\(s\)/);
+    const vignettes = await page.locator('#carte-modele-cv .vignette-modele small').allTextContents();
+    assert.ok(vignettes.length && vignettes.every(t => /^●○○○○ sobre/.test(t) || /Pratique|Moderne/.test(t) === false), 'curseur « très sobre » : ' + vignettes.slice(0, 3).join(' | '));
+    await page.click('#carte-modele-cv .vignette-modele >> nth=1');
+    etape('Galerie : catégories (Fun…), curseur du plus sobre au plus fun, aperçus réels');
+    // Éditeur : police, couleur, décor, taille, revenir au modèle
+    await page.click('#carte-editeur-cv summary b');
+    await page.selectOption('#ed-police', 'lora');
+    await page.waitForSelector('#apercu .page.police-lora');
+    await page.click('#ed-couleur-e05d44');
+    await page.waitForFunction(() => { const p = document.querySelector('#apercu .page'); return p && /#e05d44/.test(p.getAttribute('style') || ''); });
+    await page.selectOption('#ed-motif', 'confettis');
+    await page.waitForSelector('#apercu .page.motif-confettis');
+    await page.selectOption('#ed-disposition', 'duo');
+    await page.waitForSelector('#apercu .page.dispo-duo');
+    await page.selectOption('#ed-titres', 'pastille');
+    await page.waitForSelector('#apercu .page.titres-pastille');
+    await page.check('#ed-formationDabord');
+    await page.waitForFunction(() => CEApp.donnees().candidatures[0].resultat.cv.perso.formationDabord === true);
+    const ordre = await page.evaluate(() => { const D = CEApp.donnees(); const cv = Object.assign({}, D.candidatures[0].resultat.cv, { formations: [] }); D.profil.formations = [{ id: 'f-test', diplome: 'CAP Logistique', etablissement: 'Lycée', debut: '2014', fin: '2016', details: '' }]; cv.formations = ['f-test']; const p = CEDocs.pageCV(CECore.resolveCV(D.profil, cv), '#1f4e79'); return [...p.querySelectorAll('.cv-principal h2')].map(x => x.textContent); });
+    assert.ok(ordre.indexOf('Formation') >= 0 && ordre.indexOf('Formation') < ordre.indexOf('Expériences professionnelles'), 'formation avant les expériences : ' + ordre.join(', '));
+    await page.waitForSelector('#indicateur-page.bon');
+    const perso = await page.evaluate(() => CEApp.donnees().candidatures[0].resultat.cv);
+    assert.equal(perso.police, 'lora'); assert.equal(perso.couleur, '#e05d44'); assert.equal(perso.perso.motif, 'confettis');
+    await page.click('#ed-reinitialiser');
+    await page.waitForFunction(() => !document.querySelector('#apercu .page.motif-confettis'));
+    etape('Éditeur : police, couleur, décor, disposition, titres, ordre des rubriques ; « Revenir au modèle »');
+    // Corrections après relecture
+    const rel = await page.evaluate(async () => {
+      const D = CEApp.donnees(), out = {};
+      const base = Object.assign(CECore.cvComplet(D.profil), { modele: 'pratique' });
+      // 1) Pratique + disposition à gauche : permis / disponibilité toujours présents
+      for (const dispo of ['gauche', 'gauche-sombre', 'colonne', 'duo']) {
+        const p = CEDocs.pageCV(CECore.resolveCV(D.profil, Object.assign({}, base, { perso: { disposition: dispo } })), '#1f4e79');
+        out['infos-' + dispo] = /Permis B/.test(p.textContent) && /Immédiate/.test(p.textContent);
+      }
+      // 2) Duo : certifications dans la colonne avec un petit titre (h3), pas un grand titre de l'app
+      const duo = CEDocs.pageCV(CECore.resolveCV(D.profil, Object.assign(CECore.cvComplet(D.profil), { modele: 'duo' })), '#1f4e79');
+      out.duoH2Cote = duo.querySelectorAll('.cv-cote h2').length;
+      out.duoCertif = /CACES/.test(duo.querySelector('.cv-cote').textContent);
+      // 7) ATS : pas de photo, même dans le Word
+      D.profil.photo = 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==';
+      const blob = await CEDocs.wordCV(CECore.resolveCV(D.profil, Object.assign(CECore.cvComplet(D.profil), { modele: 'ats' })), '#1f4e79');
+      out.atsWordImage = (await blob.text()).indexOf('word/media/') >= 0;
+      const blob2 = await CEDocs.wordCV(CECore.resolveCV(D.profil, Object.assign(CECore.cvComplet(D.profil), { modele: 'classique' })), '#1f4e79');
+      out.classiqueWordImage = (await blob2.text()).indexOf('word/media/') >= 0;
+      D.profil.photo = '';
+      // 3) Candidature sans lettre : pas de lettre jointe, message adapté
+      const c = D.candidatures[0];
+      const lettre = c.resultat.lettre.corps; c.resultat.lettre.corps = ''; delete c.mail;
+      out.msgSansLettre = CECore.messageMail(D.profil, c, { sansLettre: true }).corps;
+      c.resultat.lettre.corps = lettre;
+      // 5 et régénération) mise en page conservée
+      const cv = c.resultat.cv; cv.modele = 'g42'; c.modele = 'g42'; cv.police = 'lora'; cv.perso = { motif: 'vagues' };
+      return out;
+    });
+    for (const d of ['gauche', 'gauche-sombre', 'colonne', 'duo']) assert.ok(rel['infos-' + d], 'Pratique + ' + d + ' : permis et disponibilité affichés');
+    assert.equal(rel.duoH2Cote, 0, 'duo : pas de grand titre dans la colonne');
+    assert.ok(rel.duoCertif);
+    assert.equal(rel.atsWordImage, false, 'ATS : pas de photo dans le Word');
+    assert.equal(rel.classiqueWordImage, true, 'les autres modèles gardent la photo');
+    assert.match(rel.msgSansLettre, /Vous trouverez mon CV ci-joint\./);
+    // Sans lettre : la lettre n'est pas cochée en pièce jointe
+    await page.evaluate(() => { const c = CEApp.donnees().candidatures[0]; c._lettre = c.resultat.lettre.corps; c.resultat.lettre.corps = ''; delete c.mail; CEApp.rendre(); });
+    await page.click('#onglet-envoi');
+    assert.equal(await page.isChecked('#mail-pj-lettrePdf'), false, 'lettre vide : pas jointe');
+    assert.equal(await page.isChecked('#mail-pj-cvPdf'), true);
+    await page.evaluate(() => { const c = CEApp.donnees().candidatures[0]; c.resultat.lettre.corps = c._lettre; delete c._lettre; delete c.mail; CEApp.rendre(); });
+    // Refaire le CV : les réglages personnels sont gardés quand l'IA ne propose pas de modèle
+    await page.click('#onglet-cv');
+    await page.click('#carte-refaire-cv summary b');
+    await page.fill('#cv-consigne', 'plus court');
+    await page.click('#cv-refaire');
+    await page.waitForSelector('#manuel-prompt');
+    await page.fill('#manuel-reponse', reponse([ids.e[0]], ''));
+    await page.click('#manuel-valider');
+    await page.waitForFunction(() => CEApp.donnees().candidatures[0].resultat.cv.experiences.length === 1);
+    const garde = await page.evaluate(() => { const cv = CEApp.donnees().candidatures[0].resultat.cv; return [cv.modele, cv.police, cv.perso && cv.perso.motif].join('|'); });
+    assert.equal(garde, 'g42|lora|vagues', 'refaire : modèle, police et décor gardés');
+    // Régénérer : mise en page gardée aussi
+    await page.evaluate(() => document.getElementById('nav-candidatures').click());
+    await page.locator('#liste-cand .cand').first().locator('button:has-text("Régénérer")').click();
+    await page.locator('#liste-cand .cand').first().locator('button:has-text("Écraser")').click().catch(() => {});
+    await page.waitForSelector('#manuel-prompt');
+    await page.fill('#manuel-reponse', reponse([ids.e[0], ids.e[1]], ''));
+    await page.click('#manuel-valider');
+    await page.waitForFunction(() => CEApp.donnees().candidatures[0].resultat.cv.experiences.length === 2);
+    const garde2 = await page.evaluate(() => { const cv = CEApp.donnees().candidatures[0].resultat.cv; return [cv.modele, cv.police, cv.perso && cv.perso.motif].join('|'); });
+    assert.equal(garde2, 'g42|lora|vagues', 'régénérer : modèle, police et décor gardés');
+    etape('Corrections après relecture : Pratique + colonne, duo, ATS sans photo (Word), lettre absente, refaire et régénérer gardent la mise en page');
+    await ctx.close();
+  }
+
   assert.deepEqual(erreurs, [], 'aucune erreur JavaScript : ' + erreurs.join(' | '));
   await navigateur.close();
   serveur.kill();

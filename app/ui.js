@@ -818,7 +818,7 @@
     if (etat.occupe[c.id]) return;
     if (profilVide()) throw new Error("Ton profil est vide : remplis-le d'abord (onglet Mon profil).");
     const api = D.reglages.mode === 'api';
-    if (!api && !String(c.texteOffre || '').trim() && !c.url) throw new Error("Colle le texte de l'annonce ou ajoute une capture d'écran.");
+    if (!api && !String(c.texteOffre || '').trim() && !c.url && c.type !== 'spontanee') throw new Error("Colle le texte de l'annonce ou ajoute une capture d'écran.");
     etat.occupe[c.id] = true;
     c.erreur = '';
     rendre();
@@ -840,16 +840,23 @@
         throw new Error(AI.FOURNISSEURS[AI.fournisseur(D.reglages)].nom + " ne peut pas ouvrir les liens d'offres" + (root.CEDesktop ? ' et la page n\'a pas pu être lue (site bloqué ?)' : '') + " : colle le texte de l'annonce dans la candidature, puis relance.");
       }
       const lireUrl = api && AI.estClaude(D.reglages) && !String(c.texteOffre || '').trim() && !!c.url;
-      const prompt = Core.buildGenerationPrompt(D.profil, c, { peutLireUrl: lireUrl, ton: D.reglages.ton, longueurLettre: D.reglages.longueurLettre, pointsForts: c.pointsForts });
+      const prompt = Core.buildGenerationPrompt(D.profil, c, { peutLireUrl: lireUrl, ton: D.reglages.ton, longueurLettre: D.reglages.longueurLettre, pointsForts: c.pointsForts, consignesStyle: c.consignes });
       const brut = await AI.tache(D.reglages, prompt, Core.SCHEMA_GENERATION, { lireUrl, titre: 'Générer la candidature' + (c.url ? ' : ' + c.url.slice(0, 60) : ''), maxTokens: 20000 });
       const res = Core.applyGeneration(D.profil, brut, c);
       if (!res.offreLue) {
         c.erreur = (res.erreurOffre || "L'offre n'a pas pu être lue.") + " Ouvre l'offre, copie son texte (ou fais une capture d'écran) et ajoute-le à la candidature, puis relance.";
         c.statut = 'brouillon';
       } else {
-        if (!res.cv.experiences.length && D.profil.experiences.length) res.cv = Object.assign(Core.cvComplet(D.profil), { titre: res.cv.titre, accroche: res.cv.accroche });
+        if (!res.cv.experiences.length && D.profil.experiences.length) res.cv = Object.assign(Core.cvComplet(D.profil), { titre: res.cv.titre, accroche: res.cv.accroche, modele: res.cv.modele, couleur: res.cv.couleur });
+        // Régénération : la mise en page choisie (modèle, couleur, police, réglages) est gardée.
+        const ancien = c.resultat && c.resultat.cv;
+        if (ancien && (!res.cv.modele || res.cv.modele === ancien.modele)) {
+          ['modele', 'couleur', 'police'].forEach(k => { if (ancien[k] && (k !== 'couleur' || !res.cv.couleur)) res.cv[k] = ancien[k]; });
+          if (ancien.perso) res.cv.perso = JSON.parse(JSON.stringify(ancien.perso));
+        }
         c.resultat = res;
         delete c.mail; // le message sera refait à partir de la nouvelle lettre
+        if (c.type === 'spontanee' && c.objectif && c.objectif.lettre === false && !c.lettreDemandee) res.lettre = { objet: res.lettre.objet, corps: '' };
         c.entreprise = res.entreprise || c.entreprise;
         c.poste = res.poste || c.poste;
         c.lieu = res.lieu || c.lieu;
@@ -863,6 +870,42 @@
       sauver(true);
       rendre();
     }
+  }
+
+  // Candidature sans annonce : CV (et lettre de candidature spontanée) pour un poste visé.
+  function carteSpontanee() {
+    const f = etat.formSpontanee = etat.formSpontanee || { poste: '', contrat: '', entreprise: '', adresse: '', destinataire: '', secteur: '', lieu: '', motivation: '', consignes: '', modele: 'auto', lettre: true };
+    const exemples = ['CV court', 'Style moderne et coloré', 'Sobre et classique', 'Mettre en avant mes permis et habilitations', 'Insister sur ma disponibilité et ma mobilité'];
+    const zc = h('textarea', { id: 'sp-consignes', rows: 2, placeholder: 'ex. CV court et moderne, mets en avant mes CACES et ma disponibilité' });
+    zc.value = f.consignes;
+    zc.oninput = () => { f.consignes = zc.value; };
+    const btn = bouton('Créer mon CV' + (f.lettre ? ' et ma lettre' : ''), async () => {
+      if (!f.poste.trim()) { notifier('Indique au moins le poste visé (ex. « Cariste », « Agent de production »).', 'erreur'); document.getElementById('sp-poste').focus(); return; }
+      const objectif = { poste: f.poste.trim(), contrat: f.contrat, entreprise: f.entreprise.trim(), adresse: f.adresse.trim(), destinataire: f.destinataire.trim(), secteur: f.secteur.trim(), lieu: f.lieu.trim(), motivation: f.motivation.trim(), lettre: !!f.lettre };
+      const c = { id: Core.uid('cand'), type: 'spontanee', objectif, url: '', texteOffre: '', pointsForts: '', consignes: f.consignes.trim(), modele: f.modele, entreprise: objectif.entreprise, poste: objectif.poste, lieu: objectif.lieu, creeLe: Core.todayISO(), statut: 'brouillon', dateEnvoi: '', dateRelance: '', notes: '', resultat: null, erreur: '' };
+      D.candidatures = [c].concat(D.candidatures);
+      etat.formSpontanee = null;
+      sauver(true);
+      if (profilVide()) { rendre(); notifier("Remplis d'abord ton profil, puis clique « Générer ».", 'erreur'); return; }
+      aller('detail', c.id);
+      await generer(c);
+    }, { classe: 'principal', id: 'sp-creer' });
+    return carte(['Créer un CV sans annonce', "Pour une candidature spontanée, une inscription en agence d'intérim ou un CV général plus court que ton CV complet. L'application choisit dans ton profil ce qui sert le poste visé (une page A4), sans rien inventer, et peut écrire une lettre de candidature spontanée."],
+      h('div', { class: 'grille' },
+        champ('Poste(s) visé(s) *', f, 'poste', { id: 'sp-poste', placeholder: 'ex. Cariste, préparateur de commandes', aide: "Le métier que tu vises. Tu peux en mettre plusieurs proches, séparés par des virgules." }),
+        h('label', { class: 'champ', for: 'sp-contrat' }, h('span', null, 'Type de contrat'), choix('sp-contrat', [['', 'Indifférent'], ['CDI', 'CDI'], ['CDD', 'CDD'], ['Intérim', 'Intérim'], ['Alternance', 'Alternance'], ['Saisonnier', 'Saisonnier'], ['Stage', 'Stage']], f, 'contrat')),
+        champ('Entreprise ou agence (facultatif)', f, 'entreprise', { id: 'sp-entreprise', placeholder: 'ex. Adecco Limoges, Legrand', aide: "Sans nom, le CV et la lettre sont valables pour plusieurs employeurs ou agences." }),
+        champ('Adresse de l\'entreprise (facultatif)', f, 'adresse', { id: 'sp-adresse', placeholder: 'ex. 12 rue de la Gare, 87000 Limoges', aide: "Mise en haut de la lettre, sous le nom de l'entreprise." }),
+        champ('À l\'attention de (facultatif)', f, 'destinataire', { id: 'sp-destinataire', placeholder: 'ex. Mme Dupont, responsable du recrutement', aide: "Si tu connais la personne : la lettre commence alors par son nom au lieu de « Madame, Monsieur »." }),
+        champ('Secteur (facultatif)', f, 'secteur', { id: 'sp-secteur', placeholder: 'ex. logistique, BTP, commerce' }),
+        champ('Ville (facultatif)', f, 'lieu', { id: 'sp-lieu', placeholder: 'ex. Limoges' })),
+      champ('Pourquoi cette entreprise ou ce poste ? (facultatif)', f, 'motivation', { zone: true, rows: 2, large: true, id: 'sp-motivation', placeholder: "ex. entreprise proche de chez moi, j'aime le travail en équipe, je connais leurs produits", aide: "Tes vraies raisons, en quelques mots : l'IA s'en sert pour la lettre, sans rien ajouter d'inventé." }),
+      h('label', { class: 'champ large', for: 'sp-consignes' }, etiquette('Style et consignes pour le CV (facultatif)', "Dis comment tu veux ton CV : court, moderne, sobre, ce qu'il faut mettre en avant… L'IA en tient compte pour le contenu et, si tu laisses « Automatique », pour le modèle."), zc),
+      h('div', { class: 'etiquettes' }, exemples.map(e => { const b = h('button', { type: 'button', class: 'etiquette cliquable' }, '+ ' + e); b.onclick = () => { zc.value = (zc.value ? zc.value.replace(/\s*$/, '') + ' ; ' : '') + e.toLowerCase(); f.consignes = zc.value; }; return b; })),
+      h('div', { class: 'petit-titre' }, 'Modèle de CV'),
+      choixModeles(f.modele, (id) => { f.modele = id; rendre(); }, true, 'sp-modele'),
+      caseACocher('Écrire aussi une lettre de candidature spontanée', f, 'lettre', () => { btn.textContent = 'Créer mon CV' + (f.lettre ? ' et ma lettre' : ''); }, "La lettre est adressée à l'entreprise ou à l'agence indiquée ; sans nom, elle est valable pour plusieurs employeurs. Tu pourras aussi la faire écrire plus tard.", 'sp-lettre'),
+      h('div', { class: 'ligne' }, btn, D.reglages.mode === 'api' ? h('span', { class: 'petit' }, 'Coût estimé : environ ' + Core.estimerCout(D.reglages.modele, 1).toFixed(2).replace('.', ',') + ' $. Compte environ 1 minute.') : h('span', { class: 'petit' }, 'Une fenêtre te guidera pour le copier-coller.')));
   }
 
   function vueCandidatures(main) {
@@ -908,7 +951,14 @@
       for (const c of liste) { await generer(c); }
       if (liste.length === 1) aller('detail', liste[0].id);
     }, { classe: 'principal', id: 'btn-creer' });
-    main.appendChild(carte(['Nouvelle(s) offre(s)', "Ajoute une offre par son lien, par son texte copié, ou par une capture d'écran. L'application lit l'annonce, adapte ton CV (une page) et écrit ta lettre. Tu relis tout avant d'envoyer."],
+    const modeN = etat.modeNouvelle || 'annonce';
+    main.appendChild(h('div', { class: 'onglets', id: 'modes-nouvelle' }, [['annonce', '📄 Avec une annonce'], ['spontanee', '✨ Sans annonce (candidature spontanée, intérim, CV général)']].map(([m, t]) => {
+      const b = h('button', { type: 'button', class: 'onglet' + (modeN === m ? ' actif' : ''), id: 'mode-' + m }, t);
+      b.onclick = () => { etat.modeNouvelle = m; rendre(); };
+      return b;
+    })));
+    if (modeN === 'spontanee') main.appendChild(carteSpontanee());
+    else main.appendChild(carte(['Nouvelle(s) offre(s)', "Ajoute une offre par son lien, par son texte copié, ou par une capture d'écran. L'application lit l'annonce, adapte ton CV (une page) et écrit ta lettre. Tu relis tout avant d'envoyer."],
       h('label', { class: 'champ large', for: 'nouvelles-urls' }, h('span', { class: 'titre-champ' }, h('span', null, 'Lien(s) des offres — un par ligne', aide("Sur le site de l'offre (Indeed, France Travail, LinkedIn…), copie l'adresse de la page de l'annonce (bouton Partager → Copier le lien) et colle-la ici. Plusieurs liens = plusieurs candidatures d'un coup.")), boutonColler(zUrls)), zUrls),
       sitesDetectes,
       captures.element,
@@ -935,6 +985,7 @@
   }
 
   function infoReference(c) {
+    if (c.type === 'spontanee') return h('span', { class: 'reference-offre' }, 'Candidature spontanée, sans annonce');
     const ref = (c.resultat && c.resultat.reference) || Core.referenceOffre(c.url, c.texteOffre).reference;
     if (!ref && !c.url) return null;
     const site = c.url ? Core.referenceOffre(c.url).nomSite : '';
@@ -971,6 +1022,21 @@
     if (c.erreur) main.appendChild(h('div', { class: 'bandeau erreur' }, c.erreur));
     if (etat.occupe[c.id]) main.appendChild(h('div', { class: 'bandeau', id: 'etape-en-cours', 'data-etape': c.id }, c.etape || 'Génération en cours… (1 à 2 minutes)'));
 
+    if (!r && c.type === 'spontanee') {
+      // Candidature sans annonce pas encore générée (ou génération échouée) : on modifie l'objectif.
+      const o = c.objectif = c.objectif || {};
+      main.appendChild(carte(['Objectif (sans annonce)', "Ce qui sert à préparer ton CV et ta lettre de candidature spontanée. Modifie si besoin, puis génère."],
+        h('div', { class: 'grille' },
+          champ('Poste(s) visé(s)', o, 'poste', { id: 'd-sp-poste', apres: (v) => { c.poste = v; } }),
+          champ('Entreprise ou agence', o, 'entreprise', { id: 'd-sp-entreprise', apres: (v) => { c.entreprise = v; } }),
+          champ('Adresse de l\'entreprise', o, 'adresse', { id: 'd-sp-adresse' }),
+          champ('À l\'attention de', o, 'destinataire', { id: 'd-sp-destinataire' })),
+        champ('Pourquoi cette entreprise ou ce poste ?', o, 'motivation', { zone: true, rows: 2, large: true }),
+        champ('Style et consignes pour le CV', c, 'consignes', { zone: true, rows: 2, large: true, id: 'd-sp-consignes' }),
+        h('div', { class: 'ligne' },
+          etat.occupe[c.id] ? h('span', { class: 'occupe' }, 'Génération en cours…') : bouton('Générer le CV' + (o.lettre !== false ? ' et la lettre' : ''), () => { if (!String(o.poste || '').trim()) { notifier('Indique le poste visé.', 'erreur'); return; } generer(c); }, { classe: 'principal', id: 'd-generer' }))));
+      return;
+    }
     if (!r) {
       main.appendChild(carte("Texte de l'offre",
         champ('Adresse', c, 'url', { id: 'd-url' }),
@@ -1035,6 +1101,139 @@
     return Core.nomFichier([type, p.prenom, p.nom, c.entreprise].filter(Boolean).join(' '));
   }
 
+  // ---------- Galerie de modèles de CV (aperçus réels, filtres, sobre → fun) ----------
+  const PROFIL_EXEMPLE = { identite: { prenom: 'Camille', nom: 'Martin', titre: 'Assistante commerciale', telephone: '06 00 00 00 00', email: 'camille@exemple.fr', ville: 'Lyon', permis: 'B', disponibilite: 'Immédiate' },
+    accroche: "Six ans d'expérience en relation client, rigoureuse et organisée.",
+    experiences: [{ poste: 'Assistante commerciale', entreprise: 'Rhône Distribution', debut: '2021', enCours: true, missions: ['Suivi de 120 comptes clients', 'Devis et relances'] }, { poste: 'Vendeuse conseil', entreprise: 'Maison & Déco', debut: '2018', fin: '2021', missions: ['Accueil et conseil'] }],
+    formations: [{ diplome: 'BTS NRC', etablissement: 'Lycée La Martinière', debut: '2016', fin: '2018' }],
+    competences: [{ nom: 'Négociation', categorie: 'technique' }, { nom: 'Excel', categorie: 'logiciel' }, { nom: 'Rigueur', categorie: 'savoir-etre' }], langues: [{ langue: 'Anglais', niveau: 'B1' }] };
+  function apercuModele(m, cvBase) {
+    const profil = cvBase ? D.profil : Core.normalizeProfil(PROFIL_EXEMPLE, false);
+    const cv = Object.assign({}, cvBase || Core.cvComplet(profil), { modele: m.id, couleur: '', police: '', perso: {} });
+    const page = Docs.pageCV(Core.resolveCV(profil, cv), D.reglages.couleur);
+    return h('div', { class: 'mini-page' }, page);
+  }
+  function choixModeles(valeur, choisir, avecAuto, prefixe, cvBase) {
+    const g = etat.galerie = etat.galerie || { cat: 'tous', humeur: 0, recherche: '', nb: 24, tri: 'galerie' };
+    let liste = Core.MODELES_CV.filter(m => (g.cat === 'tous' || m.categories.indexOf(g.cat) >= 0) && (!g.humeur || m.humeur === g.humeur) && (!g.recherche || (m.nom + ' ' + m.description).toLowerCase().indexOf(g.recherche.toLowerCase()) >= 0));
+    if (g.tri === 'sobre') liste = liste.slice().sort((a, b) => a.humeur - b.humeur);
+    if (g.tri === 'fun') liste = liste.slice().sort((a, b) => b.humeur - a.humeur);
+    // Le modèle choisi reste toujours visible en tête.
+    const choisi = Core.MODELES_CV.find(m => m.id === valeur);
+    if (choisi && liste.indexOf(choisi) < 0) liste = [choisi].concat(liste);
+    const avecProfil = cvBase || !profilVide();
+    const grille = h('div', { class: 'choix-modeles galerie' },
+      avecAuto ? (() => { const b = h('button', { type: 'button', class: 'vignette-modele' + (valeur === 'auto' ? ' actif' : ''), id: (prefixe || 'modele') + '-auto' }, h('div', { class: 'mini-page auto' }, h('span', null, '✨')), h('b', null, 'Automatique'), h('small', null, "L'IA choisit d'après tes consignes de style.")); b.onclick = () => choisir('auto'); return b; })() : null,
+      liste.slice(0, g.nb).map(m => {
+        const b = h('button', { type: 'button', class: 'vignette-modele' + (valeur === m.id ? ' actif' : ''), id: (prefixe || 'modele') + '-' + m.id, title: m.description },
+          apercuModele(m, avecProfil ? (cvBase || Core.cvComplet(D.profil)) : null),
+          h('b', null, m.nom), h('small', null, '●'.repeat(m.humeur) + '○'.repeat(5 - m.humeur) + ' ' + (m.humeur <= 2 ? 'sobre' : m.humeur >= 4 ? 'fun' : 'moderne')));
+        b.onclick = () => choisir(m.id);
+        return b;
+      }));
+    const majFiltre = (k, v) => { g[k] = v; g.nb = 24; rendre(); };
+    const humeurSel = h('input', { type: 'range', min: '0', max: '5', step: '1', id: (prefixe || 'modele') + '-humeur', 'aria-label': 'Du plus sobre au plus fun' });
+    humeurSel.value = String(g.humeur);
+    humeurSel.onchange = () => majFiltre('humeur', Number(humeurSel.value));
+    const recherche = h('input', { type: 'search', placeholder: 'Chercher un modèle…', id: (prefixe || 'modele') + '-recherche' });
+    recherche.value = g.recherche;
+    recherche.onchange = () => majFiltre('recherche', recherche.value.trim());
+    return h('div', { class: 'galerie-modeles' },
+      h('div', { class: 'filtres-galerie' },
+        h('div', { class: 'etiquettes' }, Core.CATEGORIES_CV.map(c => { const b = h('button', { type: 'button', class: 'etiquette cliquable' + (g.cat === c.id ? ' actif' : ''), id: (prefixe || 'modele') + '-cat-' + c.id }, c.nom); b.onclick = () => majFiltre('cat', c.id); return b; })),
+        h('div', { class: 'ligne' },
+          h('label', { class: 'champ curseur-humeur', for: (prefixe || 'modele') + '-humeur' }, h('span', null, 'Sobre ', h('b', null, g.humeur ? '●'.repeat(g.humeur) + ' (' + ['', 'très sobre', 'sobre', 'moderne', 'fun', 'très fun'][g.humeur] + ')' : 'tous'), ' Fun'), humeurSel),
+          recherche,
+          choix((prefixe || 'modele') + '-tri', [['galerie', 'Ordre de la galerie'], ['sobre', 'Du plus sobre au plus fun'], ['fun', 'Du plus fun au plus sobre']], g, 'tri', rendre))),
+      h('p', { class: 'petit' }, liste.length + ' modèle(s)' + (avecProfil ? ' — aperçus avec ton CV' : ' — aperçus avec un CV d’exemple') + '.'),
+      grille,
+      liste.length > g.nb ? h('div', { class: 'ligne' }, bouton('Afficher ' + Math.min(24, liste.length - g.nb) + ' modèles de plus', () => { g.nb += 24; rendre(); }, { id: (prefixe || 'modele') + '-plus' })) : null);
+  }
+  function carteModeleCV(cv, changer, c) {
+    const nom = (Core.MODELES_CV.find(m => m.id === (cv.modele || 'classique')) || {}).nom || 'Classique';
+    const carteM = h('details', { class: 'carte', id: 'carte-modele-cv', open: !!etat.modeleOuvert },
+      h('summary', null, h('b', null, 'Modèle du CV (' + Core.MODELES_CV.length + ' au choix)'), ' ', h('span', { class: 'petit' }, '— ' + nom), aide("Change la mise en page de ce CV en un clic, sans IA et sans rien perdre : le contenu reste le même. Filtre par style, ou du plus sobre au plus fun. Ensuite, « Personnaliser » permet de tout régler toi-même.")),
+      choixModeles(cv.modele || 'classique', (id) => { cv.modele = id; if (c) c.modele = id; cv.perso = {}; delete cv.couleur; delete cv.police; etat.modeleOuvert = true; sauver(true); rendre(); }, false, 'cv-modele', cv));
+    carteM.addEventListener('toggle', () => { etat.modeleOuvert = carteM.open; });
+    return carteM;
+  }
+  // Éditeur : police, couleur, taille, disposition, titres, compétences, décor, photo…
+  function carteEditeurCV(cv, changer) {
+    const M = Object.assign({}, Core.modeleCV(cv.modele || 'classique'), Core.persoValide(cv.perso));
+    cv.perso = cv.perso || {};
+    const regler = (k, v) => { cv.perso[k] = v; etat.editeurOuvert = true; sauver(true); rendre(); };
+    const sel = (id, label, cle, options, valeur, explication) => {
+      const el = h('select', { id: 'ed-' + id });
+      options.forEach(([v, t]) => el.appendChild(h('option', { value: v }, t)));
+      el.value = valeur;
+      el.onchange = () => regler(cle, el.value);
+      return h('label', { class: 'champ', for: 'ed-' + id }, etiquette(label, explication), el);
+    };
+    const couleurLibre = h('input', { type: 'color', id: 'ed-couleur' });
+    couleurLibre.value = cv.couleur || M.couleur || D.reglages.couleur || '#1f4e79';
+    couleurLibre.onchange = () => { cv.couleur = couleurLibre.value; etat.editeurOuvert = true; sauver(true); rendre(); };
+    const taille = h('input', { type: 'range', min: '0.95', max: '1.15', step: '0.05', id: 'ed-taille' });
+    taille.value = String(M.taille || 1);
+    taille.onchange = () => regler('taille', Number(taille.value));
+    const caseP = (cle, texte, explication) => { const o = { v: !!M[cle] }; return caseACocher(texte, o, 'v', () => regler(cle, o.v), explication, 'ed-' + cle); };
+    const carteEd = h('details', { class: 'carte', id: 'carte-editeur-cv', open: !!etat.editeurOuvert },
+      h('summary', null, h('b', null, '🎨 Personnaliser le CV'), aide("Règle toi-même la police, les couleurs, la taille du texte, la disposition, le style des titres, le décor… L'aperçu change tout de suite. « Revenir au modèle » efface tes réglages.")),
+      h('div', { class: 'petit-titre' }, 'Couleur'),
+      h('div', { class: 'ligne palette-cv' }, Core.PALETTES_CV.map(p => { const b = h('button', { type: 'button', class: 'pastille-encre' + ((cv.couleur || M.couleur) === p.id ? ' actif' : ''), title: p.nom, 'aria-label': p.nom, style: 'background:' + p.id, id: 'ed-couleur-' + p.id.slice(1) }); b.onclick = () => { cv.couleur = p.id; etat.editeurOuvert = true; sauver(true); rendre(); }; return b; }),
+        h('label', { class: 'case', for: 'ed-couleur' }, couleurLibre, ' Couleur libre')),
+      h('div', { class: 'grille' },
+        h('label', { class: 'champ', for: 'ed-police' }, etiquette('Police', "La police de tout le CV. Inter et Montserrat : modernes ; Lora et Georgia : classiques, à empattements ; Arial : sobre et très lisible."), (() => { const el = h('select', { id: 'ed-police' }); Core.POLICES_CV.forEach(p => el.appendChild(h('option', { value: p.id }, p.nom))); el.value = cv.police || M.police || 'inter'; el.onchange = () => { cv.police = el.value; etat.editeurOuvert = true; sauver(true); rendre(); }; return el; })()),
+        h('label', { class: 'champ', for: 'ed-taille' }, etiquette('Taille du texte', "Un peu plus petit ou plus grand. Le CV reste sur une page et le texte ne descend jamais sous une taille lisible."), taille),
+        sel('disposition', 'Disposition', 'disposition', [['gauche', 'Colonne colorée à gauche'], ['gauche-sombre', 'Colonne foncée à gauche'], ['bandeau', 'Bandeau en haut'], ['bandeau-degrade', 'Bandeau en dégradé'], ['colonne', 'Une seule colonne'], ['duo', 'Deux colonnes égales']], M.disposition),
+        sel('titres', 'Style des titres', 'titres', [['ligne', 'Soulignés'], ['simple', 'Simples'], ['fin', 'Fins'], ['barre', 'Barre à gauche'], ['espace', 'Espacés'], ['double', 'Double filet'], ['pastille', 'Pastilles'], ['souligne', 'Surlignés']], M.titres),
+        sel('competences', 'Compétences', 'competences', [['puces', 'Liste à puces'], ['etiquettes', 'Étiquettes'], ['ligne', 'Sur une ligne']], M.competences),
+        sel('motif', 'Décor', 'motif', [['', 'Aucun (sobre)'], ['cadre', 'Cadre fin'], ['degrade', 'Fond en dégradé'], ['diagonale', 'Bandes diagonales'], ['points', 'Pois'], ['formes', 'Grands cercles'], ['coins', 'Coins colorés'], ['vagues', 'Vagues'], ['confettis', 'Confettis']], M.motif || '', "Un décor discret ou fun en fond de page. Pour un poste très sérieux, choisis « Aucun »."),
+        sel('photo', 'Forme de la photo', 'photo', [['rond', 'Ronde'], ['carre', 'Carrée'], ['hexa', 'Hexagone']], M.photo || 'rond')),
+      h('div', { class: 'groupe-cases ligne-cases' },
+        caseP('formationDabord', 'Formation avant les expériences', "Utile pour un premier emploi ou une reconversion."),
+        caseP('dense', 'Plus serré (parcours long)'),
+        caseP('chrono', 'Frise chronologique'),
+        caseP('cartes', 'Rubriques en encadrés'),
+        caseP('centre', 'En-tête centré (une colonne)')),
+      h('div', { class: 'ligne' }, bouton('Revenir au modèle', () => { cv.perso = {}; delete cv.couleur; delete cv.police; sauver(true); rendre(); notifier('Réglages personnels effacés.', 'ok'); }, { id: 'ed-reinitialiser' })));
+    carteEd.addEventListener('toggle', () => { etat.editeurOuvert = carteEd.open; });
+    return carteEd;
+  }
+  // Refaire le CV avec une consigne (plus court, plus moderne, pour un autre poste…) en gardant la lettre.
+  function carteRefaireCV(c) {
+    const f = { consigne: '' };
+    const zone = h('textarea', { id: 'cv-consigne', rows: 2, placeholder: 'ex. plus court, une seule page aérée ; mets en avant mes CACES et ma disponibilité ; style moderne' });
+    zone.oninput = () => { f.consigne = zone.value; };
+    const etatR = h('p', { class: 'petit', id: 'cv-refaire-etat' });
+    const exemples = ['CV plus court', 'Style moderne et coloré', 'Sobre et classique', 'Mettre en avant mes permis et habilitations', 'Insister sur ma polyvalence'];
+    return h('details', { class: 'carte', id: 'carte-refaire-cv' },
+      h('summary', null, h('b', null, '✨ Refaire ce CV avec mes consignes'), aide("L'IA refait le CV (titre, accroche, expériences choisies, missions, mise en page) selon ta consigne, sans rien inventer. Ta lettre n'est pas modifiée. Si le résultat ne te plaît pas, « Annuler » remet l'ancien CV.")),
+      h('div', { class: 'etiquettes' }, exemples.map(e => { const b = h('button', { type: 'button', class: 'etiquette cliquable' }, '+ ' + e); b.onclick = () => { zone.value = (zone.value ? zone.value.replace(/\s*$/, '') + ' ; ' : '') + e.toLowerCase(); f.consigne = zone.value; }; return b; })),
+      h('label', { class: 'champ large', for: 'cv-consigne' }, h('span', null, 'Ce que tu veux changer'), zone),
+      h('div', { class: 'ligne' }, bouton('Refaire le CV', async () => {
+        if (!f.consigne.trim()) { notifier('Écris ce que tu veux changer (ou clique sur un exemple).', 'erreur'); return; }
+        etatR.textContent = 'Le CV est refait selon ta consigne… (environ 30 secondes)';
+        const avant = JSON.stringify(c.resultat.cv);
+        try {
+          const copie = Object.assign({}, c, { modele: 'auto', consignes: [c.consignes, f.consigne].filter(Boolean).join(' ; ') });
+          const lireUrl = D.reglages.mode === 'api' && AI.estClaude(D.reglages) && !String(c.texteOffre || '').trim() && !!c.url && c.type !== 'spontanee';
+          const brut = await AI.tache(D.reglages, Core.buildGenerationPrompt(D.profil, copie, { peutLireUrl: lireUrl, ton: D.reglages.ton, longueurLettre: D.reglages.longueurLettre, pointsForts: c.pointsForts, consignesStyle: copie.consignes }), Core.SCHEMA_GENERATION, { lireUrl, titre: 'Refaire le CV', maxTokens: 20000 });
+          const res = Core.applyGeneration(D.profil, brut, copie);
+          if (!res.cv.experiences.length && D.profil.experiences.length) throw new Error("La réponse ne contient aucune expérience : réessaie.");
+          // Pas de nouveau modèle demandé : la mise en page et les réglages personnels sont gardés.
+          if (!res.cv.modele) {
+            res.cv.modele = c.resultat.cv.modele;
+            if (c.resultat.cv.police) res.cv.police = c.resultat.cv.police;
+            if (c.resultat.cv.perso) res.cv.perso = JSON.parse(JSON.stringify(c.resultat.cv.perso));
+          }
+          if (!res.cv.couleur && c.resultat.cv.couleur) res.cv.couleur = c.resultat.cv.couleur;
+          c.resultat.cv = res.cv;
+          sauver(true); rendre();
+          notifier('CV refait selon ta consigne. Ta lettre n\'a pas changé.', 'ok', { texte: 'Annuler', faire: () => { c.resultat.cv = JSON.parse(avant); sauver(true); rendre(); } });
+        } catch (e) { etatR.textContent = e.message || String(e); }
+      }, { classe: 'principal', id: 'cv-refaire' })), etatR);
+  }
+
   function panneauCV(panneau, c, changer) {
     const r = c.resultat, cv = r.cv, p = D.profil;
     if (r.motsCles.length || r.competencesManquantes.length || r.suggestions.length) {
@@ -1043,6 +1242,9 @@
         r.competencesManquantes.length ? h('div', null, h('div', { class: 'petit-titre' }, "Demandé par l'offre, absent de ton profil (non ajouté)"), h('div', { class: 'etiquettes' }, r.competencesManquantes.map(m => h('span', { class: 'etiquette manque' }, m)))) : null,
         r.suggestions.length ? h('div', { id: 'suggestions' }, h('div', { class: 'petit-titre' }, 'Suggestions (à ajouter seulement si c\'est vrai)'), h('ul', { class: 'suggestions' }, r.suggestions.map(s => h('li', null, s))), h('p', { class: 'petit' }, 'Pour ajouter une information, complète ', lien('ton profil', () => aller('profil')), ' puis régénère.')) : null));
     }
+    panneau.appendChild(carteModeleCV(cv, changer, c));
+    panneau.appendChild(carteEditeurCV(cv, changer));
+    panneau.appendChild(carteRefaireCV(c));
     panneau.appendChild(carte('En-tête', champ('Titre du CV', cv, 'titre', { id: 'cv-titre', apres: changer }), champ('Accroche', cv, 'accroche', { zone: true, rows: 4, large: true, id: 'cv-accroche', apres: changer })));
 
     // Expériences : celles choisies par l'IA d'abord, puis les autres (décochées).
@@ -1115,7 +1317,7 @@
           etatGen.textContent = 'Rédaction en cours… (environ 30 secondes)';
           try {
             const res = await AI.tache(D.reglages, Core.buildLettrePrompt(D.profil, c, '', { longueurLettre: D.reglages.longueurLettre, ton: D.reglages.ton }), Core.SCHEMA_LETTRE, { titre: 'Rédiger la lettre', maxTokens: 8000 });
-            if (res && typeof res.corps === 'string' && res.corps.trim()) { r.lettre = { objet: String(res.objet || ''), corps: res.corps.trim() }; sauver(true); rendre(); notifier('Lettre rédigée. Relis-la.', 'ok'); }
+            if (res && typeof res.corps === 'string' && res.corps.trim()) { r.lettre = { objet: String(res.objet || r.lettre.objet || ''), corps: res.corps.trim() }; c.lettreDemandee = true; if (c.objectif) c.objectif.lettre = true; delete c.mail; sauver(true); rendre(); notifier('Lettre rédigée. Relis-la.', 'ok'); }
             else etatGen.textContent = 'Réponse inutilisable, réessaie.';
           } catch (e) { etatGen.textContent = e.message; }
         }, { classe: 'principal', id: 'l-rediger' })), etatGen));
@@ -1187,8 +1389,9 @@
     const comptes = D.reglages.mails || [];
     const compte = comptes.find(m => m.id === D.reglages.mailParDefaut) || comptes[0] || null;
     if (!c.mail) {
-      c.mail = { a: contact.email || '', compteId: compte ? compte.id : '', mode: 'court', pieces: { cvPdf: true, lettrePdf: true, cvWord: false, lettreWord: false } };
-      const msg = Core.messageMail(D.profil, c, { signature: compte && compte.signature });
+      const aLettre = !!String((r.lettre && r.lettre.corps) || '').trim();
+      c.mail = { a: contact.email || '', compteId: compte ? compte.id : '', mode: 'court', pieces: { cvPdf: true, lettrePdf: aLettre, cvWord: false, lettreWord: false } };
+      const msg = Core.messageMail(D.profil, c, { signature: compte && compte.signature, sansLettre: !aLettre });
       c.mail.objet = msg.objet; c.mail.corps = msg.corps;
     }
     if (!c.mail.a && contact.email) c.mail.a = contact.email;
@@ -1302,7 +1505,8 @@
     if (contact.nom) etapes.push(h('li', null, 'Personne à contacter : ', h('b', null, contact.nom), ' (son nom est repris dans le message).'));
     if (contact.telephone) etapes.push(h('li', null, 'Téléphone indiqué : ', h('a', { href: 'tel:' + contact.telephone.replace(/[^\d+]/g, '') }, contact.telephone), ' — utile pour te présenter ou relancer.'));
     if (contact.lienCandidature) etapes.push(h('li', null, 'Formulaire de candidature : ', h('a', { href: contact.lienCandidature, target: '_blank', rel: 'noopener' }, contact.lienCandidature)));
-    if (!contact.email) etapes.push(h('li', null, lienOffre ? "Pas d'adresse mail dans l'annonce : postule sur le site. Ouvre l'annonce, clique « Postuler » (ou « Candidater ») et joins ton CV et ta lettre en PDF." : "Pas d'adresse mail ni de lien d'annonce enregistré : postule là où tu as trouvé l'offre.", lienOffre ? ' Tu peux aussi écrire directement à l\'entreprise si tu connais son adresse.' : ''));
+    if (c.type === 'spontanee') etapes.push(h('li', null, "Candidature spontanée : envoie ton CV et ta lettre par mail à " + (c.entreprise ? "l'entreprise (« " + c.entreprise + " »)" : "l'entreprise ou l'agence") + " avec « Contacter par mail » ci-dessous, ou dépose-les sur place. Pour une agence d'intérim, tu peux aussi t'inscrire sur son site et y joindre ton CV."));
+    else if (!contact.email) etapes.push(h('li', null, lienOffre ? "Pas d'adresse mail dans l'annonce : postule sur le site. Ouvre l'annonce, clique « Postuler » (ou « Candidater ») et joins ton CV et ta lettre en PDF." : "Pas d'adresse mail ni de lien d'annonce enregistré : postule là où tu as trouvé l'offre.", lienOffre ? ' Tu peux aussi écrire directement à l\'entreprise si tu connais son adresse.' : ''));
     if (contact.email && lienOffre) etapes.push(h('li', null, "Tu peux aussi postuler directement sur le site de l'annonce."));
     if (annonce.douteux) etapes.push(h('li', { class: 'a-verifier', id: 'lien-douteux' }, "⚠ Le lien enregistré mène à une page de recherche du site, pas à l'annonce elle-même. Utilise « Chercher l'annonce » (titre et entreprise), ou retrouve-la sur le site. Si l'annonce a été retirée, le site affiche aussi une page de recherche."));
     main.appendChild(carte(['Comment postuler', "Ce que l'application a trouvé dans l'annonce pour contacter l'employeur (adresse mail, téléphone, consignes). Rien n'est inventé : quand le texte de l'annonce est connu, une adresse, un nom ou un téléphone n'apparaît que s'il y est écrit. Si l'IA a lu l'annonce directement sur le site, c'est signalé « à vérifier »."],
@@ -1326,7 +1530,7 @@
     const zoneCorps = h('textarea', { id: 'mail-corps', rows: 10 });
     zoneCorps.value = mail.corps || '';
     zoneCorps.oninput = () => { mail.corps = zoneCorps.value; sauver(); };
-    const refaire = (mode) => { mail.mode = mode; const m = Core.messageMail(D.profil, c, { mode, signature: compte && compte.signature }); mail.objet = m.objet; mail.corps = m.corps; sauver(true); rendre(); };
+    const refaire = (mode) => { mail.mode = mode; const m = Core.messageMail(D.profil, c, { mode, signature: compte && compte.signature, sansLettre: !String((r.lettre && r.lettre.corps) || '').trim() }); mail.objet = m.objet; mail.corps = m.corps; sauver(true); rendre(); };
     const pj = (cle, texte) => caseACocher(texte, mail.pieces, cle, () => sauver(), null, 'mail-pj-' + cle);
     let peutPartager = false;
     try { peutPartager = !root.CEDesktop && !!navigator.canShare && navigator.canShare({ files: [new File(['x'], 'x.docx', { type: 'application/vnd.openxmlformats-officedocument.wordprocessingml.document' })] }); } catch (e) { peutPartager = false; }

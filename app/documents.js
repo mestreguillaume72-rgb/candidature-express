@@ -30,49 +30,108 @@
   function nomComplet(idt) { return [idt.prenom, idt.nom].filter(Boolean).join(' '); }
 
   // ---------- CV ----------
+  // CV A4 selon le modèle de la galerie (Core.MODELES_CV) : disposition, titres, compétences,
+  // police et couleur. cv.couleur / cv.police remplacent ceux du modèle s'ils sont choisis.
   function pageCV(cv, couleur) {
     var idt = cv.identite;
+    // Modèle de la galerie + réglages personnels de l'éditeur (cv.perso), qui priment.
+    var M = Object.assign({}, Core.modeleCV(cv.modele || 'classique'), Core.persoValide(cv.perso));
+    couleur = cv.couleur || M.couleur || couleur || '#1f4e79';
+    var police = cv.police || M.police || 'inter';
     var contact = [idt.telephone, idt.email, idt.ville || idt.adresse, idt.linkedin, idt.site].filter(Boolean);
-    var infos = [idt.permis ? 'Permis ' + idt.permis.replace(/^permis\s*/i, '') : '', idt.mobilite, idt.disponibilite].filter(Boolean);
+    var infos = [idt.permis ? 'Permis ' + idt.permis.replace(/^permis\s*/i, '') : '', idt.mobilite, idt.disponibilite ? 'Disponibilité : ' + idt.disponibilite.replace(/^disponibilit[ée]\s*:?\s*/i, '') : ''].filter(Boolean);
     var parCat = function (c) { return cv.competences.filter(function (x) { return x.categorie === c; }); };
-    var blocComp = function (titre, liste) {
-      return liste.length ? h('div', { class: 'cv-bloc' }, h('h3', null, titre), h('ul', { class: 'cv-puces' }, liste.map(function (x) { return h('li', null, x.nom); }))) : null;
+    var noms = function (l) { return l.map(function (x) { return x.nom || x; }); };
+    var rendreListe = function (liste, style) {
+      if (style === 'etiquettes') return h('div', { class: 'cv-etiquettes' }, noms(liste).map(function (x) { return h('span', null, x); }));
+      if (style === 'ligne') return h('p', { class: 'cv-ligne-comp' }, noms(liste).join(' · '));
+      return h('ul', { class: 'cv-puces' }, noms(liste).map(function (x) { return h('li', null, x); }));
     };
-    var cote = h('aside', { class: 'cv-cote' },
-      cv.photo ? h('img', { class: 'cv-photo', src: cv.photo, alt: '' }) : null,
-      h('div', { class: 'cv-bloc' }, h('h3', null, 'Contact'), h('ul', { class: 'cv-liste' }, contact.map(function (c) { return h('li', null, c); }))),
-      infos.length ? h('div', { class: 'cv-bloc' }, h('h3', null, 'Informations'), h('ul', { class: 'cv-liste' }, infos.map(function (c) { return h('li', null, c); }))) : null,
-      blocComp('Compétences', parCat('technique')),
-      blocComp('Logiciels', parCat('logiciel')),
-      blocComp('Qualités', parCat('savoir-etre')),
-      cv.langues.length ? h('div', { class: 'cv-bloc' }, h('h3', null, 'Langues'), h('ul', { class: 'cv-liste' }, cv.langues.map(function (l) { return h('li', null, h('b', null, l.langue), l.niveau ? ' – ' + l.niveau : ''); }))) : null,
-      cv.interets.length ? h('div', { class: 'cv-bloc' }, h('h3', null, "Centres d'intérêt"), h('ul', { class: 'cv-liste' }, cv.interets.map(function (c) { return h('li', null, c); }))) : null
-    );
-    var principal = h('main', { class: 'cv-principal' },
-      h('header', { class: 'cv-entete' }, h('h1', null, nomComplet(idt) || 'Prénom Nom'), cv.titre ? h('p', { class: 'cv-titre' }, cv.titre) : null),
-      cv.accroche ? h('p', { class: 'cv-accroche' }, cv.accroche) : null,
-      cv.experiences.length ? h('section', null, h('h2', null, 'Expériences professionnelles'), cv.experiences.map(function (e) {
-        return h('div', { class: 'cv-exp' },
-          h('div', { class: 'cv-exp-tete' }, h('b', null, e.poste), h('span', { class: 'cv-date' }, e.periode)),
-          h('div', { class: 'cv-sous' }, [e.entreprise, e.lieu].filter(Boolean).join(' · ')),
-          e.missions.length ? h('ul', { class: 'cv-puces' }, e.missions.map(function (m) { return h('li', null, m); })) : null);
-      })) : null,
-      cv.formations.length ? h('section', null, h('h2', null, 'Formation'), cv.formations.map(function (f) {
-        return h('div', { class: 'cv-exp' },
-          h('div', { class: 'cv-exp-tete' }, h('b', null, f.diplome), h('span', { class: 'cv-date' }, f.periode)),
-          h('div', { class: 'cv-sous' }, [f.etablissement, f.lieu].filter(Boolean).join(' · ')),
-          f.details ? h('div', { class: 'cv-detail' }, f.details) : null);
-      })) : null,
-      cv.certifications.length ? h('section', null, h('h2', null, 'Certifications'), h('ul', { class: 'cv-puces' }, cv.certifications.map(function (c) {
-        return h('li', null, h('b', null, c.nom), [c.organisme, c.date].filter(Boolean).length ? ' – ' + [c.organisme, c.date].filter(Boolean).join(', ') : '');
-      }))) : null,
-      cv.projets.length ? h('section', null, h('h2', null, 'Projets et engagements'), cv.projets.map(function (p) {
-        return h('div', { class: 'cv-exp' }, h('div', { class: 'cv-exp-tete' }, h('b', null, p.titre), h('span', { class: 'cv-date' }, p.date)), p.description ? h('div', { class: 'cv-detail' }, p.description) : null);
-      })) : null
-    );
-    var contenu = h('div', { class: 'page-contenu cv' }, cote, principal);
-    var page = h('div', { class: 'page', style: '--couleur:' + (couleur || '#1f4e79') }, contenu);
-    return page;
+    var bloc = function (titre, contenu) { return contenu ? h('div', { class: 'cv-bloc' }, h('h3', null, titre), contenu) : null; };
+    var blocComp = function (titre, liste) { return liste.length ? bloc(titre, rendreListe(liste, M.competences)) : null; };
+    var blocListe = function (titre, liste) { return liste.length ? bloc(titre, h('ul', { class: 'cv-liste' }, liste.map(function (c) { return h('li', null, c); }))) : null; };
+    var langues = cv.langues.length ? bloc('Langues', h('ul', { class: 'cv-liste' }, cv.langues.map(function (l) { return h('li', null, h('b', null, l.langue), l.niveau ? ' – ' + l.niveau : ''); }))) : null;
+    var interets = blocListe("Centres d'intérêt", cv.interets);
+    var photo = cv.photo && !M.sansPhoto ? h('img', { class: 'cv-photo', src: cv.photo, alt: '' }) : null;
+    var entete = h('header', { class: 'cv-entete' }, h('h1', null, nomComplet(idt) || 'Prénom Nom'), cv.titre ? h('p', { class: 'cv-titre' }, cv.titre) : null);
+    var accroche = cv.accroche ? h('p', { class: 'cv-accroche' }, cv.accroche) : null;
+    var section = function (titre, contenu) { return contenu && (!Array.isArray(contenu) || contenu.length) ? h('section', { class: 'cv-section' }, h('h2', null, h('span', null, titre)), contenu) : null; };
+    var sExp = cv.experiences.length ? section('Expériences professionnelles', cv.experiences.map(function (e) {
+      return h('div', { class: 'cv-exp' },
+        h('div', { class: 'cv-exp-tete' }, h('b', null, e.poste), h('span', { class: 'cv-date' }, e.periode)),
+        h('div', { class: 'cv-sous' }, [e.entreprise, e.lieu].filter(Boolean).join(' · ')),
+        e.missions.length ? h('ul', { class: 'cv-puces' }, e.missions.map(function (m) { return h('li', null, m); })) : null);
+    })) : null;
+    var sForm = cv.formations.length ? section('Formation', cv.formations.map(function (f) {
+      return h('div', { class: 'cv-exp' },
+        h('div', { class: 'cv-exp-tete' }, h('b', null, f.diplome), h('span', { class: 'cv-date' }, f.periode)),
+        h('div', { class: 'cv-sous' }, [f.etablissement, f.lieu].filter(Boolean).join(' · ')),
+        f.details ? h('div', { class: 'cv-detail' }, f.details) : null);
+    })) : null;
+    var sCert = cv.certifications.length ? section(M.atouts ? 'Habilitations et certifications' : 'Certifications', h('ul', { class: 'cv-puces' }, cv.certifications.map(function (c) {
+      return h('li', null, h('b', null, c.nom), [c.organisme, c.date].filter(Boolean).length ? ' – ' + [c.organisme, c.date].filter(Boolean).join(', ') : '');
+    }))) : null;
+    var sProj = cv.projets.length ? section('Projets et engagements', cv.projets.map(function (p) {
+      return h('div', { class: 'cv-exp' }, h('div', { class: 'cv-exp-tete' }, h('b', null, p.titre), h('span', { class: 'cv-date' }, p.date)), p.description ? h('div', { class: 'cv-detail' }, p.description) : null);
+    })) : null;
+    var parcours = M.formationDabord ? [sForm, sExp] : [sExp, sForm];
+    // Compétences en rubrique (une seule colonne) : une ligne par catégorie.
+    var sCompLigne = function () {
+      var lignes = [['Savoir-faire', parCat('technique')], ['Logiciels', parCat('logiciel')], ['Qualités', parCat('savoir-etre')]].filter(function (x) { return x[1].length; });
+      var lg = cv.langues.length ? h('p', { class: 'cv-ligne-comp' }, h('b', null, 'Langues : '), cv.langues.map(function (l) { return l.langue + (l.niveau ? ' (' + l.niveau + ')' : ''); }).join(' · ')) : null;
+      if (!lignes.length && !lg) return null;
+      return section('Compétences', [].concat(lignes.map(function (x) {
+        return M.competences === 'etiquettes' ? h('div', { class: 'cv-comp-groupe' }, h('b', null, x[0]), rendreListe(x[1], 'etiquettes')) : h('p', { class: 'cv-ligne-comp' }, h('b', null, x[0] + ' : '), noms(x[1]).join(' · '));
+      }), [lg]).filter(Boolean));
+    };
+    var cote = function () {
+      return h('aside', { class: 'cv-cote' },
+        M.disposition.indexOf('gauche') === 0 ? photo : null,
+        M.disposition.indexOf('gauche') === 0 ? bloc('Contact', h('ul', { class: 'cv-liste' }, contact.map(function (c) { return h('li', null, c); }))) : null,
+        M.disposition.indexOf('gauche') === 0 || M.disposition === 'bandeau-degrade' ? blocListe('Informations', avecBande ? [] : infos) : null,
+        blocComp(M.disposition === 'bandeau' || M.disposition === 'duo' ? 'Compétences' : 'Compétences', parCat('technique')),
+        blocComp('Logiciels', parCat('logiciel')), blocComp('Qualités', parCat('savoir-etre')),
+        langues, M.disposition === 'duo' && cv.certifications.length ? bloc(M.atouts ? 'Habilitations' : 'Certifications', h('ul', { class: 'cv-liste' }, cv.certifications.map(function (c) { return h('li', null, h('b', null, c.nom), [c.organisme, c.date].filter(Boolean).length ? ' – ' + [c.organisme, c.date].filter(Boolean).join(', ') : ''); }))) : null, interets);
+    };
+    var atouts = M.atouts ? infos.concat(cv.certifications.map(function (c) { return c.nom; })) : [];
+    var bandeAtouts = atouts.length ? h('div', { class: 'cv-atouts' }, atouts.map(function (a) { return h('span', null, '✓ ' + a); })) : null;
+    // La bande « atouts » existe dans les dispositions à bandeau ; ailleurs, les infos restent dans la colonne.
+    var avecBande = !!bandeAtouts && (M.disposition === 'bandeau' || M.disposition === 'bandeau-degrade');
+    var contenu;
+    if (M.disposition === 'bandeau' || M.disposition === 'bandeau-degrade') {
+      var lignesContact = M.disposition === 'bandeau-degrade' ? contact : (avecBande ? contact : contact.concat(infos));
+      contenu = h('div', { class: 'page-contenu cv' },
+        h('div', { class: 'cv-bandeau' }, photo, h('div', null, entete, h('div', { class: 'cv-contact-ligne' }, lignesContact.join('  ·  ')))),
+        bandeAtouts,
+        h('div', { class: 'cv-corps' },
+          M.disposition === 'bandeau-degrade' ? cote() : null,
+          h('main', { class: 'cv-principal' }, accroche, parcours, avecBande ? null : sCert, sProj),
+          M.disposition === 'bandeau' ? cote() : null));
+    } else if (M.disposition === 'colonne') {
+      contenu = h('div', { class: 'page-contenu cv' },
+        h('div', { class: 'cv-tete' }, photo, h('div', { class: 'cv-tete-texte' }, entete, h('div', { class: 'cv-contact-ligne' }, contact.join('  |  ')), infos.length ? h('div', { class: 'cv-contact-ligne' }, infos.join('  |  ')) : null)),
+        bandeAtouts,
+        h('main', { class: 'cv-principal' }, accroche, parcours, sCompLigne(), bandeAtouts ? null : sCert, sProj,
+          cv.interets.length ? h('p', { class: 'cv-ligne-comp cv-interets' }, h('b', null, "Centres d'intérêt : "), cv.interets.join(' · ')) : null));
+    } else if (M.disposition === 'duo') {
+      contenu = h('div', { class: 'page-contenu cv' },
+        h('div', { class: 'cv-tete-duo' }, h('div', { class: 'cv-tete-gauche' }, photo, entete), h('ul', { class: 'cv-liste cv-tete-contact' }, contact.concat(infos).map(function (c) { return h('li', null, c); }))),
+        accroche ? h('div', { class: 'cv-accroche-duo' }, accroche) : null,
+        h('div', { class: 'cv-corps-duo' }, h('main', { class: 'cv-principal' }, parcours, sProj), cote()));
+    } else {
+      // gauche, gauche-sombre
+      contenu = h('div', { class: 'page-contenu cv' }, cote(), h('main', { class: 'cv-principal' }, entete, accroche, parcours, sCert, sProj));
+    }
+    var classes = ['page', 'modele-' + M.id, 'dispo-' + M.disposition, 'titres-' + (M.titres || 'ligne'), 'police-' + police];
+    if (M.dense) classes.push('dense');
+    if (M.chrono) classes.push('chrono');
+    if (M.cartes) classes.push('cartes');
+    if (M.centre) classes.push('centre');
+    if (M.clair) classes.push('clair');
+    if (M.motif) classes.push('motif-' + M.motif);
+    if (M.photo) classes.push('photo-' + M.photo);
+    var taille = Number(M.taille) || 1;
+    return h('div', { class: classes.join(' '), style: '--couleur:' + couleur + (taille !== 1 ? ';--taille:' + taille : '') }, contenu);
   }
 
   // ---------- Lettre ----------
@@ -82,10 +141,13 @@
     var l = r.lettre || {};
     var paragraphes = String(l.corps || '').split(/\n\s*\n/).map(function (p) { return p.trim(); }).filter(Boolean);
     var ville = idt.ville || '';
+    var o = cand.objectif || {}; // candidature spontanée : destinataire et adresse de l'entreprise
     var date = Core.dateLongue(cand.dateLettre || Core.todayISO());
     var contenu = h('div', { class: 'page-contenu lettre' },
       h('div', { class: 'l-exp' }, h('b', null, nomComplet(idt)), [idt.adresse, idt.ville !== idt.adresse ? idt.ville : '', idt.telephone, idt.email].filter(Boolean).map(function (x) { return h('div', null, x); })),
-      h('div', { class: 'l-dest' }, h('b', null, r.entreprise || cand.entreprise || ''), (r.lieu || cand.lieu) ? h('div', null, r.lieu || cand.lieu) : null),
+      h('div', { class: 'l-dest' }, h('b', null, r.entreprise || cand.entreprise || ''),
+        o.destinataire ? h('div', null, "À l'attention de " + o.destinataire) : null,
+        o.adresse ? h('div', null, o.adresse) : (r.lieu || cand.lieu) ? h('div', null, r.lieu || cand.lieu) : null),
       h('div', { class: 'l-date' }, (ville ? 'À ' + ville + ', le ' : 'Le ') + date),
       l.objet ? h('div', { class: 'l-objet' }, h('b', null, 'Objet : '), l.objet.replace(/^objet\s*:\s*/i, '')) : null,
       h('div', { class: 'l-corps' }, paragraphes.map(function (p) { return h('p', null, p); })),
@@ -100,6 +162,9 @@
     var echelles = [1, 0.96, 0.92, 0.88]; // en dessous de ~8,5 pt le texte devient difficile à lire
     for (var i = 0; i < echelles.length; i++) {
       page.style.setProperty('--s', echelles[i]);
+      // Jamais sous 8,5 pt (≈ 11,3 px), quelle que soit la police ou la taille choisie.
+      var px = parseFloat(getComputedStyle(page).fontSize) || 12;
+      if (i > 0 && px < 11.3) { page.style.setProperty('--s', echelles[i - 1]); break; }
       if (contenu.scrollHeight <= page.clientHeight + 1) { page.dataset.tient = 'oui'; return true; }
     }
     page.dataset.tient = 'non';
@@ -154,16 +219,19 @@
 
   async function wordCV(cv, couleur) {
     var D = root.docx;
+    var M = Core.modeleCV(cv.modele || 'classique');
+    couleur = cv.couleur || M.couleur || couleur;
+    var policeWord = (Core.POLICES_CV.filter(function (x) { return x.id === (cv.police || M.police); })[0] || { word: 'Calibri' }).word;
     if (!D) throw new Error('Le module Word est introuvable (dossier app/vendor).');
     var c = String(couleur || '#1f4e79').replace('#', '');
     var P = function (enfants, opts) { return new D.Paragraph(Object.assign({ children: enfants, spacing: { after: 40 } }, opts || {})); };
-    var T = function (t, o) { return new D.TextRun(Object.assign({ text: String(t || ''), size: 19, font: 'Calibri' }, o || {})); };
+    var T = function (t, o) { return new D.TextRun(Object.assign({ text: String(t || ''), size: 19, font: policeWord }, o || {})); };
     var titre = function (t) { return P([T(t.toUpperCase(), { bold: true, color: c, size: 21 })], { spacing: { before: 140, after: 60 }, border: { bottom: { color: c, style: D.BorderStyle.SINGLE, size: 6, space: 1 } } }); };
     var puce = function (t) { return P([T(t)], { bullet: { level: 0 }, spacing: { after: 20 } }); };
     var idt = cv.identite;
     var enfants = [];
     var tete = [T(nomComplet(idt), { bold: true, size: 36, color: c })];
-    if (cv.photo) {
+    if (cv.photo && !M.sansPhoto) {
       try { enfants.push(P([new D.ImageRun({ type: cv.photo.indexOf('image/png') > 0 ? 'png' : 'jpg', data: photoEnOctets(cv.photo), transformation: { width: 80, height: 80 } })], { alignment: D.AlignmentType.RIGHT, spacing: { after: 0 } })); } catch (e) { /* photo ignorée */ }
     }
     enfants.push(P(tete, { spacing: { after: 20 } }));
@@ -229,7 +297,10 @@
     var enfants = [P([T(nomComplet(idt), { bold: true })])];
     [idt.adresse, idt.ville !== idt.adresse ? idt.ville : '', idt.telephone, idt.email].filter(Boolean).forEach(function (x) { enfants.push(P([T(x)])); });
     enfants.push(P([T(r.entreprise || cand.entreprise || '', { bold: true })], { alignment: D.AlignmentType.RIGHT, spacing: { before: 300 } }));
-    if (r.lieu || cand.lieu) enfants.push(P([T(r.lieu || cand.lieu)], { alignment: D.AlignmentType.RIGHT }));
+    var o = cand.objectif || {};
+    if (o.destinataire) enfants.push(P([T("À l'attention de " + o.destinataire)], { alignment: D.AlignmentType.RIGHT }));
+    if (o.adresse) enfants.push(P([T(o.adresse)], { alignment: D.AlignmentType.RIGHT }));
+    else if (r.lieu || cand.lieu) enfants.push(P([T(r.lieu || cand.lieu)], { alignment: D.AlignmentType.RIGHT }));
     enfants.push(P([T((idt.ville ? 'À ' + idt.ville + ', le ' : 'Le ') + Core.dateLongue(cand.dateLettre || Core.todayISO()))], { alignment: D.AlignmentType.RIGHT, spacing: { before: 240, after: 240 } }));
     if (l.objet) enfants.push(P([T('Objet : ', { bold: true }), T(l.objet.replace(/^objet\s*:\s*/i, ''))], { spacing: { after: 240 } }));
     String(l.corps || '').split(/\n\s*\n/).map(function (p) { return p.trim(); }).filter(Boolean).forEach(function (p) {

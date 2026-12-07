@@ -5,7 +5,7 @@
 (function (root) {
   'use strict';
 
-  var VERSION = '1.5.0';
+  var VERSION = '1.6.0';
 
   var MODELES = [
     { id: 'claude-opus-5-5', nom: 'Claude Opus 5.5 (meilleure qualité)', entree: 4, sortie: 20 },
@@ -241,6 +241,98 @@
     return p;
   }
 
+  // Galerie de modèles de CV (créés pour l'application, libres de droits).
+  // disposition : gauche, gauche-sombre, bandeau, bandeau-degrade, colonne, duo.
+  var MODELES_CV = [
+    { id: 'classique', humeur: 2, nom: 'Classique', categories: ['classique'], description: 'Colonne colorée à gauche, expériences à droite. Sûr pour tous les postes.', disposition: 'gauche', titres: 'ligne', competences: 'puces', police: 'inter' },
+    { id: 'compact', humeur: 1, nom: 'Compact', categories: ['classique', 'long'], description: 'Serré et lisible : idéal quand le parcours est long.', disposition: 'gauche', titres: 'ligne', competences: 'puces', dense: true, police: 'inter' },
+    { id: 'moderne', humeur: 3, nom: 'Moderne', categories: ['moderne'], description: 'Grand bandeau de couleur en haut, compétences en étiquettes.', disposition: 'bandeau', titres: 'ligne', competences: 'etiquettes', police: 'inter' },
+    { id: 'pratique', humeur: 2, nom: 'Pratique (intérim, terrain)', categories: ['terrain'], description: 'Permis, habilitations, disponibilité et mobilité en tête.', disposition: 'bandeau', titres: 'ligne', competences: 'etiquettes', atouts: true, police: 'inter' },
+    { id: 'elegant', humeur: 2, nom: 'Élégant', categories: ['elegant'], description: 'Sobre et aéré, nom en capitales fines, une seule colonne.', disposition: 'colonne', centre: true, titres: 'fin', competences: 'ligne', police: 'georgia' },
+    { id: 'minimal', humeur: 1, nom: 'Minimaliste', categories: ['minimal'], description: 'Épuré : beaucoup de blanc, une touche de couleur.', disposition: 'colonne', titres: 'simple', competences: 'ligne', police: 'inter' },
+    { id: 'ats', humeur: 1, nom: 'Lisible par les robots (ATS)', categories: ['minimal', 'classique'], description: 'Sans photo ni colonnes : bien lu par les logiciels de tri des grandes entreprises et agences.', disposition: 'colonne', titres: 'ligne', competences: 'ligne', police: 'arial', sansPhoto: true, couleur: '#111827' },
+    { id: 'executive', humeur: 2, nom: 'Cadre', categories: ['cadre', 'elegant'], description: 'Colonne foncée pleine hauteur, titres à empattements.', disposition: 'gauche-sombre', titres: 'ligne', competences: 'puces', police: 'lora', couleur: '#1e293b' },
+    { id: 'creatif', humeur: 4, nom: 'Créatif', categories: ['creatif', 'moderne'], description: 'Colonne de couleur vive, titres en pastilles.', disposition: 'gauche-sombre', titres: 'pastille', competences: 'etiquettes', police: 'montserrat', couleur: '#7c3aed' },
+    { id: 'chrono', humeur: 3, nom: 'Chronologique', categories: ['moderne'], description: 'Frise chronologique : le parcours se lit d\'un coup d\'œil.', disposition: 'colonne', titres: 'barre', competences: 'etiquettes', chrono: true, police: 'montserrat', couleur: '#0e7490' },
+    { id: 'duo', humeur: 3, nom: 'Duo', categories: ['moderne'], description: 'En-tête partagé, deux colonnes égales.', disposition: 'duo', titres: 'barre', competences: 'etiquettes', police: 'inter', couleur: '#2563eb' },
+    { id: 'cartes', humeur: 3, nom: 'Cartes', categories: ['creatif', 'moderne'], description: 'Chaque rubrique dans un encadré doux.', disposition: 'colonne', titres: 'simple', competences: 'etiquettes', cartes: true, police: 'inter', couleur: '#059669' },
+    { id: 'etudiant', humeur: 4, nom: 'Premier emploi', categories: ['etudiant'], description: 'Formation en premier, idéal pour un étudiant ou une reconversion.', disposition: 'bandeau', titres: 'barre', competences: 'etiquettes', formationDabord: true, police: 'montserrat', couleur: '#db2777' },
+    { id: 'horizon', humeur: 4, nom: 'Horizon', categories: ['creatif'], description: 'Bandeau en dégradé et colonne claire à gauche.', disposition: 'bandeau-degrade', titres: 'ligne', competences: 'etiquettes', police: 'montserrat', couleur: '#e05d44' },
+    { id: 'nordique', humeur: 2, nom: 'Nordique', categories: ['minimal', 'moderne'], description: 'Colonne pâle sans bordure, titres espacés.', disposition: 'gauche', titres: 'espace', competences: 'etiquettes', clair: true, police: 'montserrat', couleur: '#334155' },
+    { id: 'prestige', humeur: 2, nom: 'Prestige', categories: ['elegant', 'cadre'], description: 'Centré, double filet, typographie classique.', disposition: 'colonne', centre: true, titres: 'double', competences: 'ligne', police: 'lora', couleur: '#9f1239' }
+  ];
+  // 84 modèles de plus, composés à partir des mêmes briques (disposition, titres, compétences,
+  // police, couleur, décor, photo), rangés du plus sobre (1) au plus fun (5).
+  (function () {
+    var NOMS = ['Aurore', 'Brise', 'Cèdre', 'Dune', 'Écume', 'Falaise', 'Galet', 'Havre', 'Iris', 'Jade', 'Kiosque', 'Lagune', 'Mistral', 'Nacre', 'Opale', 'Pivoine',
+      'Quartz', 'Rivage', 'Saphir', 'Tilleul', 'Ursa', 'Vanille', 'Wapiti', 'Xénon', 'Yuzu', 'Zénith', 'Ambre', 'Basalte', 'Cobalt', 'Délice', 'Étoile', 'Figue',
+      'Granit', 'Hibiscus', 'Indigo', 'Jasmin', 'Kumquat', 'Lilas', 'Myrtille', 'Néon', 'Olive', 'Papaye', 'Quetsche', 'Réglisse', 'Sésame', 'Tonic', 'Ultramarin', 'Velours',
+      'Wasabi', 'Yéti', 'Zéphyr', 'Agrume', 'Banquise', 'Cerise', 'Dahlia', 'Éclair', 'Flamant', 'Grenade', 'Hélium', 'Igloo', 'Jungle', 'Koala', 'Lagon', 'Mangue',
+      'Nuage', 'Orage', 'Pixel', 'Quasar', 'Rubis', 'Safran', 'Tango', 'Ukulélé', 'Volcan', 'Wifi', 'Yoyo', 'Zigzag', 'Arc-en-ciel', 'Bulle', 'Comète', 'Disco',
+      'Fusée', 'Galaxie', 'Hula', 'Kaléidoscope'];
+    var DISPOS = ['gauche', 'colonne', 'bandeau', 'duo', 'gauche-sombre', 'bandeau-degrade'];
+    var TITRES = ['ligne', 'simple', 'fin', 'barre', 'espace', 'double', 'pastille', 'souligne'];
+    var COMPS = ['puces', 'etiquettes', 'ligne'];
+    var POLICES = ['inter', 'lora', 'montserrat', 'georgia', 'arial'];
+    var COULEURS = ['#1f4e79', '#2563eb', '#0e7490', '#166534', '#059669', '#7c3aed', '#86198f', '#9f1239', '#db2777', '#e05d44', '#c2410c', '#a16207', '#334155', '#111827'];
+    var MOTIFS = ['', '', 'cadre', 'degrade', 'diagonale', 'points', 'formes', 'coins', 'vagues', 'confettis'];
+    var PHOTOS = ['rond', 'carre', 'rond', 'hexa'];
+    var VIFS = { '#db2777': 1, '#e05d44': 1, '#c2410c': 1, '#7c3aed': 1, '#86198f': 1, '#a16207': 1, '#059669': 1 };
+    var NOMS_DISPO = { gauche: 'colonne colorée à gauche', colonne: 'une seule colonne', bandeau: 'bandeau en haut', duo: 'deux colonnes égales', 'gauche-sombre': 'colonne foncée pleine hauteur', 'bandeau-degrade': 'bandeau en dégradé' };
+    var NOMS_TITRES = { ligne: 'titres soulignés', simple: 'titres simples', fin: 'titres fins', barre: 'titres à barre', espace: 'titres espacés', double: 'double filet', pastille: 'titres en pastilles', souligne: 'titres surlignés' };
+    var NOMS_MOTIFS = { cadre: 'cadre fin', degrade: 'fond en dégradé', diagonale: 'bandes diagonales', points: 'motif à pois', formes: 'grands cercles', coins: 'coins colorés', vagues: 'vagues', confettis: 'confettis' };
+    for (var i = 0; i < NOMS.length; i++) {
+      var dispo = DISPOS[i % DISPOS.length], titres = TITRES[(i * 3 + Math.floor(i / 6)) % TITRES.length], comp = COMPS[(i * 5 + 1) % COMPS.length];
+      var police = POLICES[(i * 7 + 2) % POLICES.length], couleur = COULEURS[(i * 11 + 3) % COULEURS.length], motif = MOTIFS[(i * 13 + Math.floor(i / 10)) % MOTIFS.length];
+      var photo = PHOTOS[(i * 3 + 1) % PHOTOS.length];
+      var fun = 1 + (motif ? (['cadre', 'degrade'].indexOf(motif) >= 0 ? 1 : 2) : 0) + (VIFS[couleur] ? 1 : 0) + (titres === 'pastille' || titres === 'souligne' ? 1 : 0) + (dispo === 'bandeau-degrade' || dispo === 'gauche-sombre' ? 1 : 0) - (police === 'arial' || police === 'georgia' ? 1 : 0);
+      var humeur = Math.max(1, Math.min(5, fun));
+      var cats = humeur >= 4 ? ['fun', 'creatif'] : humeur === 3 ? ['moderne'] : ['classique'];
+      if (humeur <= 2 && (dispo === 'colonne' || titres === 'fin' || titres === 'simple')) cats.push('minimal');
+      if (police === 'lora' || police === 'georgia' || titres === 'double') cats.push('elegant');
+      if (dispo === 'gauche-sombre' && humeur <= 3) cats.push('cadre');
+      var details = [NOMS_DISPO[dispo], NOMS_TITRES[titres], motif ? NOMS_MOTIFS[motif] : ''].filter(Boolean).join(', ');
+      MODELES_CV.push({ id: 'g' + (i + 1), nom: NOMS[i], humeur: humeur, categories: cats, description: details.charAt(0).toUpperCase() + details.slice(1) + '.', disposition: dispo, titres: titres, competences: comp, police: police, couleur: couleur, motif: motif, photo: photo, chrono: i % 9 === 4, cartes: i % 11 === 7 && dispo === 'colonne', dense: i % 7 === 3, centre: dispo === 'colonne' && i % 4 === 1, clair: dispo === 'gauche' && i % 3 === 0 });
+    }
+  })();
+  var CATEGORIES_CV = [
+    { id: 'tous', nom: 'Tous' }, { id: 'fun', nom: 'Fun' }, { id: 'classique', nom: 'Classiques' }, { id: 'moderne', nom: 'Modernes' }, { id: 'creatif', nom: 'Créatifs' },
+    { id: 'minimal', nom: 'Minimalistes' }, { id: 'elegant', nom: 'Élégants' }, { id: 'cadre', nom: 'Cadres' }, { id: 'terrain', nom: 'Intérim / terrain' },
+    { id: 'etudiant', nom: 'Premier emploi' }, { id: 'long', nom: 'Parcours long' }
+  ];
+  var PALETTES_CV = [
+    { id: '#1f4e79', nom: 'Bleu marine' }, { id: '#2563eb', nom: 'Bleu roi' }, { id: '#0e7490', nom: 'Turquoise' }, { id: '#166534', nom: 'Vert sapin' },
+    { id: '#059669', nom: 'Vert menthe' }, { id: '#7c3aed', nom: 'Violet' }, { id: '#86198f', nom: 'Prune' }, { id: '#9f1239', nom: 'Bordeaux' },
+    { id: '#db2777', nom: 'Rose' }, { id: '#e05d44', nom: 'Corail' }, { id: '#c2410c', nom: 'Orange' }, { id: '#a16207', nom: 'Moutarde' },
+    { id: '#334155', nom: 'Ardoise' }, { id: '#111827', nom: 'Noir' }
+  ];
+  var POLICES_CV = [
+    { id: 'inter', nom: 'Inter (moderne)', word: 'Calibri' }, { id: 'montserrat', nom: 'Montserrat (géométrique)', word: 'Century Gothic' },
+    { id: 'lora', nom: 'Lora (à empattements)', word: 'Georgia' }, { id: 'georgia', nom: 'Georgia (classique)', word: 'Georgia' },
+    { id: 'arial', nom: 'Arial (sobre)', word: 'Arial' }
+  ];
+  // Réglages personnels de l'éditeur de CV (chaque valeur est contrôlée).
+  var PERSO_CV = {
+    disposition: ['gauche', 'gauche-sombre', 'bandeau', 'bandeau-degrade', 'colonne', 'duo'],
+    titres: ['ligne', 'simple', 'fin', 'barre', 'espace', 'double', 'pastille', 'souligne'],
+    competences: ['puces', 'etiquettes', 'ligne'],
+    motif: ['', 'cadre', 'degrade', 'diagonale', 'points', 'formes', 'coins', 'vagues', 'confettis'],
+    photo: ['rond', 'carre', 'hexa']
+  };
+  function persoValide(p) {
+    p = p && typeof p === 'object' ? p : {};
+    var o = {};
+    Object.keys(PERSO_CV).forEach(function (k) { if (typeof p[k] === 'string' && PERSO_CV[k].indexOf(p[k]) >= 0) o[k] = p[k]; });
+    ['dense', 'formationDabord', 'centre', 'chrono', 'cartes', 'clair'].forEach(function (k) { if (typeof p[k] === 'boolean') o[k] = p[k]; });
+    var t = Number(p.taille);
+    if (t >= 0.95 && t <= 1.15) o.taille = Math.round(t * 100) / 100;
+    return o;
+  }
+  function modeleCV(id) { return MODELES_CV.filter(function (x) { return x.id === id; })[0] || MODELES_CV[0]; }
+  function policeValide(p) { return POLICES_CV.some(function (x) { return x.id === p; }) ? p : ''; }
+  function modeleValide(m) { return MODELES_CV.some(function (x) { return x.id === m; }) ? m : ''; }
+  function couleurValide(c) { return /^#[0-9a-f]{6}$/i.test(str(c)) ? str(c).toLowerCase() : ''; }
+
   // ---------- Schémas de réponse (sorties structurées) ----------
   function obj(props) {
     return { type: 'object', properties: props, required: Object.keys(props), additionalProperties: false };
@@ -280,7 +372,8 @@
     motsCles: SL,
     competencesManquantes: SL,
     suggestions: SL,
-    contact: obj({ email: S, nom: S, telephone: S, commentPostuler: S, lienCandidature: S })
+    contact: obj({ email: S, nom: S, telephone: S, commentPostuler: S, lienCandidature: S }),
+    style: obj({ modele: { type: 'string', enum: [''].concat(MODELES_CV.map(function (m) { return m.id; })) }, couleur: S })
   });
 
   var SCHEMA_LETTRE = obj({ objet: S, corps: S });
@@ -330,11 +423,37 @@
     ].join('\n');
   }
 
+  // Candidature sans annonce (spontanée, intérim, CV général) : l'objectif remplace l'offre.
+  function texteObjectif(o) {
+    o = o || {};
+    return [
+      'Poste(s) visé(s) : ' + (str(o.poste) || 'non précisé (CV général)'),
+      str(o.contrat) ? 'Type de contrat : ' + str(o.contrat) : '',
+      str(o.secteur) ? 'Secteur / domaine : ' + str(o.secteur) : '',
+      str(o.entreprise) ? 'Entreprise ou agence visée : ' + str(o.entreprise) : 'Pas d\'entreprise précise (CV à envoyer à plusieurs employeurs ou agences).',
+      str(o.lieu) ? 'Lieu : ' + str(o.lieu) : '',
+      str(o.destinataire) ? 'Lettre adressée à : ' + str(o.destinataire) + ' (formule d\'appel avec ce nom, ex. « Madame Dupont, »)' : '',
+      str(o.motivation) ? 'Raisons de la personne (à utiliser dans la lettre, sans rien ajouter d\'inventé) : ' + str(o.motivation) : ''
+    ].filter(Boolean).join('\n');
+  }
+  function lignesStyle(consignes) {
+    consignes = str(consignes);
+    return [
+      'STYLE ET CONSIGNES DE LA PERSONNE (à respecter en priorité, sans jamais inventer) : ' + (consignes || 'aucune consigne particulière.'),
+      '- style.modele : le modèle de mise en page qui correspond le mieux à la demande, parmi : ' + MODELES_CV.map(function (m) { return '"' + m.id + '" (' + m.nom + ' : ' + m.description + ')'; }).join(' ; ') + ' ; "" si la personne n\'a rien demandé sur le style.',
+      '- style.couleur : une couleur hexadécimale (ex. "#1f4e79") seulement si la personne parle de couleur, sinon "".',
+      '- Si la personne demande un CV court, garde moins d\'expériences (les plus utiles) et des missions plus courtes.'
+    ];
+  }
+
   function buildGenerationPrompt(profil, cand, options) {
     options = options || {};
     var mots = Number(options.longueurLettre) || 300;
+    var spontanee = cand.type === 'spontanee';
     var offre;
-    if (str(cand.texteOffre)) {
+    if (spontanee) {
+      offre = texteObjectif(cand.objectif);
+    } else if (str(cand.texteOffre)) {
       offre = 'Adresse de l\'offre : ' + (str(cand.url) || 'non fournie') + '\nTexte de l\'offre :\n"""\n' + String(cand.texteOffre).slice(0, 40000) + '\n"""';
     } else if (options.peutLireUrl) {
       var info = analyserUrl(cand.url);
@@ -346,7 +465,9 @@
       offre = "Adresse de l'offre : " + str(cand.url) + "\nOuvre cette adresse si tu le peux. Si tu ne peux pas lire l'offre, mets offreLue = false et explique pourquoi dans erreurOffre.";
     }
     return [
-      "Tu es un conseiller en recrutement français expérimenté. Tu adaptes le CV d'une personne à une offre d'emploi précise et tu rédiges sa lettre de motivation.",
+      spontanee
+        ? "Tu es un conseiller en recrutement français expérimenté. Il n'y a PAS d'annonce : la personne prépare une candidature spontanée, une inscription en agence d'intérim ou un CV général pour le ou les postes visés ci-dessous. Tu adaptes son CV à cet objectif (une page) et tu rédiges une lettre de candidature spontanée."
+        : "Tu es un conseiller en recrutement français expérimenté. Tu adaptes le CV d'une personne à une offre d'emploi précise et tu rédiges sa lettre de motivation.",
       '',
       'RÈGLE N°1 — HONNÊTETÉ ABSOLUE :',
       "- N'invente AUCUN fait : ni expérience, ni diplôme, ni compétence, ni outil, ni chiffre, ni date, ni employeur.",
@@ -368,7 +489,12 @@
       '- objet : "Réponse à l\'annonce n° [référence] de [site] concernant le poste de [intitulé]" si la référence est connue, sinon "Candidature au poste de [intitulé]".',
       str(options.pointsForts) ? '- La personne veut mettre en avant : ' + str(options.pointsForts) : '',
       '',
+      spontanee ? '- C\'est une lettre de CANDIDATURE SPONTANÉE : pas de référence d\'annonce. Si une entreprise ou agence est donnée, adresse-toi à elle ; sinon, écris une lettre valable pour plusieurs employeurs (sans nom d\'entreprise). Pour une agence d\'intérim, insiste sur la disponibilité, la mobilité, les habilitations et la polyvalence réelles du profil. objet : "Candidature spontanée — [poste visé]". Structure : 3 paragraphes — 1) pourquoi cette entreprise ou ce type de poste (raisons données par la personne, sinon le métier visé), 2) ce que la personne apporte avec des exemples réels de son profil, 3) disponibilité et proposition de rencontre.' : '',
+      '',
+      lignesStyle(options.consignesStyle).join('\n'),
+      '',
       'AUTRES CHAMPS :',
+      spontanee ? '- entreprise, lieu : ceux de l\'objectif ("" si absent) ; poste : le poste visé ; reference : "" ; offreLue : true ; erreurOffre : "" ; contact : tous les champs "" ; motsCles : les compétences clés du poste visé que le CV met en avant ; competencesManquantes : les compétences souvent demandées pour ce poste et absentes du profil.' : '',
       '- entreprise, poste, lieu : tirés de l\'offre ("" si inconnu).',
       '- reference : le numéro ou la référence de l\'offre tel qu\'écrit dans l\'annonce (ex. "185QWXY", "Réf. 2024-123") ; "" si absent.',
       '- motsCles : jusqu\'à 10 mots-clés importants de l\'offre que le CV adapté reprend vraiment.',
@@ -378,15 +504,17 @@
       '- contact : ce que l\'annonce dit pour postuler, recopié EXACTEMENT (jamais inventé, "" si absent) : email = adresse e-mail où envoyer la candidature ; nom = nom du ou de la recruteur(se) ; telephone ; commentPostuler = la consigne de l\'annonce en une phrase (ex. « Envoyer CV et lettre à … avant le 15 décembre ») ; lienCandidature = adresse du formulaire de candidature si elle est indiquée.',
       '',
       'Réponds UNIQUEMENT avec un objet JSON de cette forme :',
-      '{"offreLue":true,"erreurOffre":"","entreprise":"","poste":"","lieu":"","titreCV":"","accroche":"","experiences":[{"id":"","missions":[""]}],"formations":["id"],"competences":["id"],"langues":["id"],"certifications":["id"],"projets":["id"],"interets":[""],"lettre":{"objet":"","corps":""},"motsCles":[""],"competencesManquantes":[""],"suggestions":[""],"contact":{"email":"","nom":"","telephone":"","commentPostuler":"","lienCandidature":""}}',
+      '{"offreLue":true,"erreurOffre":"","entreprise":"","poste":"","lieu":"","titreCV":"","accroche":"","experiences":[{"id":"","missions":[""]}],"formations":["id"],"competences":["id"],"langues":["id"],"certifications":["id"],"projets":["id"],"interets":[""],"lettre":{"objet":"","corps":""},"motsCles":[""],"competencesManquantes":[""],"suggestions":[""],"contact":{"email":"","nom":"","telephone":"","commentPostuler":"","lienCandidature":""},"style":{"modele":"","couleur":""}}',
       '',
       'PROFIL COMPLET DE LA PERSONNE (JSON) :',
       JSON.stringify(profilPourPrompt(profil)),
       '',
-      'OFFRE D\'EMPLOI :',
+      spontanee ? 'OBJECTIF (SANS ANNONCE) :' : 'OFFRE D\'EMPLOI :',
       offre
-    ].filter(function (l) { return l !== ''; }).join('\n');
+    ].filter(function (l) { return l !== '' && !(spontanee && LIGNES_ANNONCE.test(l)); }).join('\n');
   }
+  // Consignes propres aux annonces, retirées pour une candidature spontanée (évite les contradictions).
+  var LIGNES_ANNONCE = /^- (objet : "Réponse à l'annonce|entreprise, poste, lieu : tirés de l'offre|reference : le numéro|motsCles : jusqu'à 10 mots-clés importants de l'offre|competencesManquantes : compétences ou exigences de l'offre|offreLue : true si tu as bien eu|contact : ce que l'annonce dit|1\) pourquoi cette entreprise|3 ou 4 paragraphes : 1\) pourquoi cette entreprise et ce poste \(éléments précis tirés de l'offre\))/;
 
   function buildLettrePrompt(profil, cand, consigne, options) {
     options = options || {};
@@ -396,7 +524,7 @@
       str(l.corps) ? 'Tu améliores une lettre de motivation en français selon la consigne de la personne.' : "Tu rédiges une lettre de motivation en français pour cette offre, à partir du profil de la personne : 3 ou 4 paragraphes (pourquoi cette entreprise et ce poste, ce que la personne apporte avec des exemples tirés de son profil, motivation, conclusion avec proposition d'entretien), ton " + (str(options.ton) || 'professionnel') + ".",
       "RÈGLES : n'invente aucun fait (expérience, chiffre, diplôme, outil). Garde environ " + (Number(options.longueurLettre) || 300) + " mots sauf si la consigne demande autre chose. Le corps commence par la formule d'appel et finit par la formule de politesse, paragraphes séparés par une ligne vide, sans en-tête ni signature.",
       'CONSIGNE : ' + (str(consigne) || 'Améliore le style et la précision.'),
-      'POSTE : ' + str(r.poste || cand.poste) + ' chez ' + str(r.entreprise || cand.entreprise),
+      cand.type === 'spontanee' ? "C'EST UNE CANDIDATURE SPONTANÉE (pas d'annonce).\n" + texteObjectif(cand.objectif) : 'POSTE : ' + str(r.poste || cand.poste) + ' chez ' + str(r.entreprise || cand.entreprise),
       'PROFIL (JSON) : ' + JSON.stringify(profilPourPrompt(profil)),
       cand.texteOffre ? 'OFFRE :\n"""\n' + String(cand.texteOffre).slice(0, 20000) + '\n"""' : '',
       str(l.corps) ? 'LETTRE ACTUELLE :\nObjet : ' + str(l.objet) + '\n' + str(l.corps) : 'OBJET : "Candidature au poste de …" (+ référence de l\'offre si elle existe).',
@@ -488,6 +616,20 @@
       suggestions: strList(ia.suggestions).slice(0, 6),
       genereLe: todayISO()
     };
+    // Mise en page : le modèle choisi par la personne prime ; sinon celui que l'IA déduit de la consigne.
+    var style = ia.style || {};
+    res.cv.modele = (cand.modele && cand.modele !== 'auto' ? modeleValide(cand.modele) : '') || modeleValide(style.modele) || '';
+    res.cv.couleur = couleurValide(cand.couleur) || couleurValide(style.couleur) || '';
+    if (cand.type === 'spontanee') {
+      res.contact = fusionnerContact({}, '');
+      res.reference = ''; res.nomSite = '';
+      if (!res.poste) res.poste = str(cand.objectif && cand.objectif.poste);
+      if (!res.entreprise) res.entreprise = str(cand.objectif && cand.objectif.entreprise);
+      if (!res.lettre.objet) res.lettre.objet = 'Candidature spontanée — ' + (res.poste || 'poste');
+      res.spontanee = true;
+      res.offreLue = true; res.erreurOffre = ''; // pas d'annonce à lire : jamais de refus pour cette raison
+      return res;
+    }
     res.contact = fusionnerContact(ia.contact, cand.texteOffre);
     var refUrl = referenceOffre(cand.url, cand.texteOffre);
     res.reference = str(ia.reference) || refUrl.reference;
@@ -585,7 +727,7 @@
     if (options.mode === 'lettre' && r.lettre && str(r.lettre.corps)) corps = str(r.lettre.corps) + '\n\n' + signature;
     else corps = [salut, '',
       'Je vous adresse ma candidature au poste de ' + poste + (ref ? ' (offre n° ' + ref + ')' : '') + (str(r.entreprise) || str(cand.entreprise) ? ' au sein de ' + (str(r.entreprise) || str(cand.entreprise)) : '') + '.',
-      options.piecesJointes === false ? 'Vous trouverez ma lettre de motivation ci-dessous ; mon CV peut vous être transmis sur simple demande.' : 'Vous trouverez ci-joint mon CV et ma lettre de motivation.',
+      options.piecesJointes === false ? 'Vous trouverez ma lettre de motivation ci-dessous ; mon CV peut vous être transmis sur simple demande.' : options.sansLettre ? 'Vous trouverez mon CV ci-joint.' : 'Vous trouverez ci-joint mon CV et ma lettre de motivation.',
       '', 'Je reste à votre disposition pour un entretien.', '', 'Cordialement,', signature].join('\n');
     if (options.mode !== 'lettre' && options.piecesJointes === false && r.lettre && str(r.lettre.corps)) corps += '\n\n— Lettre de motivation —\n\n' + str(r.lettre.corps);
     return { objet: objet, corps: corps };
@@ -617,6 +759,8 @@
   }
 
   // Assemble le CV à afficher : identité, dates, postes et employeurs viennent TOUJOURS du profil.
+  // Modèles de mise en page du CV.
+
   function resolveCV(profil, cv) {
     cv = cv || cvComplet(profil);
     var parId = function (liste) { var m = {}; liste.forEach(function (x) { m[x.id] = x; }); return m; };
@@ -625,6 +769,10 @@
     return {
       identite: profil.identite,
       photo: profil.photo,
+      modele: modeleValide(cv.modele) || 'classique',
+      couleur: couleurValide(cv.couleur),
+      police: policeValide(cv.police),
+      perso: persoValide(cv.perso),
       titre: str(cv.titre),
       accroche: str(cv.accroche),
       experiences: arr(cv.experiences).filter(function (x) { return x && x.inclus !== false && E[x.id]; }).map(function (x) {
@@ -949,6 +1097,7 @@
     relanceAFaire: relanceAFaire, marquerEnvoyee: marquerEnvoyee, nomStatut: nomStatut, toCSV: toCSV,
     contactsOffre: contactsOffre, fusionnerContact: fusionnerContact, CLIENTS_MAIL: CLIENTS_MAIL, normaliserMails: normaliserMails, clientConseille: clientConseille, messageMail: messageMail, lienComposition: lienComposition,
     POLICES_SIGNATURE: POLICES_SIGNATURE, normaliserSignature: normaliserSignature, signatureActive: signatureActive,
+    MODELES_CV: MODELES_CV, CATEGORIES_CV: CATEGORIES_CV, PALETTES_CV: PALETTES_CV, POLICES_CV: POLICES_CV, modeleCV: modeleCV, policeValide: policeValide, persoValide: persoValide, PERSO_CV: PERSO_CV, modeleValide: modeleValide, couleurValide: couleurValide,
     estimerCout: estimerCout, SCHEMA_ASSISTANT: SCHEMA_ASSISTANT, contexteAssistant: contexteAssistant, buildPromptAssistant: buildPromptAssistant, decrireAction: decrireAction, appliquerActionAssistant: appliquerActionAssistant, developperAbreviations: developperAbreviations, buildCorrectionPrompt: buildCorrectionPrompt, comparerCorrections: comparerCorrections, appliquerCorrections: appliquerCorrections, SCHEMA_CORRECTION: SCHEMA_CORRECTION, referenceOffre: referenceOffre, objetLettre: objetLettre, nomFichier: nomFichier, extraireUrls: extraireUrls
   };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;

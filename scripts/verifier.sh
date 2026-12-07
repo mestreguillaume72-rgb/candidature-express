@@ -12,7 +12,7 @@ if grep -rInE "sk-ant-(api|admin)[0-9]{2}-[A-Za-z0-9_-]{20,}" --exclude-dir=.git
 fi
 echo "Aucune clé trouvée."
 echo "== Test navigateur =="
-if node -e "require('playwright')" 2>/dev/null; then node tests/navigateur.e2e.js && node tests/pages.e2e.js && node tests/fonctions.e2e.js; else echo "Playwright absent : test navigateur non lancé."; fi
+if node -e "require('playwright')" 2>/dev/null; then node tests/navigateur.e2e.js && node tests/pages.e2e.js && node tests/fonctions.e2e.js && node tests/exploration.e2e.js; else echo "Playwright absent : test navigateur non lancé."; fi
 echo "== Test du logiciel (Electron) =="
 if [ -x desktop/node_modules/electron/dist/electron ] && command -v xvfb-run >/dev/null; then xvfb-run -a node tests/ordinateur.e2e.js 2>&1 | grep -E "^•|PASSÉS|ÉCHEC"; test "${PIPESTATUS[0]}" -eq 0; else echo "Electron absent : test du logiciel non lancé."; fi
 echo "TOUT EST VERT"

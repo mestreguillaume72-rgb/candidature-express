@@ -1,5 +1,30 @@
 # Journal des versions
 
+## 1.6.0 — CV sans annonce, modèles de CV, refaire le CV (étape 12)
+- Candidatures → « Sans annonce » : CV pour une candidature spontanée, une inscription en agence
+  d'intérim ou un CV général (poste visé, contrat, entreprise ou agence, adresse, destinataire,
+  secteur, ville, raisons), avec une lettre de candidature spontanée en option. L'en-tête de la
+  lettre reprend le destinataire et l'adresse de l'entreprise.
+- Galerie de 100 modèles de CV, créés pour l'application (libres de droits), du plus sobre au plus
+  fun : 6 dispositions, 8 styles de titres, 3 affichages des compétences, 5 polices (Inter, Montserrat,
+  Lora, Georgia, Arial), 14 couleurs, décors (cadre, dégradé, diagonales, pois, cercles, coins,
+  vagues, confettis), photo ronde, carrée ou hexagonale. Filtres par style (Fun, Classiques,
+  Modernes, Créatifs, Minimalistes, Élégants, Cadres, Intérim, Premier emploi, Parcours long),
+  curseur « sobre ↔ fun », recherche, aperçus réels avec ton CV. Modèle « Lisible par les robots (ATS) ».
+- Éditeur « Personnaliser » : police, couleur (palette ou libre), taille du texte, disposition,
+  titres, compétences, décor, forme de la photo, formation en premier, frise, encadrés, en-tête centré.
+- Les 100 modèles sont vérifiés : une page A4 et un texte jamais sous 8,5 pt.
+- Vérification complète avant publication : exploration automatique de tous les écrans (ordinateur et
+  téléphone, clair et sombre), relecture indépendante du code. Corrigé : infos du modèle « Pratique »
+  perdues en disposition à gauche ; titre trop grand des certifications (modèle Duo) ; photo dans le
+  Word du modèle ATS ; lettre vide jointe au mail d'une candidature sans lettre ; « Refaire » et
+  « Régénérer » qui perdaient la mise en page personnalisée ; petits textes sous 8,5 pt ;
+  candidature sans annonce : consignes contradictoires retirées et écran de reprise si la génération échoue.
+- Consignes de style en texte libre (« CV court et moderne, mets en avant mes CACES »), suivies par
+  l'IA pour le contenu et, en « Automatique », pour le modèle.
+- « Refaire ce CV avec mes consignes » : CV refait sans toucher à la lettre, avec Annuler.
+- Note : le fichier Word du CV garde une mise en page simple, quel que soit le modèle.
+
 ## 1.5.0 — signature, sélection multiple, liste propre, corrections, effets vivants (étape 11)
 - Signature des lettres (Profil → Ma signature) : dessinée à la main (souris, trackpad, doigt),
   nom écrit dans une écriture manuscrite au choix (4 styles), ou photo d'une signature sur papier

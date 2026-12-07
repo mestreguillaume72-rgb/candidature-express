@@ -334,3 +334,56 @@ test('mails : comptes, message et adresses de composition', () => {
   assert.match(Core.lienComposition('outlook-web', { a: '', objet: 'O', corps: 'C' }), /^https:\/\/outlook\.live\.com\/mail\/0\/deeplink\/compose\?to=&subject=O/);
   assert.match(Core.lienComposition('yahoo', { a: 'a@b.fr' }), /^https:\/\/compose\.mail\.yahoo\.com\/\?to=a%40b\.fr/);
 });
+
+test('CV sans annonce : demande à l’IA, modèles de CV, style', () => {
+  const profil = Core.normalizeProfil({ identite: { prenom: 'Max', nom: 'Arnaud' }, experiences: [{ id: 'e1', poste: 'Cariste', entreprise: 'X', missions: ['Charger'] }] }, true);
+  const c = { type: 'spontanee', objectif: { poste: 'Cariste', contrat: 'Intérim', entreprise: 'Adecco Limoges', destinataire: 'Mme Dupont', motivation: 'proche de chez moi' }, consignes: 'CV court et moderne' };
+  const p = Core.buildGenerationPrompt(profil, c, { consignesStyle: c.consignes });
+  assert.match(p, /Il n'y a PAS d'annonce/);
+  assert.match(p, /OBJECTIF \(SANS ANNONCE\) :/);
+  assert.doesNotMatch(p, /OFFRE D'EMPLOI :/);
+  assert.match(p, /Poste\(s\) visé\(s\) : Cariste/);
+  assert.match(p, /Entreprise ou agence visée : Adecco Limoges/);
+  assert.match(p, /Lettre adressée à : Mme Dupont/);
+  assert.match(p, /Raisons de la personne.*proche de chez moi/);
+  assert.match(p, /STYLE ET CONSIGNES DE LA PERSONNE.*CV court et moderne/);
+  assert.match(p, /"style":\{"modele":"","couleur":""\}/);
+  assert.deepEqual(Core.SCHEMA_GENERATION.properties.style.properties.modele.enum, [''].concat(Core.MODELES_CV.map(m => m.id)));
+  assert.ok(Core.MODELES_CV.length >= 16, 'galerie de modèles');
+  assert.equal(new Set(Core.MODELES_CV.map(m => m.id)).size, Core.MODELES_CV.length, 'identifiants uniques');
+  for (const m of Core.MODELES_CV) {
+    assert.ok(m.nom && m.description && m.categories.length, m.id);
+    assert.ok(m.categories.every(c => Core.CATEGORIES_CV.some(x => x.id === c)), m.id + ' : catégories connues');
+    assert.ok(Core.policeValide(m.police), m.id + ' : police connue');
+    assert.match(p, new RegExp('"' + m.id + '"'), m.id + " : proposé à l'IA");
+  }
+  assert.ok(Core.PALETTES_CV.length >= 12 && Core.PALETTES_CV.every(x => Core.couleurValide(x.id)));
+  // Résultat : pas de référence ni de contact inventés, objet « candidature spontanée », style de l'IA
+  const ia = { offreLue: true, entreprise: '', poste: '', experiences: [{ id: 'e1', missions: ['Charger les camions'] }], lettre: { objet: '', corps: 'Madame Dupont,\n\nTexte.' }, contact: { email: 'invente@x.fr' }, reference: '123', style: { modele: 'moderne', couleur: '#AA3300' } };
+  const r = Core.applyGeneration(profil, ia, Object.assign({ modele: 'auto' }, c));
+  assert.equal(r.reference, '');
+  assert.equal(r.contact.email, '', 'pas de contact pour une candidature sans annonce');
+  assert.equal(r.lettre.objet, 'Candidature spontanée — Cariste');
+  assert.equal(r.entreprise, 'Adecco Limoges');
+  assert.equal(r.cv.modele, 'moderne', "modèle choisi par l'IA d'après la consigne");
+  assert.equal(r.cv.couleur, '#aa3300');
+  assert.equal(Core.applyGeneration(profil, ia, Object.assign({}, c, { modele: 'pratique' })).cv.modele, 'pratique', 'le choix de la personne prime');
+  assert.equal(Core.applyGeneration(profil, Object.assign({}, ia, { style: { modele: 'nimporte', couleur: 'rouge' } }), c).cv.modele, '');
+  assert.equal(Core.resolveCV(profil, r.cv).modele, 'moderne');
+  assert.equal(Core.resolveCV(profil, null).modele, 'classique', 'par défaut : classique');
+  // Avec annonce : la consigne de style est aussi transmise
+  assert.match(Core.buildGenerationPrompt(profil, { texteOffre: 'Offre cariste' }, { consignesStyle: 'sobre' }), /STYLE ET CONSIGNES DE LA PERSONNE.*sobre/);
+  assert.match(Core.buildLettrePrompt(profil, Object.assign({ resultat: r }, c), '', {}), /CANDIDATURE SPONTANÉE/);
+});
+
+test('candidature spontanée : pas de consignes d’annonce contradictoires, jamais refusée faute d’annonce', () => {
+  const profil = Core.normalizeProfil({ identite: { prenom: 'A' }, experiences: [{ id: 'e1', poste: 'Cariste' }] }, true);
+  const c = { type: 'spontanee', objectif: { poste: 'Cariste' } };
+  const p = Core.buildGenerationPrompt(profil, c, {});
+  assert.doesNotMatch(p, /Réponse à l'annonce|contact : ce que l'annonce dit|reference : le numéro/);
+  assert.match(p, /Structure : 3 paragraphes/);
+  assert.match(Core.buildGenerationPrompt(profil, { texteOffre: 'Offre' }, {}), /Réponse à l'annonce/, 'avec annonce : consignes gardées');
+  const r = Core.applyGeneration(profil, { offreLue: false, erreurOffre: 'pas d’offre', experiences: [{ id: 'e1', missions: ['x'] }], lettre: { objet: '', corps: 'x' } }, c);
+  assert.equal(r.offreLue, true);
+  assert.equal(r.erreurOffre, '');
+});

@@ -94,7 +94,8 @@ La clé reste dans ton navigateur. Elle n'est jamais dans les sauvegardes ni dan
 
 ## Utilisation
 1. **Profil** : importe ton CV — **PDF, Word, photo (JPG, PNG) ou scan**, en un ou plusieurs fichiers. L'application reconnaît ce qui est écrit et remplit tout ton profil (identité, expériences, diplômes, compétences, langues). Avec la clé API, Claude lit directement le document ; sans clé, le texte des photos est reconnu sur ton appareil (sans Internet) puis analysé par copier-coller. Si ton profil existe déjà, tu peux le **compléter** sans doublon.
-2. **Candidatures** : colle un ou plusieurs liens d'offres (un par ligne), le texte de l'annonce, ou **une capture d'écran de l'annonce** (choisie, glissée ou collée avec Cmd+V) : l'application en lit le texte.
+2. **Candidatures** : avec une annonce, ou **sans annonce** (candidature spontanée, agence d'intérim, CV général) ; galerie de 100 modèles de CV (du plus sobre au plus fun), éditeur pour tout personnaliser (police, couleurs, disposition…) et consignes de style libres.
+   Avec une annonce : colle un ou plusieurs liens d'offres (un par ligne), le texte de l'annonce, ou **une capture d'écran de l'annonce** (choisie, glissée ou collée avec Cmd+V) : l'application en lit le texte.
 3. Relis le **CV** (l'indicateur dit s'il tient sur une page) et la **lettre**, puis **Enregistrer en PDF** (fenêtre d'impression → « Enregistrer au format PDF ») ou **Télécharger en Word**.
 4. **Vérifier et envoyer** : coche les vérifications, postule sur le site, puis « J'ai envoyé ma candidature ».
 5. **Suivi** : statut, relance (7 jours par défaut), notes, export Excel.
@@ -113,6 +114,6 @@ Le dépôt ne contient aucune donnée personnelle ni clé : tes CV et ta clé re
 
 ## Pour les développeurs
 - Villes : `app/vendor/communes.js`, généré par `scripts/construire-communes.py` à partir du découpage administratif Etalab (Licence Ouverte) et des coordonnées [GeoNames](https://www.geonames.org) (CC-BY 4.0). Les petites communes sans coordonnées sont placées de façon approchée (code postal voisin, puis intercommunalité).
-- HTML + JavaScript sans étape de construction ; bibliothèques dans `app/vendor/` (SDK Anthropic Apache-2.0, pdf.js Apache-2.0, mammoth BSD-2, docx MIT, Tesseract.js et données françaises Apache-2.0 dans `app/vendor/ocr/`, police Inter OFL-1.1 dans `app/vendor/polices/`, polices manuscrites des signatures OFL-1.1 dans `app/vendor/polices/signature/`).
+- HTML + JavaScript sans étape de construction ; bibliothèques dans `app/vendor/` (SDK Anthropic Apache-2.0, pdf.js Apache-2.0, mammoth BSD-2, docx MIT, Tesseract.js et données françaises Apache-2.0 dans `app/vendor/ocr/`, police Inter OFL-1.1 dans `app/vendor/polices/`, polices manuscrites des signatures et polices Lora / Montserrat des CV, OFL-1.1, dans `app/vendor/polices/signature/` et `app/vendor/polices/cv/`).
 - Vérifications : `bash scripts/verifier.sh` (tests unitaires, contrôle de secrets, test navigateur si Playwright est présent, test du logiciel si Electron est installé dans `desktop/`).
 - Logiciel : `desktop/` (Electron **43**, dernière version compatible macOS 12 — ne pas monter à 44+ sans abandonner Monterey). Fabriqué par GitHub Actions (`.github/workflows/logiciel.yml`) sur macOS et Windows ; publication d'une Release à chaque mise à jour de `main`.

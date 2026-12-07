@@ -132,6 +132,21 @@ const SITE = 'http://127.0.0.1:' + PORT + '/tests/fixtures/';
   assert.equal((pdfSigne.match(/\/Type\s*\/Page[^s]/g) || []).length, 1, 'lettre signée : une seule page');
   await page.evaluate(() => { CEApp.donnees().profil.signature = CECore.normaliserSignature(null); CEApp.rendre(); });
   etape('Lettre signée en PDF : signature incluse, une seule page');
+  // PDF des modèles à décors (pseudo-éléments, dégradés, colonnes foncées) : une page, couleurs imprimées
+  for (const id of ["g4","g7","g10","g6","executive","duo","elegant","ats"]) {
+    await page.evaluate((id) => { const c = CEApp.donnees().candidatures.find(x => /ACME/.test(x.entreprise || '')); c.resultat.cv.modele = id; c.resultat.cv.perso = {}; CEApp.rendre(); }, id);
+    await page.click('#onglet-cv');
+    await page.waitForSelector('#apercu .page.modele-' + id);
+    const fichierCV = path.join(dossier, 'CV-Camille-Martin-ACME-Services.pdf');
+    if (fs.existsSync(fichierCV)) fs.unlinkSync(fichierCV);
+    await page.click('#cv-pdf');
+    for (let i = 0; i < 50 && !fs.existsSync(fichierCV); i++) await new Promise(r => setTimeout(r, 100));
+    const pdfModele = fs.readFileSync(fichierCV, 'latin1');
+    assert.equal((pdfModele.match(/\/Type\s*\/Page[^s]/g) || []).length, 1, 'modèle ' + id + ' : une seule page');
+    assert.ok(pdfModele.length > 15000, 'modèle ' + id + ' : contenu imprimé');
+  }
+  await page.evaluate(() => { const c = CEApp.donnees().candidatures.find(x => /ACME/.test(x.entreprise || '')); c.resultat.cv.modele = 'classique'; CEApp.rendre(); });
+  etape('PDF des modèles à décors (confettis, vagues, coins, dégradé, colonne foncée, duo, élégant, ATS) : une page chacun');
 
   // Veille : le logiciel lit lui-même une page de résultats (sans clé)
   await page.click('#nav-veille');
