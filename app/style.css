@@ -913,7 +913,7 @@ input:focus, textarea:focus, select:focus { border-color: #6366f1; box-shadow: 0
 .dispo-duo .cv-principal, .dispo-duo .cv-cote { padding: 0; background: transparent; border: 0; }
 .dispo-duo .cv-cote h3 { margin-top: calc(var(--s) * 5mm); }
 /* Densité */
-.dense { --s: .88; font-size: calc(var(--s) * var(--taille, 1) * 9.2pt); }
+.dense { font-size: calc(var(--s) * var(--taille, 1) * 9.2pt); }
 .dense.dispo-gauche .page-contenu.cv { grid-template-columns: 54mm 1fr; }
 .dense .cv-principal { padding: calc(var(--s) * 8mm) 9mm 6mm 6mm; }
 .dense .cv-cote { padding: calc(var(--s) * 8mm) 5mm 6mm 6mm; }
@@ -1002,3 +1002,7 @@ input:focus, textarea:focus, select:focus { border-color: #6366f1; box-shadow: 0
 .etiquette.cliquable.actif { background: var(--degrade, #4f46e5); color: #fff; border-color: transparent; }
 .palette-cv { gap: 6px; align-items: center; margin-bottom: 8px; }
 :root[data-theme="sombre"] .vignette-modele { background: #0f1626; }
+
+/* Petits textes du CV : jamais sous 8,5 pt, même après réduction pour tenir sur une page */
+.page .cv-date, .page .cv-etiquettes span, .page .cv-contact-ligne, .page .cv-tete-contact, .page .cv-atouts span, .titres-espace .cv-principal h2 { font-size: max(.92em, 8.5pt); }
+.objectif-resume { margin: 0 0 8px; }

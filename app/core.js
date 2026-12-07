@@ -489,7 +489,7 @@
       '- objet : "Réponse à l\'annonce n° [référence] de [site] concernant le poste de [intitulé]" si la référence est connue, sinon "Candidature au poste de [intitulé]".',
       str(options.pointsForts) ? '- La personne veut mettre en avant : ' + str(options.pointsForts) : '',
       '',
-      spontanee ? '- C\'est une lettre de CANDIDATURE SPONTANÉE : pas de référence d\'annonce. Si une entreprise ou agence est donnée, adresse-toi à elle ; sinon, écris une lettre valable pour plusieurs employeurs (sans nom d\'entreprise). Pour une agence d\'intérim, insiste sur la disponibilité, la mobilité, les habilitations et la polyvalence réelles du profil. objet : "Candidature spontanée — [poste visé]".' : '',
+      spontanee ? '- C\'est une lettre de CANDIDATURE SPONTANÉE : pas de référence d\'annonce. Si une entreprise ou agence est donnée, adresse-toi à elle ; sinon, écris une lettre valable pour plusieurs employeurs (sans nom d\'entreprise). Pour une agence d\'intérim, insiste sur la disponibilité, la mobilité, les habilitations et la polyvalence réelles du profil. objet : "Candidature spontanée — [poste visé]". Structure : 3 paragraphes — 1) pourquoi cette entreprise ou ce type de poste (raisons données par la personne, sinon le métier visé), 2) ce que la personne apporte avec des exemples réels de son profil, 3) disponibilité et proposition de rencontre.' : '',
       '',
       lignesStyle(options.consignesStyle).join('\n'),
       '',
@@ -511,8 +511,10 @@
       '',
       spontanee ? 'OBJECTIF (SANS ANNONCE) :' : 'OFFRE D\'EMPLOI :',
       offre
-    ].filter(function (l) { return l !== ''; }).join('\n');
+    ].filter(function (l) { return l !== '' && !(spontanee && LIGNES_ANNONCE.test(l)); }).join('\n');
   }
+  // Consignes propres aux annonces, retirées pour une candidature spontanée (évite les contradictions).
+  var LIGNES_ANNONCE = /^- (objet : "Réponse à l'annonce|entreprise, poste, lieu : tirés de l'offre|reference : le numéro|motsCles : jusqu'à 10 mots-clés importants de l'offre|competencesManquantes : compétences ou exigences de l'offre|offreLue : true si tu as bien eu|contact : ce que l'annonce dit|1\) pourquoi cette entreprise|3 ou 4 paragraphes : 1\) pourquoi cette entreprise et ce poste \(éléments précis tirés de l'offre\))/;
 
   function buildLettrePrompt(profil, cand, consigne, options) {
     options = options || {};
@@ -625,6 +627,7 @@
       if (!res.entreprise) res.entreprise = str(cand.objectif && cand.objectif.entreprise);
       if (!res.lettre.objet) res.lettre.objet = 'Candidature spontanée — ' + (res.poste || 'poste');
       res.spontanee = true;
+      res.offreLue = true; res.erreurOffre = ''; // pas d'annonce à lire : jamais de refus pour cette raison
       return res;
     }
     res.contact = fusionnerContact(ia.contact, cand.texteOffre);
@@ -724,7 +727,7 @@
     if (options.mode === 'lettre' && r.lettre && str(r.lettre.corps)) corps = str(r.lettre.corps) + '\n\n' + signature;
     else corps = [salut, '',
       'Je vous adresse ma candidature au poste de ' + poste + (ref ? ' (offre n° ' + ref + ')' : '') + (str(r.entreprise) || str(cand.entreprise) ? ' au sein de ' + (str(r.entreprise) || str(cand.entreprise)) : '') + '.',
-      options.piecesJointes === false ? 'Vous trouverez ma lettre de motivation ci-dessous ; mon CV peut vous être transmis sur simple demande.' : 'Vous trouverez ci-joint mon CV et ma lettre de motivation.',
+      options.piecesJointes === false ? 'Vous trouverez ma lettre de motivation ci-dessous ; mon CV peut vous être transmis sur simple demande.' : options.sansLettre ? 'Vous trouverez mon CV ci-joint.' : 'Vous trouverez ci-joint mon CV et ma lettre de motivation.',
       '', 'Je reste à votre disposition pour un entretien.', '', 'Cordialement,', signature].join('\n');
     if (options.mode !== 'lettre' && options.piecesJointes === false && r.lettre && str(r.lettre.corps)) corps += '\n\n— Lettre de motivation —\n\n' + str(r.lettre.corps);
     return { objet: objet, corps: corps };

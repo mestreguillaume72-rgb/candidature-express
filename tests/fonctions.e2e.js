@@ -493,6 +493,69 @@ const FAUX_LOGICIEL = () => {
     await page.click('#ed-reinitialiser');
     await page.waitForFunction(() => !document.querySelector('#apercu .page.motif-confettis'));
     etape('Éditeur : police, couleur, décor, disposition, titres, ordre des rubriques ; « Revenir au modèle »');
+    // Corrections après relecture
+    const rel = await page.evaluate(async () => {
+      const D = CEApp.donnees(), out = {};
+      const base = Object.assign(CECore.cvComplet(D.profil), { modele: 'pratique' });
+      // 1) Pratique + disposition à gauche : permis / disponibilité toujours présents
+      for (const dispo of ['gauche', 'gauche-sombre', 'colonne', 'duo']) {
+        const p = CEDocs.pageCV(CECore.resolveCV(D.profil, Object.assign({}, base, { perso: { disposition: dispo } })), '#1f4e79');
+        out['infos-' + dispo] = /Permis B/.test(p.textContent) && /Immédiate/.test(p.textContent);
+      }
+      // 2) Duo : certifications dans la colonne avec un petit titre (h3), pas un grand titre de l'app
+      const duo = CEDocs.pageCV(CECore.resolveCV(D.profil, Object.assign(CECore.cvComplet(D.profil), { modele: 'duo' })), '#1f4e79');
+      out.duoH2Cote = duo.querySelectorAll('.cv-cote h2').length;
+      out.duoCertif = /CACES/.test(duo.querySelector('.cv-cote').textContent);
+      // 7) ATS : pas de photo, même dans le Word
+      D.profil.photo = 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==';
+      const blob = await CEDocs.wordCV(CECore.resolveCV(D.profil, Object.assign(CECore.cvComplet(D.profil), { modele: 'ats' })), '#1f4e79');
+      out.atsWordImage = (await blob.text()).indexOf('word/media/') >= 0;
+      const blob2 = await CEDocs.wordCV(CECore.resolveCV(D.profil, Object.assign(CECore.cvComplet(D.profil), { modele: 'classique' })), '#1f4e79');
+      out.classiqueWordImage = (await blob2.text()).indexOf('word/media/') >= 0;
+      D.profil.photo = '';
+      // 3) Candidature sans lettre : pas de lettre jointe, message adapté
+      const c = D.candidatures[0];
+      const lettre = c.resultat.lettre.corps; c.resultat.lettre.corps = ''; delete c.mail;
+      out.msgSansLettre = CECore.messageMail(D.profil, c, { sansLettre: true }).corps;
+      c.resultat.lettre.corps = lettre;
+      // 5 et régénération) mise en page conservée
+      const cv = c.resultat.cv; cv.modele = 'g42'; c.modele = 'g42'; cv.police = 'lora'; cv.perso = { motif: 'vagues' };
+      return out;
+    });
+    for (const d of ['gauche', 'gauche-sombre', 'colonne', 'duo']) assert.ok(rel['infos-' + d], 'Pratique + ' + d + ' : permis et disponibilité affichés');
+    assert.equal(rel.duoH2Cote, 0, 'duo : pas de grand titre dans la colonne');
+    assert.ok(rel.duoCertif);
+    assert.equal(rel.atsWordImage, false, 'ATS : pas de photo dans le Word');
+    assert.equal(rel.classiqueWordImage, true, 'les autres modèles gardent la photo');
+    assert.match(rel.msgSansLettre, /Vous trouverez mon CV ci-joint\./);
+    // Sans lettre : la lettre n'est pas cochée en pièce jointe
+    await page.evaluate(() => { const c = CEApp.donnees().candidatures[0]; c._lettre = c.resultat.lettre.corps; c.resultat.lettre.corps = ''; delete c.mail; CEApp.rendre(); });
+    await page.click('#onglet-envoi');
+    assert.equal(await page.isChecked('#mail-pj-lettrePdf'), false, 'lettre vide : pas jointe');
+    assert.equal(await page.isChecked('#mail-pj-cvPdf'), true);
+    await page.evaluate(() => { const c = CEApp.donnees().candidatures[0]; c.resultat.lettre.corps = c._lettre; delete c._lettre; delete c.mail; CEApp.rendre(); });
+    // Refaire le CV : les réglages personnels sont gardés quand l'IA ne propose pas de modèle
+    await page.click('#onglet-cv');
+    await page.click('#carte-refaire-cv summary b');
+    await page.fill('#cv-consigne', 'plus court');
+    await page.click('#cv-refaire');
+    await page.waitForSelector('#manuel-prompt');
+    await page.fill('#manuel-reponse', reponse([ids.e[0]], ''));
+    await page.click('#manuel-valider');
+    await page.waitForFunction(() => CEApp.donnees().candidatures[0].resultat.cv.experiences.length === 1);
+    const garde = await page.evaluate(() => { const cv = CEApp.donnees().candidatures[0].resultat.cv; return [cv.modele, cv.police, cv.perso && cv.perso.motif].join('|'); });
+    assert.equal(garde, 'g42|lora|vagues', 'refaire : modèle, police et décor gardés');
+    // Régénérer : mise en page gardée aussi
+    await page.evaluate(() => document.getElementById('nav-candidatures').click());
+    await page.locator('#liste-cand .cand').first().locator('button:has-text("Régénérer")').click();
+    await page.locator('#liste-cand .cand').first().locator('button:has-text("Écraser")').click().catch(() => {});
+    await page.waitForSelector('#manuel-prompt');
+    await page.fill('#manuel-reponse', reponse([ids.e[0], ids.e[1]], ''));
+    await page.click('#manuel-valider');
+    await page.waitForFunction(() => CEApp.donnees().candidatures[0].resultat.cv.experiences.length === 2);
+    const garde2 = await page.evaluate(() => { const cv = CEApp.donnees().candidatures[0].resultat.cv; return [cv.modele, cv.police, cv.perso && cv.perso.motif].join('|'); });
+    assert.equal(garde2, 'g42|lora|vagues', 'régénérer : modèle, police et décor gardés');
+    etape('Corrections après relecture : Pratique + colonne, duo, ATS sans photo (Word), lettre absente, refaire et régénérer gardent la mise en page');
     await ctx.close();
   }
 

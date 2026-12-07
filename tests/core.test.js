@@ -375,3 +375,15 @@ test('CV sans annonce : demande à l’IA, modèles de CV, style', () => {
   assert.match(Core.buildGenerationPrompt(profil, { texteOffre: 'Offre cariste' }, { consignesStyle: 'sobre' }), /STYLE ET CONSIGNES DE LA PERSONNE.*sobre/);
   assert.match(Core.buildLettrePrompt(profil, Object.assign({ resultat: r }, c), '', {}), /CANDIDATURE SPONTANÉE/);
 });
+
+test('candidature spontanée : pas de consignes d’annonce contradictoires, jamais refusée faute d’annonce', () => {
+  const profil = Core.normalizeProfil({ identite: { prenom: 'A' }, experiences: [{ id: 'e1', poste: 'Cariste' }] }, true);
+  const c = { type: 'spontanee', objectif: { poste: 'Cariste' } };
+  const p = Core.buildGenerationPrompt(profil, c, {});
+  assert.doesNotMatch(p, /Réponse à l'annonce|contact : ce que l'annonce dit|reference : le numéro/);
+  assert.match(p, /Structure : 3 paragraphes/);
+  assert.match(Core.buildGenerationPrompt(profil, { texteOffre: 'Offre' }, {}), /Réponse à l'annonce/, 'avec annonce : consignes gardées');
+  const r = Core.applyGeneration(profil, { offreLue: false, erreurOffre: 'pas d’offre', experiences: [{ id: 'e1', missions: ['x'] }], lettre: { objet: '', corps: 'x' } }, c);
+  assert.equal(r.offreLue, true);
+  assert.equal(r.erreurOffre, '');
+});

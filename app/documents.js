@@ -88,27 +88,30 @@
       return h('aside', { class: 'cv-cote' },
         M.disposition.indexOf('gauche') === 0 ? photo : null,
         M.disposition.indexOf('gauche') === 0 ? bloc('Contact', h('ul', { class: 'cv-liste' }, contact.map(function (c) { return h('li', null, c); }))) : null,
-        M.disposition.indexOf('gauche') === 0 || M.disposition === 'bandeau-degrade' ? blocListe('Informations', M.atouts ? [] : infos) : null,
+        M.disposition.indexOf('gauche') === 0 || M.disposition === 'bandeau-degrade' ? blocListe('Informations', avecBande ? [] : infos) : null,
         blocComp(M.disposition === 'bandeau' || M.disposition === 'duo' ? 'Compétences' : 'Compétences', parCat('technique')),
         blocComp('Logiciels', parCat('logiciel')), blocComp('Qualités', parCat('savoir-etre')),
-        langues, M.disposition === 'duo' ? sCert : null, interets);
+        langues, M.disposition === 'duo' && cv.certifications.length ? bloc(M.atouts ? 'Habilitations' : 'Certifications', h('ul', { class: 'cv-liste' }, cv.certifications.map(function (c) { return h('li', null, h('b', null, c.nom), [c.organisme, c.date].filter(Boolean).length ? ' – ' + [c.organisme, c.date].filter(Boolean).join(', ') : ''); }))) : null, interets);
     };
     var atouts = M.atouts ? infos.concat(cv.certifications.map(function (c) { return c.nom; })) : [];
     var bandeAtouts = atouts.length ? h('div', { class: 'cv-atouts' }, atouts.map(function (a) { return h('span', null, '✓ ' + a); })) : null;
+    // La bande « atouts » existe dans les dispositions à bandeau ; ailleurs, les infos restent dans la colonne.
+    var avecBande = !!bandeAtouts && (M.disposition === 'bandeau' || M.disposition === 'bandeau-degrade');
     var contenu;
     if (M.disposition === 'bandeau' || M.disposition === 'bandeau-degrade') {
-      var lignesContact = M.disposition === 'bandeau-degrade' ? contact : (M.atouts ? contact : contact.concat(infos));
+      var lignesContact = M.disposition === 'bandeau-degrade' ? contact : (avecBande ? contact : contact.concat(infos));
       contenu = h('div', { class: 'page-contenu cv' },
         h('div', { class: 'cv-bandeau' }, photo, h('div', null, entete, h('div', { class: 'cv-contact-ligne' }, lignesContact.join('  ·  ')))),
         bandeAtouts,
         h('div', { class: 'cv-corps' },
           M.disposition === 'bandeau-degrade' ? cote() : null,
-          h('main', { class: 'cv-principal' }, accroche, parcours, M.atouts ? null : sCert, sProj),
+          h('main', { class: 'cv-principal' }, accroche, parcours, avecBande ? null : sCert, sProj),
           M.disposition === 'bandeau' ? cote() : null));
     } else if (M.disposition === 'colonne') {
       contenu = h('div', { class: 'page-contenu cv' },
         h('div', { class: 'cv-tete' }, photo, h('div', { class: 'cv-tete-texte' }, entete, h('div', { class: 'cv-contact-ligne' }, contact.join('  |  ')), infos.length ? h('div', { class: 'cv-contact-ligne' }, infos.join('  |  ')) : null)),
-        h('main', { class: 'cv-principal' }, accroche, parcours, sCompLigne(), sCert, sProj,
+        bandeAtouts,
+        h('main', { class: 'cv-principal' }, accroche, parcours, sCompLigne(), bandeAtouts ? null : sCert, sProj,
           cv.interets.length ? h('p', { class: 'cv-ligne-comp cv-interets' }, h('b', null, "Centres d'intérêt : "), cv.interets.join(' · ')) : null));
     } else if (M.disposition === 'duo') {
       contenu = h('div', { class: 'page-contenu cv' },
@@ -228,7 +231,7 @@
     var idt = cv.identite;
     var enfants = [];
     var tete = [T(nomComplet(idt), { bold: true, size: 36, color: c })];
-    if (cv.photo) {
+    if (cv.photo && !M.sansPhoto) {
       try { enfants.push(P([new D.ImageRun({ type: cv.photo.indexOf('image/png') > 0 ? 'png' : 'jpg', data: photoEnOctets(cv.photo), transformation: { width: 80, height: 80 } })], { alignment: D.AlignmentType.RIGHT, spacing: { after: 0 } })); } catch (e) { /* photo ignorée */ }
     }
     enfants.push(P(tete, { spacing: { after: 20 } }));

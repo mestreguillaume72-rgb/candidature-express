@@ -14,6 +14,12 @@
 - Éditeur « Personnaliser » : police, couleur (palette ou libre), taille du texte, disposition,
   titres, compétences, décor, forme de la photo, formation en premier, frise, encadrés, en-tête centré.
 - Les 100 modèles sont vérifiés : une page A4 et un texte jamais sous 8,5 pt.
+- Vérification complète avant publication : exploration automatique de tous les écrans (ordinateur et
+  téléphone, clair et sombre), relecture indépendante du code. Corrigé : infos du modèle « Pratique »
+  perdues en disposition à gauche ; titre trop grand des certifications (modèle Duo) ; photo dans le
+  Word du modèle ATS ; lettre vide jointe au mail d'une candidature sans lettre ; « Refaire » et
+  « Régénérer » qui perdaient la mise en page personnalisée ; petits textes sous 8,5 pt ;
+  candidature sans annonce : consignes contradictoires retirées et écran de reprise si la génération échoue.
 - Consignes de style en texte libre (« CV court et moderne, mets en avant mes CACES »), suivies par
   l'IA pour le contenu et, en « Automatique », pour le modèle.
 - « Refaire ce CV avec mes consignes » : CV refait sans toucher à la lettre, avec Annuler.

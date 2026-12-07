@@ -847,7 +847,13 @@
         c.erreur = (res.erreurOffre || "L'offre n'a pas pu être lue.") + " Ouvre l'offre, copie son texte (ou fais une capture d'écran) et ajoute-le à la candidature, puis relance.";
         c.statut = 'brouillon';
       } else {
-        if (!res.cv.experiences.length && D.profil.experiences.length) res.cv = Object.assign(Core.cvComplet(D.profil), { titre: res.cv.titre, accroche: res.cv.accroche });
+        if (!res.cv.experiences.length && D.profil.experiences.length) res.cv = Object.assign(Core.cvComplet(D.profil), { titre: res.cv.titre, accroche: res.cv.accroche, modele: res.cv.modele, couleur: res.cv.couleur });
+        // Régénération : la mise en page choisie (modèle, couleur, police, réglages) est gardée.
+        const ancien = c.resultat && c.resultat.cv;
+        if (ancien && (!res.cv.modele || res.cv.modele === ancien.modele)) {
+          ['modele', 'couleur', 'police'].forEach(k => { if (ancien[k] && (k !== 'couleur' || !res.cv.couleur)) res.cv[k] = ancien[k]; });
+          if (ancien.perso) res.cv.perso = JSON.parse(JSON.stringify(ancien.perso));
+        }
         c.resultat = res;
         delete c.mail; // le message sera refait à partir de la nouvelle lettre
         if (c.type === 'spontanee' && c.objectif && c.objectif.lettre === false && !c.lettreDemandee) res.lettre = { objet: res.lettre.objet, corps: '' };
@@ -1016,6 +1022,21 @@
     if (c.erreur) main.appendChild(h('div', { class: 'bandeau erreur' }, c.erreur));
     if (etat.occupe[c.id]) main.appendChild(h('div', { class: 'bandeau', id: 'etape-en-cours', 'data-etape': c.id }, c.etape || 'Génération en cours… (1 à 2 minutes)'));
 
+    if (!r && c.type === 'spontanee') {
+      // Candidature sans annonce pas encore générée (ou génération échouée) : on modifie l'objectif.
+      const o = c.objectif = c.objectif || {};
+      main.appendChild(carte(['Objectif (sans annonce)', "Ce qui sert à préparer ton CV et ta lettre de candidature spontanée. Modifie si besoin, puis génère."],
+        h('div', { class: 'grille' },
+          champ('Poste(s) visé(s)', o, 'poste', { id: 'd-sp-poste', apres: (v) => { c.poste = v; } }),
+          champ('Entreprise ou agence', o, 'entreprise', { id: 'd-sp-entreprise', apres: (v) => { c.entreprise = v; } }),
+          champ('Adresse de l\'entreprise', o, 'adresse', { id: 'd-sp-adresse' }),
+          champ('À l\'attention de', o, 'destinataire', { id: 'd-sp-destinataire' })),
+        champ('Pourquoi cette entreprise ou ce poste ?', o, 'motivation', { zone: true, rows: 2, large: true }),
+        champ('Style et consignes pour le CV', c, 'consignes', { zone: true, rows: 2, large: true, id: 'd-sp-consignes' }),
+        h('div', { class: 'ligne' },
+          etat.occupe[c.id] ? h('span', { class: 'occupe' }, 'Génération en cours…') : bouton('Générer le CV' + (o.lettre !== false ? ' et la lettre' : ''), () => { if (!String(o.poste || '').trim()) { notifier('Indique le poste visé.', 'erreur'); return; } generer(c); }, { classe: 'principal', id: 'd-generer' }))));
+      return;
+    }
     if (!r) {
       main.appendChild(carte("Texte de l'offre",
         champ('Adresse', c, 'url', { id: 'd-url' }),
@@ -1132,7 +1153,7 @@
     const nom = (Core.MODELES_CV.find(m => m.id === (cv.modele || 'classique')) || {}).nom || 'Classique';
     const carteM = h('details', { class: 'carte', id: 'carte-modele-cv', open: !!etat.modeleOuvert },
       h('summary', null, h('b', null, 'Modèle du CV (' + Core.MODELES_CV.length + ' au choix)'), ' ', h('span', { class: 'petit' }, '— ' + nom), aide("Change la mise en page de ce CV en un clic, sans IA et sans rien perdre : le contenu reste le même. Filtre par style, ou du plus sobre au plus fun. Ensuite, « Personnaliser » permet de tout régler toi-même.")),
-      choixModeles(cv.modele || 'classique', (id) => { cv.modele = id; cv.perso = {}; delete cv.couleur; delete cv.police; etat.modeleOuvert = true; sauver(true); rendre(); }, false, 'cv-modele', cv));
+      choixModeles(cv.modele || 'classique', (id) => { cv.modele = id; if (c) c.modele = id; cv.perso = {}; delete cv.couleur; delete cv.police; etat.modeleOuvert = true; sauver(true); rendre(); }, false, 'cv-modele', cv));
     carteM.addEventListener('toggle', () => { etat.modeleOuvert = carteM.open; });
     return carteM;
   }
@@ -1199,7 +1220,12 @@
           const brut = await AI.tache(D.reglages, Core.buildGenerationPrompt(D.profil, copie, { peutLireUrl: lireUrl, ton: D.reglages.ton, longueurLettre: D.reglages.longueurLettre, pointsForts: c.pointsForts, consignesStyle: copie.consignes }), Core.SCHEMA_GENERATION, { lireUrl, titre: 'Refaire le CV', maxTokens: 20000 });
           const res = Core.applyGeneration(D.profil, brut, copie);
           if (!res.cv.experiences.length && D.profil.experiences.length) throw new Error("La réponse ne contient aucune expérience : réessaie.");
-          if (!res.cv.modele) res.cv.modele = c.resultat.cv.modele;
+          // Pas de nouveau modèle demandé : la mise en page et les réglages personnels sont gardés.
+          if (!res.cv.modele) {
+            res.cv.modele = c.resultat.cv.modele;
+            if (c.resultat.cv.police) res.cv.police = c.resultat.cv.police;
+            if (c.resultat.cv.perso) res.cv.perso = JSON.parse(JSON.stringify(c.resultat.cv.perso));
+          }
           if (!res.cv.couleur && c.resultat.cv.couleur) res.cv.couleur = c.resultat.cv.couleur;
           c.resultat.cv = res.cv;
           sauver(true); rendre();
@@ -1291,7 +1317,7 @@
           etatGen.textContent = 'Rédaction en cours… (environ 30 secondes)';
           try {
             const res = await AI.tache(D.reglages, Core.buildLettrePrompt(D.profil, c, '', { longueurLettre: D.reglages.longueurLettre, ton: D.reglages.ton }), Core.SCHEMA_LETTRE, { titre: 'Rédiger la lettre', maxTokens: 8000 });
-            if (res && typeof res.corps === 'string' && res.corps.trim()) { r.lettre = { objet: String(res.objet || ''), corps: res.corps.trim() }; sauver(true); rendre(); notifier('Lettre rédigée. Relis-la.', 'ok'); }
+            if (res && typeof res.corps === 'string' && res.corps.trim()) { r.lettre = { objet: String(res.objet || r.lettre.objet || ''), corps: res.corps.trim() }; c.lettreDemandee = true; if (c.objectif) c.objectif.lettre = true; delete c.mail; sauver(true); rendre(); notifier('Lettre rédigée. Relis-la.', 'ok'); }
             else etatGen.textContent = 'Réponse inutilisable, réessaie.';
           } catch (e) { etatGen.textContent = e.message; }
         }, { classe: 'principal', id: 'l-rediger' })), etatGen));
@@ -1363,8 +1389,9 @@
     const comptes = D.reglages.mails || [];
     const compte = comptes.find(m => m.id === D.reglages.mailParDefaut) || comptes[0] || null;
     if (!c.mail) {
-      c.mail = { a: contact.email || '', compteId: compte ? compte.id : '', mode: 'court', pieces: { cvPdf: true, lettrePdf: true, cvWord: false, lettreWord: false } };
-      const msg = Core.messageMail(D.profil, c, { signature: compte && compte.signature });
+      const aLettre = !!String((r.lettre && r.lettre.corps) || '').trim();
+      c.mail = { a: contact.email || '', compteId: compte ? compte.id : '', mode: 'court', pieces: { cvPdf: true, lettrePdf: aLettre, cvWord: false, lettreWord: false } };
+      const msg = Core.messageMail(D.profil, c, { signature: compte && compte.signature, sansLettre: !aLettre });
       c.mail.objet = msg.objet; c.mail.corps = msg.corps;
     }
     if (!c.mail.a && contact.email) c.mail.a = contact.email;
@@ -1503,7 +1530,7 @@
     const zoneCorps = h('textarea', { id: 'mail-corps', rows: 10 });
     zoneCorps.value = mail.corps || '';
     zoneCorps.oninput = () => { mail.corps = zoneCorps.value; sauver(); };
-    const refaire = (mode) => { mail.mode = mode; const m = Core.messageMail(D.profil, c, { mode, signature: compte && compte.signature }); mail.objet = m.objet; mail.corps = m.corps; sauver(true); rendre(); };
+    const refaire = (mode) => { mail.mode = mode; const m = Core.messageMail(D.profil, c, { mode, signature: compte && compte.signature, sansLettre: !String((r.lettre && r.lettre.corps) || '').trim() }); mail.objet = m.objet; mail.corps = m.corps; sauver(true); rendre(); };
     const pj = (cle, texte) => caseACocher(texte, mail.pieces, cle, () => sauver(), null, 'mail-pj-' + cle);
     let peutPartager = false;
     try { peutPartager = !root.CEDesktop && !!navigator.canShare && navigator.canShare({ files: [new File(['x'], 'x.docx', { type: 'application/vnd.openxmlformats-officedocument.wordprocessingml.document' })] }); } catch (e) { peutPartager = false; }
