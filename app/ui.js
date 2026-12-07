@@ -1080,26 +1080,103 @@
     return Core.nomFichier([type, p.prenom, p.nom, c.entreprise].filter(Boolean).join(' '));
   }
 
-  // Vignettes des modèles de CV ; « auto » = laisser l'IA choisir d'après la consigne.
-  function choixModeles(valeur, choisir, avecAuto, prefixe) {
-    const liste = (avecAuto ? [{ id: 'auto', nom: 'Automatique', description: "L'IA choisit d'après tes consignes de style." }] : []).concat(Core.MODELES_CV);
-    return h('div', { class: 'choix-modeles' }, liste.map(m => {
-      const b = h('button', { type: 'button', class: 'vignette-modele' + (valeur === m.id ? ' actif' : ''), id: (prefixe || 'modele') + '-' + m.id },
-        m.id === 'auto' ? h('div', { class: 'mini-cv auto' }, h('i', { style: 'display:grid;place-items:center;font-size:28px' }, '✨')) : h('div', { class: 'mini-cv ' + m.id, style: '--c:' + (D.reglages.couleur || '#3d5afe') }, h('i'), h('i')),
-        h('b', null, m.nom), h('small', null, m.description));
-      b.onclick = () => choisir(m.id);
-      return b;
-    }));
+  // ---------- Galerie de modèles de CV (aperçus réels, filtres, sobre → fun) ----------
+  const PROFIL_EXEMPLE = { identite: { prenom: 'Camille', nom: 'Martin', titre: 'Assistante commerciale', telephone: '06 00 00 00 00', email: 'camille@exemple.fr', ville: 'Lyon', permis: 'B', disponibilite: 'Immédiate' },
+    accroche: "Six ans d'expérience en relation client, rigoureuse et organisée.",
+    experiences: [{ poste: 'Assistante commerciale', entreprise: 'Rhône Distribution', debut: '2021', enCours: true, missions: ['Suivi de 120 comptes clients', 'Devis et relances'] }, { poste: 'Vendeuse conseil', entreprise: 'Maison & Déco', debut: '2018', fin: '2021', missions: ['Accueil et conseil'] }],
+    formations: [{ diplome: 'BTS NRC', etablissement: 'Lycée La Martinière', debut: '2016', fin: '2018' }],
+    competences: [{ nom: 'Négociation', categorie: 'technique' }, { nom: 'Excel', categorie: 'logiciel' }, { nom: 'Rigueur', categorie: 'savoir-etre' }], langues: [{ langue: 'Anglais', niveau: 'B1' }] };
+  function apercuModele(m, cvBase) {
+    const profil = cvBase ? D.profil : Core.normalizeProfil(PROFIL_EXEMPLE, false);
+    const cv = Object.assign({}, cvBase || Core.cvComplet(profil), { modele: m.id, couleur: '', police: '', perso: {} });
+    const page = Docs.pageCV(Core.resolveCV(profil, cv), D.reglages.couleur);
+    return h('div', { class: 'mini-page' }, page);
+  }
+  function choixModeles(valeur, choisir, avecAuto, prefixe, cvBase) {
+    const g = etat.galerie = etat.galerie || { cat: 'tous', humeur: 0, recherche: '', nb: 24, tri: 'galerie' };
+    let liste = Core.MODELES_CV.filter(m => (g.cat === 'tous' || m.categories.indexOf(g.cat) >= 0) && (!g.humeur || m.humeur === g.humeur) && (!g.recherche || (m.nom + ' ' + m.description).toLowerCase().indexOf(g.recherche.toLowerCase()) >= 0));
+    if (g.tri === 'sobre') liste = liste.slice().sort((a, b) => a.humeur - b.humeur);
+    if (g.tri === 'fun') liste = liste.slice().sort((a, b) => b.humeur - a.humeur);
+    // Le modèle choisi reste toujours visible en tête.
+    const choisi = Core.MODELES_CV.find(m => m.id === valeur);
+    if (choisi && liste.indexOf(choisi) < 0) liste = [choisi].concat(liste);
+    const avecProfil = cvBase || !profilVide();
+    const grille = h('div', { class: 'choix-modeles galerie' },
+      avecAuto ? (() => { const b = h('button', { type: 'button', class: 'vignette-modele' + (valeur === 'auto' ? ' actif' : ''), id: (prefixe || 'modele') + '-auto' }, h('div', { class: 'mini-page auto' }, h('span', null, '✨')), h('b', null, 'Automatique'), h('small', null, "L'IA choisit d'après tes consignes de style.")); b.onclick = () => choisir('auto'); return b; })() : null,
+      liste.slice(0, g.nb).map(m => {
+        const b = h('button', { type: 'button', class: 'vignette-modele' + (valeur === m.id ? ' actif' : ''), id: (prefixe || 'modele') + '-' + m.id, title: m.description },
+          apercuModele(m, avecProfil ? (cvBase || Core.cvComplet(D.profil)) : null),
+          h('b', null, m.nom), h('small', null, '●'.repeat(m.humeur) + '○'.repeat(5 - m.humeur) + ' ' + (m.humeur <= 2 ? 'sobre' : m.humeur >= 4 ? 'fun' : 'moderne')));
+        b.onclick = () => choisir(m.id);
+        return b;
+      }));
+    const majFiltre = (k, v) => { g[k] = v; g.nb = 24; rendre(); };
+    const humeurSel = h('input', { type: 'range', min: '0', max: '5', step: '1', id: (prefixe || 'modele') + '-humeur', 'aria-label': 'Du plus sobre au plus fun' });
+    humeurSel.value = String(g.humeur);
+    humeurSel.onchange = () => majFiltre('humeur', Number(humeurSel.value));
+    const recherche = h('input', { type: 'search', placeholder: 'Chercher un modèle…', id: (prefixe || 'modele') + '-recherche' });
+    recherche.value = g.recherche;
+    recherche.onchange = () => majFiltre('recherche', recherche.value.trim());
+    return h('div', { class: 'galerie-modeles' },
+      h('div', { class: 'filtres-galerie' },
+        h('div', { class: 'etiquettes' }, Core.CATEGORIES_CV.map(c => { const b = h('button', { type: 'button', class: 'etiquette cliquable' + (g.cat === c.id ? ' actif' : ''), id: (prefixe || 'modele') + '-cat-' + c.id }, c.nom); b.onclick = () => majFiltre('cat', c.id); return b; })),
+        h('div', { class: 'ligne' },
+          h('label', { class: 'champ curseur-humeur', for: (prefixe || 'modele') + '-humeur' }, h('span', null, 'Sobre ', h('b', null, g.humeur ? '●'.repeat(g.humeur) + ' (' + ['', 'très sobre', 'sobre', 'moderne', 'fun', 'très fun'][g.humeur] + ')' : 'tous'), ' Fun'), humeurSel),
+          recherche,
+          choix((prefixe || 'modele') + '-tri', [['galerie', 'Ordre de la galerie'], ['sobre', 'Du plus sobre au plus fun'], ['fun', 'Du plus fun au plus sobre']], g, 'tri', rendre))),
+      h('p', { class: 'petit' }, liste.length + ' modèle(s)' + (avecProfil ? ' — aperçus avec ton CV' : ' — aperçus avec un CV d’exemple') + '.'),
+      grille,
+      liste.length > g.nb ? h('div', { class: 'ligne' }, bouton('Afficher ' + Math.min(24, liste.length - g.nb) + ' modèles de plus', () => { g.nb += 24; rendre(); }, { id: (prefixe || 'modele') + '-plus' })) : null);
   }
   function carteModeleCV(cv, changer, c) {
-    const couleur = h('input', { type: 'color', id: 'cv-couleur' });
-    couleur.value = cv.couleur || D.reglages.couleur || '#1f4e79';
-    couleur.oninput = () => { cv.couleur = couleur.value; sauver(); changer(); };
-    return h('details', { class: 'carte', id: 'carte-modele-cv', open: !!etat.modeleOuvert },
-      h('summary', null, h('b', null, 'Modèle et couleur du CV'), ' ', h('span', { class: 'petit' }, '— ' + ((Core.MODELES_CV.find(m => m.id === (cv.modele || 'classique')) || {}).nom || 'Classique')), aide("Change la mise en page de ce CV en un clic, sans IA et sans rien perdre : le contenu reste le même. L'aperçu se met à jour tout de suite.")),
-      choixModeles(cv.modele || 'classique', (id) => { cv.modele = id; etat.modeleOuvert = true; sauver(true); rendre(); }, false, 'cv-modele'),
-      h('div', { class: 'ligne' }, h('label', { class: 'champ', for: 'cv-couleur' }, h('span', null, 'Couleur de ce CV'), couleur),
-        cv.couleur ? bouton('Couleur par défaut', () => { delete cv.couleur; sauver(true); rendre(); }, { classe: 'petit-btn' }) : null));
+    const nom = (Core.MODELES_CV.find(m => m.id === (cv.modele || 'classique')) || {}).nom || 'Classique';
+    const carteM = h('details', { class: 'carte', id: 'carte-modele-cv', open: !!etat.modeleOuvert },
+      h('summary', null, h('b', null, 'Modèle du CV (' + Core.MODELES_CV.length + ' au choix)'), ' ', h('span', { class: 'petit' }, '— ' + nom), aide("Change la mise en page de ce CV en un clic, sans IA et sans rien perdre : le contenu reste le même. Filtre par style, ou du plus sobre au plus fun. Ensuite, « Personnaliser » permet de tout régler toi-même.")),
+      choixModeles(cv.modele || 'classique', (id) => { cv.modele = id; cv.perso = {}; delete cv.couleur; delete cv.police; etat.modeleOuvert = true; sauver(true); rendre(); }, false, 'cv-modele', cv));
+    carteM.addEventListener('toggle', () => { etat.modeleOuvert = carteM.open; });
+    return carteM;
+  }
+  // Éditeur : police, couleur, taille, disposition, titres, compétences, décor, photo…
+  function carteEditeurCV(cv, changer) {
+    const M = Object.assign({}, Core.modeleCV(cv.modele || 'classique'), Core.persoValide(cv.perso));
+    cv.perso = cv.perso || {};
+    const regler = (k, v) => { cv.perso[k] = v; etat.editeurOuvert = true; sauver(true); rendre(); };
+    const sel = (id, label, cle, options, valeur, explication) => {
+      const el = h('select', { id: 'ed-' + id });
+      options.forEach(([v, t]) => el.appendChild(h('option', { value: v }, t)));
+      el.value = valeur;
+      el.onchange = () => regler(cle, el.value);
+      return h('label', { class: 'champ', for: 'ed-' + id }, etiquette(label, explication), el);
+    };
+    const couleurLibre = h('input', { type: 'color', id: 'ed-couleur' });
+    couleurLibre.value = cv.couleur || M.couleur || D.reglages.couleur || '#1f4e79';
+    couleurLibre.onchange = () => { cv.couleur = couleurLibre.value; etat.editeurOuvert = true; sauver(true); rendre(); };
+    const taille = h('input', { type: 'range', min: '0.95', max: '1.15', step: '0.05', id: 'ed-taille' });
+    taille.value = String(M.taille || 1);
+    taille.onchange = () => regler('taille', Number(taille.value));
+    const caseP = (cle, texte, explication) => { const o = { v: !!M[cle] }; return caseACocher(texte, o, 'v', () => regler(cle, o.v), explication, 'ed-' + cle); };
+    const carteEd = h('details', { class: 'carte', id: 'carte-editeur-cv', open: !!etat.editeurOuvert },
+      h('summary', null, h('b', null, '🎨 Personnaliser le CV'), aide("Règle toi-même la police, les couleurs, la taille du texte, la disposition, le style des titres, le décor… L'aperçu change tout de suite. « Revenir au modèle » efface tes réglages.")),
+      h('div', { class: 'petit-titre' }, 'Couleur'),
+      h('div', { class: 'ligne palette-cv' }, Core.PALETTES_CV.map(p => { const b = h('button', { type: 'button', class: 'pastille-encre' + ((cv.couleur || M.couleur) === p.id ? ' actif' : ''), title: p.nom, 'aria-label': p.nom, style: 'background:' + p.id, id: 'ed-couleur-' + p.id.slice(1) }); b.onclick = () => { cv.couleur = p.id; etat.editeurOuvert = true; sauver(true); rendre(); }; return b; }),
+        h('label', { class: 'case', for: 'ed-couleur' }, couleurLibre, ' Couleur libre')),
+      h('div', { class: 'grille' },
+        h('label', { class: 'champ', for: 'ed-police' }, etiquette('Police', "La police de tout le CV. Inter et Montserrat : modernes ; Lora et Georgia : classiques, à empattements ; Arial : sobre et très lisible."), (() => { const el = h('select', { id: 'ed-police' }); Core.POLICES_CV.forEach(p => el.appendChild(h('option', { value: p.id }, p.nom))); el.value = cv.police || M.police || 'inter'; el.onchange = () => { cv.police = el.value; etat.editeurOuvert = true; sauver(true); rendre(); }; return el; })()),
+        h('label', { class: 'champ', for: 'ed-taille' }, etiquette('Taille du texte', "Un peu plus petit ou plus grand. Le CV reste sur une page et le texte ne descend jamais sous une taille lisible."), taille),
+        sel('disposition', 'Disposition', 'disposition', [['gauche', 'Colonne colorée à gauche'], ['gauche-sombre', 'Colonne foncée à gauche'], ['bandeau', 'Bandeau en haut'], ['bandeau-degrade', 'Bandeau en dégradé'], ['colonne', 'Une seule colonne'], ['duo', 'Deux colonnes égales']], M.disposition),
+        sel('titres', 'Style des titres', 'titres', [['ligne', 'Soulignés'], ['simple', 'Simples'], ['fin', 'Fins'], ['barre', 'Barre à gauche'], ['espace', 'Espacés'], ['double', 'Double filet'], ['pastille', 'Pastilles'], ['souligne', 'Surlignés']], M.titres),
+        sel('competences', 'Compétences', 'competences', [['puces', 'Liste à puces'], ['etiquettes', 'Étiquettes'], ['ligne', 'Sur une ligne']], M.competences),
+        sel('motif', 'Décor', 'motif', [['', 'Aucun (sobre)'], ['cadre', 'Cadre fin'], ['degrade', 'Fond en dégradé'], ['diagonale', 'Bandes diagonales'], ['points', 'Pois'], ['formes', 'Grands cercles'], ['coins', 'Coins colorés'], ['vagues', 'Vagues'], ['confettis', 'Confettis']], M.motif || '', "Un décor discret ou fun en fond de page. Pour un poste très sérieux, choisis « Aucun »."),
+        sel('photo', 'Forme de la photo', 'photo', [['rond', 'Ronde'], ['carre', 'Carrée'], ['hexa', 'Hexagone']], M.photo || 'rond')),
+      h('div', { class: 'groupe-cases ligne-cases' },
+        caseP('formationDabord', 'Formation avant les expériences', "Utile pour un premier emploi ou une reconversion."),
+        caseP('dense', 'Plus serré (parcours long)'),
+        caseP('chrono', 'Frise chronologique'),
+        caseP('cartes', 'Rubriques en encadrés'),
+        caseP('centre', 'En-tête centré (une colonne)')),
+      h('div', { class: 'ligne' }, bouton('Revenir au modèle', () => { cv.perso = {}; delete cv.couleur; delete cv.police; sauver(true); rendre(); notifier('Réglages personnels effacés.', 'ok'); }, { id: 'ed-reinitialiser' })));
+    carteEd.addEventListener('toggle', () => { etat.editeurOuvert = carteEd.open; });
+    return carteEd;
   }
   // Refaire le CV avec une consigne (plus court, plus moderne, pour un autre poste…) en gardant la lettre.
   function carteRefaireCV(c) {
@@ -1140,6 +1217,7 @@
         r.suggestions.length ? h('div', { id: 'suggestions' }, h('div', { class: 'petit-titre' }, 'Suggestions (à ajouter seulement si c\'est vrai)'), h('ul', { class: 'suggestions' }, r.suggestions.map(s => h('li', null, s))), h('p', { class: 'petit' }, 'Pour ajouter une information, complète ', lien('ton profil', () => aller('profil')), ' puis régénère.')) : null));
     }
     panneau.appendChild(carteModeleCV(cv, changer, c));
+    panneau.appendChild(carteEditeurCV(cv, changer));
     panneau.appendChild(carteRefaireCV(c));
     panneau.appendChild(carte('En-tête', champ('Titre du CV', cv, 'titre', { id: 'cv-titre', apres: changer }), champ('Accroche', cv, 'accroche', { zone: true, rows: 4, large: true, id: 'cv-accroche', apres: changer })));
 

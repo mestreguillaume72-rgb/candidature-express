@@ -241,6 +241,98 @@
     return p;
   }
 
+  // Galerie de modèles de CV (créés pour l'application, libres de droits).
+  // disposition : gauche, gauche-sombre, bandeau, bandeau-degrade, colonne, duo.
+  var MODELES_CV = [
+    { id: 'classique', humeur: 2, nom: 'Classique', categories: ['classique'], description: 'Colonne colorée à gauche, expériences à droite. Sûr pour tous les postes.', disposition: 'gauche', titres: 'ligne', competences: 'puces', police: 'inter' },
+    { id: 'compact', humeur: 1, nom: 'Compact', categories: ['classique', 'long'], description: 'Serré et lisible : idéal quand le parcours est long.', disposition: 'gauche', titres: 'ligne', competences: 'puces', dense: true, police: 'inter' },
+    { id: 'moderne', humeur: 3, nom: 'Moderne', categories: ['moderne'], description: 'Grand bandeau de couleur en haut, compétences en étiquettes.', disposition: 'bandeau', titres: 'ligne', competences: 'etiquettes', police: 'inter' },
+    { id: 'pratique', humeur: 2, nom: 'Pratique (intérim, terrain)', categories: ['terrain'], description: 'Permis, habilitations, disponibilité et mobilité en tête.', disposition: 'bandeau', titres: 'ligne', competences: 'etiquettes', atouts: true, police: 'inter' },
+    { id: 'elegant', humeur: 2, nom: 'Élégant', categories: ['elegant'], description: 'Sobre et aéré, nom en capitales fines, une seule colonne.', disposition: 'colonne', centre: true, titres: 'fin', competences: 'ligne', police: 'georgia' },
+    { id: 'minimal', humeur: 1, nom: 'Minimaliste', categories: ['minimal'], description: 'Épuré : beaucoup de blanc, une touche de couleur.', disposition: 'colonne', titres: 'simple', competences: 'ligne', police: 'inter' },
+    { id: 'ats', humeur: 1, nom: 'Lisible par les robots (ATS)', categories: ['minimal', 'classique'], description: 'Sans photo ni colonnes : bien lu par les logiciels de tri des grandes entreprises et agences.', disposition: 'colonne', titres: 'ligne', competences: 'ligne', police: 'arial', sansPhoto: true, couleur: '#111827' },
+    { id: 'executive', humeur: 2, nom: 'Cadre', categories: ['cadre', 'elegant'], description: 'Colonne foncée pleine hauteur, titres à empattements.', disposition: 'gauche-sombre', titres: 'ligne', competences: 'puces', police: 'lora', couleur: '#1e293b' },
+    { id: 'creatif', humeur: 4, nom: 'Créatif', categories: ['creatif', 'moderne'], description: 'Colonne de couleur vive, titres en pastilles.', disposition: 'gauche-sombre', titres: 'pastille', competences: 'etiquettes', police: 'montserrat', couleur: '#7c3aed' },
+    { id: 'chrono', humeur: 3, nom: 'Chronologique', categories: ['moderne'], description: 'Frise chronologique : le parcours se lit d\'un coup d\'œil.', disposition: 'colonne', titres: 'barre', competences: 'etiquettes', chrono: true, police: 'montserrat', couleur: '#0e7490' },
+    { id: 'duo', humeur: 3, nom: 'Duo', categories: ['moderne'], description: 'En-tête partagé, deux colonnes égales.', disposition: 'duo', titres: 'barre', competences: 'etiquettes', police: 'inter', couleur: '#2563eb' },
+    { id: 'cartes', humeur: 3, nom: 'Cartes', categories: ['creatif', 'moderne'], description: 'Chaque rubrique dans un encadré doux.', disposition: 'colonne', titres: 'simple', competences: 'etiquettes', cartes: true, police: 'inter', couleur: '#059669' },
+    { id: 'etudiant', humeur: 4, nom: 'Premier emploi', categories: ['etudiant'], description: 'Formation en premier, idéal pour un étudiant ou une reconversion.', disposition: 'bandeau', titres: 'barre', competences: 'etiquettes', formationDabord: true, police: 'montserrat', couleur: '#db2777' },
+    { id: 'horizon', humeur: 4, nom: 'Horizon', categories: ['creatif'], description: 'Bandeau en dégradé et colonne claire à gauche.', disposition: 'bandeau-degrade', titres: 'ligne', competences: 'etiquettes', police: 'montserrat', couleur: '#e05d44' },
+    { id: 'nordique', humeur: 2, nom: 'Nordique', categories: ['minimal', 'moderne'], description: 'Colonne pâle sans bordure, titres espacés.', disposition: 'gauche', titres: 'espace', competences: 'etiquettes', clair: true, police: 'montserrat', couleur: '#334155' },
+    { id: 'prestige', humeur: 2, nom: 'Prestige', categories: ['elegant', 'cadre'], description: 'Centré, double filet, typographie classique.', disposition: 'colonne', centre: true, titres: 'double', competences: 'ligne', police: 'lora', couleur: '#9f1239' }
+  ];
+  // 84 modèles de plus, composés à partir des mêmes briques (disposition, titres, compétences,
+  // police, couleur, décor, photo), rangés du plus sobre (1) au plus fun (5).
+  (function () {
+    var NOMS = ['Aurore', 'Brise', 'Cèdre', 'Dune', 'Écume', 'Falaise', 'Galet', 'Havre', 'Iris', 'Jade', 'Kiosque', 'Lagune', 'Mistral', 'Nacre', 'Opale', 'Pivoine',
+      'Quartz', 'Rivage', 'Saphir', 'Tilleul', 'Ursa', 'Vanille', 'Wapiti', 'Xénon', 'Yuzu', 'Zénith', 'Ambre', 'Basalte', 'Cobalt', 'Délice', 'Étoile', 'Figue',
+      'Granit', 'Hibiscus', 'Indigo', 'Jasmin', 'Kumquat', 'Lilas', 'Myrtille', 'Néon', 'Olive', 'Papaye', 'Quetsche', 'Réglisse', 'Sésame', 'Tonic', 'Ultramarin', 'Velours',
+      'Wasabi', 'Yéti', 'Zéphyr', 'Agrume', 'Banquise', 'Cerise', 'Dahlia', 'Éclair', 'Flamant', 'Grenade', 'Hélium', 'Igloo', 'Jungle', 'Koala', 'Lagon', 'Mangue',
+      'Nuage', 'Orage', 'Pixel', 'Quasar', 'Rubis', 'Safran', 'Tango', 'Ukulélé', 'Volcan', 'Wifi', 'Yoyo', 'Zigzag', 'Arc-en-ciel', 'Bulle', 'Comète', 'Disco',
+      'Fusée', 'Galaxie', 'Hula', 'Kaléidoscope'];
+    var DISPOS = ['gauche', 'colonne', 'bandeau', 'duo', 'gauche-sombre', 'bandeau-degrade'];
+    var TITRES = ['ligne', 'simple', 'fin', 'barre', 'espace', 'double', 'pastille', 'souligne'];
+    var COMPS = ['puces', 'etiquettes', 'ligne'];
+    var POLICES = ['inter', 'lora', 'montserrat', 'georgia', 'arial'];
+    var COULEURS = ['#1f4e79', '#2563eb', '#0e7490', '#166534', '#059669', '#7c3aed', '#86198f', '#9f1239', '#db2777', '#e05d44', '#c2410c', '#a16207', '#334155', '#111827'];
+    var MOTIFS = ['', '', 'cadre', 'degrade', 'diagonale', 'points', 'formes', 'coins', 'vagues', 'confettis'];
+    var PHOTOS = ['rond', 'carre', 'rond', 'hexa'];
+    var VIFS = { '#db2777': 1, '#e05d44': 1, '#c2410c': 1, '#7c3aed': 1, '#86198f': 1, '#a16207': 1, '#059669': 1 };
+    var NOMS_DISPO = { gauche: 'colonne colorée à gauche', colonne: 'une seule colonne', bandeau: 'bandeau en haut', duo: 'deux colonnes égales', 'gauche-sombre': 'colonne foncée pleine hauteur', 'bandeau-degrade': 'bandeau en dégradé' };
+    var NOMS_TITRES = { ligne: 'titres soulignés', simple: 'titres simples', fin: 'titres fins', barre: 'titres à barre', espace: 'titres espacés', double: 'double filet', pastille: 'titres en pastilles', souligne: 'titres surlignés' };
+    var NOMS_MOTIFS = { cadre: 'cadre fin', degrade: 'fond en dégradé', diagonale: 'bandes diagonales', points: 'motif à pois', formes: 'grands cercles', coins: 'coins colorés', vagues: 'vagues', confettis: 'confettis' };
+    for (var i = 0; i < NOMS.length; i++) {
+      var dispo = DISPOS[i % DISPOS.length], titres = TITRES[(i * 3 + Math.floor(i / 6)) % TITRES.length], comp = COMPS[(i * 5 + 1) % COMPS.length];
+      var police = POLICES[(i * 7 + 2) % POLICES.length], couleur = COULEURS[(i * 11 + 3) % COULEURS.length], motif = MOTIFS[(i * 13 + Math.floor(i / 10)) % MOTIFS.length];
+      var photo = PHOTOS[(i * 3 + 1) % PHOTOS.length];
+      var fun = 1 + (motif ? (['cadre', 'degrade'].indexOf(motif) >= 0 ? 1 : 2) : 0) + (VIFS[couleur] ? 1 : 0) + (titres === 'pastille' || titres === 'souligne' ? 1 : 0) + (dispo === 'bandeau-degrade' || dispo === 'gauche-sombre' ? 1 : 0) - (police === 'arial' || police === 'georgia' ? 1 : 0);
+      var humeur = Math.max(1, Math.min(5, fun));
+      var cats = humeur >= 4 ? ['fun', 'creatif'] : humeur === 3 ? ['moderne'] : ['classique'];
+      if (humeur <= 2 && (dispo === 'colonne' || titres === 'fin' || titres === 'simple')) cats.push('minimal');
+      if (police === 'lora' || police === 'georgia' || titres === 'double') cats.push('elegant');
+      if (dispo === 'gauche-sombre' && humeur <= 3) cats.push('cadre');
+      var details = [NOMS_DISPO[dispo], NOMS_TITRES[titres], motif ? NOMS_MOTIFS[motif] : ''].filter(Boolean).join(', ');
+      MODELES_CV.push({ id: 'g' + (i + 1), nom: NOMS[i], humeur: humeur, categories: cats, description: details.charAt(0).toUpperCase() + details.slice(1) + '.', disposition: dispo, titres: titres, competences: comp, police: police, couleur: couleur, motif: motif, photo: photo, chrono: i % 9 === 4, cartes: i % 11 === 7 && dispo === 'colonne', dense: i % 7 === 3, centre: dispo === 'colonne' && i % 4 === 1, clair: dispo === 'gauche' && i % 3 === 0 });
+    }
+  })();
+  var CATEGORIES_CV = [
+    { id: 'tous', nom: 'Tous' }, { id: 'fun', nom: 'Fun' }, { id: 'classique', nom: 'Classiques' }, { id: 'moderne', nom: 'Modernes' }, { id: 'creatif', nom: 'Créatifs' },
+    { id: 'minimal', nom: 'Minimalistes' }, { id: 'elegant', nom: 'Élégants' }, { id: 'cadre', nom: 'Cadres' }, { id: 'terrain', nom: 'Intérim / terrain' },
+    { id: 'etudiant', nom: 'Premier emploi' }, { id: 'long', nom: 'Parcours long' }
+  ];
+  var PALETTES_CV = [
+    { id: '#1f4e79', nom: 'Bleu marine' }, { id: '#2563eb', nom: 'Bleu roi' }, { id: '#0e7490', nom: 'Turquoise' }, { id: '#166534', nom: 'Vert sapin' },
+    { id: '#059669', nom: 'Vert menthe' }, { id: '#7c3aed', nom: 'Violet' }, { id: '#86198f', nom: 'Prune' }, { id: '#9f1239', nom: 'Bordeaux' },
+    { id: '#db2777', nom: 'Rose' }, { id: '#e05d44', nom: 'Corail' }, { id: '#c2410c', nom: 'Orange' }, { id: '#a16207', nom: 'Moutarde' },
+    { id: '#334155', nom: 'Ardoise' }, { id: '#111827', nom: 'Noir' }
+  ];
+  var POLICES_CV = [
+    { id: 'inter', nom: 'Inter (moderne)', word: 'Calibri' }, { id: 'montserrat', nom: 'Montserrat (géométrique)', word: 'Century Gothic' },
+    { id: 'lora', nom: 'Lora (à empattements)', word: 'Georgia' }, { id: 'georgia', nom: 'Georgia (classique)', word: 'Georgia' },
+    { id: 'arial', nom: 'Arial (sobre)', word: 'Arial' }
+  ];
+  // Réglages personnels de l'éditeur de CV (chaque valeur est contrôlée).
+  var PERSO_CV = {
+    disposition: ['gauche', 'gauche-sombre', 'bandeau', 'bandeau-degrade', 'colonne', 'duo'],
+    titres: ['ligne', 'simple', 'fin', 'barre', 'espace', 'double', 'pastille', 'souligne'],
+    competences: ['puces', 'etiquettes', 'ligne'],
+    motif: ['', 'cadre', 'degrade', 'diagonale', 'points', 'formes', 'coins', 'vagues', 'confettis'],
+    photo: ['rond', 'carre', 'hexa']
+  };
+  function persoValide(p) {
+    p = p && typeof p === 'object' ? p : {};
+    var o = {};
+    Object.keys(PERSO_CV).forEach(function (k) { if (typeof p[k] === 'string' && PERSO_CV[k].indexOf(p[k]) >= 0) o[k] = p[k]; });
+    ['dense', 'formationDabord', 'centre', 'chrono', 'cartes', 'clair'].forEach(function (k) { if (typeof p[k] === 'boolean') o[k] = p[k]; });
+    var t = Number(p.taille);
+    if (t >= 0.95 && t <= 1.15) o.taille = Math.round(t * 100) / 100;
+    return o;
+  }
+  function modeleCV(id) { return MODELES_CV.filter(function (x) { return x.id === id; })[0] || MODELES_CV[0]; }
+  function policeValide(p) { return POLICES_CV.some(function (x) { return x.id === p; }) ? p : ''; }
+  function modeleValide(m) { return MODELES_CV.some(function (x) { return x.id === m; }) ? m : ''; }
+  function couleurValide(c) { return /^#[0-9a-f]{6}$/i.test(str(c)) ? str(c).toLowerCase() : ''; }
+
   // ---------- Schémas de réponse (sorties structurées) ----------
   function obj(props) {
     return { type: 'object', properties: props, required: Object.keys(props), additionalProperties: false };
@@ -281,7 +373,7 @@
     competencesManquantes: SL,
     suggestions: SL,
     contact: obj({ email: S, nom: S, telephone: S, commentPostuler: S, lienCandidature: S }),
-    style: obj({ modele: { type: 'string', enum: ['', 'classique', 'moderne', 'compact', 'elegant', 'pratique'] }, couleur: S })
+    style: obj({ modele: { type: 'string', enum: [''].concat(MODELES_CV.map(function (m) { return m.id; })) }, couleur: S })
   });
 
   var SCHEMA_LETTRE = obj({ objet: S, corps: S });
@@ -348,7 +440,7 @@
     consignes = str(consignes);
     return [
       'STYLE ET CONSIGNES DE LA PERSONNE (à respecter en priorité, sans jamais inventer) : ' + (consignes || 'aucune consigne particulière.'),
-      '- style.modele : le modèle de mise en page qui correspond le mieux à la demande, parmi "classique" (colonne colorée), "moderne" (bandeau de couleur), "compact" (parcours long, beaucoup d\'informations), "elegant" (sobre, aéré), "pratique" (intérim, métiers de terrain : permis, habilitations et disponibilité en avant) ; "" si la personne n\'a rien demandé sur le style.',
+      '- style.modele : le modèle de mise en page qui correspond le mieux à la demande, parmi : ' + MODELES_CV.map(function (m) { return '"' + m.id + '" (' + m.nom + ' : ' + m.description + ')'; }).join(' ; ') + ' ; "" si la personne n\'a rien demandé sur le style.',
       '- style.couleur : une couleur hexadécimale (ex. "#1f4e79") seulement si la personne parle de couleur, sinon "".',
       '- Si la personne demande un CV court, garde moins d\'expériences (les plus utiles) et des missions plus courtes.'
     ];
@@ -665,15 +757,6 @@
 
   // Assemble le CV à afficher : identité, dates, postes et employeurs viennent TOUJOURS du profil.
   // Modèles de mise en page du CV.
-  var MODELES_CV = [
-    { id: 'classique', nom: 'Classique', description: 'Colonne colorée à gauche (coordonnées, compétences), expériences à droite.' },
-    { id: 'moderne', nom: 'Moderne', description: 'Grand bandeau de couleur en haut, compétences en étiquettes.' },
-    { id: 'compact', nom: 'Compact', description: 'Serré et lisible : idéal quand le parcours est long.' },
-    { id: 'elegant', nom: 'Élégant', description: 'Sobre et aéré, titres fins, une seule colonne.' },
-    { id: 'pratique', nom: 'Pratique (intérim, terrain)', description: 'Permis, habilitations, disponibilité et mobilité en tête, bien visibles.' }
-  ];
-  function modeleValide(m) { return MODELES_CV.some(function (x) { return x.id === m; }) ? m : ''; }
-  function couleurValide(c) { return /^#[0-9a-f]{6}$/i.test(str(c)) ? str(c).toLowerCase() : ''; }
 
   function resolveCV(profil, cv) {
     cv = cv || cvComplet(profil);
@@ -685,6 +768,8 @@
       photo: profil.photo,
       modele: modeleValide(cv.modele) || 'classique',
       couleur: couleurValide(cv.couleur),
+      police: policeValide(cv.police),
+      perso: persoValide(cv.perso),
       titre: str(cv.titre),
       accroche: str(cv.accroche),
       experiences: arr(cv.experiences).filter(function (x) { return x && x.inclus !== false && E[x.id]; }).map(function (x) {
@@ -1009,7 +1094,7 @@
     relanceAFaire: relanceAFaire, marquerEnvoyee: marquerEnvoyee, nomStatut: nomStatut, toCSV: toCSV,
     contactsOffre: contactsOffre, fusionnerContact: fusionnerContact, CLIENTS_MAIL: CLIENTS_MAIL, normaliserMails: normaliserMails, clientConseille: clientConseille, messageMail: messageMail, lienComposition: lienComposition,
     POLICES_SIGNATURE: POLICES_SIGNATURE, normaliserSignature: normaliserSignature, signatureActive: signatureActive,
-    MODELES_CV: MODELES_CV, modeleValide: modeleValide, couleurValide: couleurValide,
+    MODELES_CV: MODELES_CV, CATEGORIES_CV: CATEGORIES_CV, PALETTES_CV: PALETTES_CV, POLICES_CV: POLICES_CV, modeleCV: modeleCV, policeValide: policeValide, persoValide: persoValide, PERSO_CV: PERSO_CV, modeleValide: modeleValide, couleurValide: couleurValide,
     estimerCout: estimerCout, SCHEMA_ASSISTANT: SCHEMA_ASSISTANT, contexteAssistant: contexteAssistant, buildPromptAssistant: buildPromptAssistant, decrireAction: decrireAction, appliquerActionAssistant: appliquerActionAssistant, developperAbreviations: developperAbreviations, buildCorrectionPrompt: buildCorrectionPrompt, comparerCorrections: comparerCorrections, appliquerCorrections: appliquerCorrections, SCHEMA_CORRECTION: SCHEMA_CORRECTION, referenceOffre: referenceOffre, objetLettre: objetLettre, nomFichier: nomFichier, extraireUrls: extraireUrls
   };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;

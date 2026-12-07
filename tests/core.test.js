@@ -348,7 +348,16 @@ test('CV sans annonce : demande à l’IA, modèles de CV, style', () => {
   assert.match(p, /Raisons de la personne.*proche de chez moi/);
   assert.match(p, /STYLE ET CONSIGNES DE LA PERSONNE.*CV court et moderne/);
   assert.match(p, /"style":\{"modele":"","couleur":""\}/);
-  assert.deepEqual(Core.SCHEMA_GENERATION.properties.style.properties.modele.enum, ['', 'classique', 'moderne', 'compact', 'elegant', 'pratique']);
+  assert.deepEqual(Core.SCHEMA_GENERATION.properties.style.properties.modele.enum, [''].concat(Core.MODELES_CV.map(m => m.id)));
+  assert.ok(Core.MODELES_CV.length >= 16, 'galerie de modèles');
+  assert.equal(new Set(Core.MODELES_CV.map(m => m.id)).size, Core.MODELES_CV.length, 'identifiants uniques');
+  for (const m of Core.MODELES_CV) {
+    assert.ok(m.nom && m.description && m.categories.length, m.id);
+    assert.ok(m.categories.every(c => Core.CATEGORIES_CV.some(x => x.id === c)), m.id + ' : catégories connues');
+    assert.ok(Core.policeValide(m.police), m.id + ' : police connue');
+    assert.match(p, new RegExp('"' + m.id + '"'), m.id + " : proposé à l'IA");
+  }
+  assert.ok(Core.PALETTES_CV.length >= 12 && Core.PALETTES_CV.every(x => Core.couleurValide(x.id)));
   // Résultat : pas de référence ni de contact inventés, objet « candidature spontanée », style de l'IA
   const ia = { offreLue: true, entreprise: '', poste: '', experiences: [{ id: 'e1', missions: ['Charger les camions'] }], lettre: { objet: '', corps: 'Madame Dupont,\n\nTexte.' }, contact: { email: 'invente@x.fr' }, reference: '123', style: { modele: 'moderne', couleur: '#AA3300' } };
   const r = Core.applyGeneration(profil, ia, Object.assign({ modele: 'auto' }, c));

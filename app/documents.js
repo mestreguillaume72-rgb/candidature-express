@@ -30,77 +30,105 @@
   function nomComplet(idt) { return [idt.prenom, idt.nom].filter(Boolean).join(' '); }
 
   // ---------- CV ----------
-  // CV A4 selon le modèle choisi (cv.modele) : classique, moderne, compact, elegant, pratique.
+  // CV A4 selon le modèle de la galerie (Core.MODELES_CV) : disposition, titres, compétences,
+  // police et couleur. cv.couleur / cv.police remplacent ceux du modèle s'ils sont choisis.
   function pageCV(cv, couleur) {
     var idt = cv.identite;
-    var modele = cv.modele || 'classique';
-    couleur = cv.couleur || couleur || '#1f4e79';
+    // Modèle de la galerie + réglages personnels de l'éditeur (cv.perso), qui priment.
+    var M = Object.assign({}, Core.modeleCV(cv.modele || 'classique'), Core.persoValide(cv.perso));
+    couleur = cv.couleur || M.couleur || couleur || '#1f4e79';
+    var police = cv.police || M.police || 'inter';
     var contact = [idt.telephone, idt.email, idt.ville || idt.adresse, idt.linkedin, idt.site].filter(Boolean);
     var infos = [idt.permis ? 'Permis ' + idt.permis.replace(/^permis\s*/i, '') : '', idt.mobilite, idt.disponibilite ? 'Disponibilité : ' + idt.disponibilite.replace(/^disponibilit[ée]\s*:?\s*/i, '') : ''].filter(Boolean);
     var parCat = function (c) { return cv.competences.filter(function (x) { return x.categorie === c; }); };
-    var puces = function (liste) { return h('ul', { class: 'cv-puces' }, liste.map(function (x) { return h('li', null, x.nom || x); })); };
-    var etiquettes = function (liste) { return h('div', { class: 'cv-etiquettes' }, liste.map(function (x) { return h('span', null, x.nom || x); })); };
-    var blocComp = function (titre, liste, enEtiquettes) {
-      return liste.length ? h('div', { class: 'cv-bloc' }, h('h3', null, titre), enEtiquettes ? etiquettes(liste) : puces(liste)) : null;
+    var noms = function (l) { return l.map(function (x) { return x.nom || x; }); };
+    var rendreListe = function (liste, style) {
+      if (style === 'etiquettes') return h('div', { class: 'cv-etiquettes' }, noms(liste).map(function (x) { return h('span', null, x); }));
+      if (style === 'ligne') return h('p', { class: 'cv-ligne-comp' }, noms(liste).join(' · '));
+      return h('ul', { class: 'cv-puces' }, noms(liste).map(function (x) { return h('li', null, x); }));
     };
-    var blocListe = function (titre, liste) { return liste.length ? h('div', { class: 'cv-bloc' }, h('h3', null, titre), h('ul', { class: 'cv-liste' }, liste.map(function (c) { return h('li', null, c); }))) : null; };
-    var langues = cv.langues.length ? h('div', { class: 'cv-bloc' }, h('h3', null, 'Langues'), h('ul', { class: 'cv-liste' }, cv.langues.map(function (l) { return h('li', null, h('b', null, l.langue), l.niveau ? ' – ' + l.niveau : ''); }))) : null;
+    var bloc = function (titre, contenu) { return contenu ? h('div', { class: 'cv-bloc' }, h('h3', null, titre), contenu) : null; };
+    var blocComp = function (titre, liste) { return liste.length ? bloc(titre, rendreListe(liste, M.competences)) : null; };
+    var blocListe = function (titre, liste) { return liste.length ? bloc(titre, h('ul', { class: 'cv-liste' }, liste.map(function (c) { return h('li', null, c); }))) : null; };
+    var langues = cv.langues.length ? bloc('Langues', h('ul', { class: 'cv-liste' }, cv.langues.map(function (l) { return h('li', null, h('b', null, l.langue), l.niveau ? ' – ' + l.niveau : ''); }))) : null;
     var interets = blocListe("Centres d'intérêt", cv.interets);
+    var photo = cv.photo && !M.sansPhoto ? h('img', { class: 'cv-photo', src: cv.photo, alt: '' }) : null;
     var entete = h('header', { class: 'cv-entete' }, h('h1', null, nomComplet(idt) || 'Prénom Nom'), cv.titre ? h('p', { class: 'cv-titre' }, cv.titre) : null);
     var accroche = cv.accroche ? h('p', { class: 'cv-accroche' }, cv.accroche) : null;
-    var sExp = cv.experiences.length ? h('section', null, h('h2', null, 'Expériences professionnelles'), cv.experiences.map(function (e) {
+    var section = function (titre, contenu) { return contenu && (!Array.isArray(contenu) || contenu.length) ? h('section', { class: 'cv-section' }, h('h2', null, h('span', null, titre)), contenu) : null; };
+    var sExp = cv.experiences.length ? section('Expériences professionnelles', cv.experiences.map(function (e) {
       return h('div', { class: 'cv-exp' },
         h('div', { class: 'cv-exp-tete' }, h('b', null, e.poste), h('span', { class: 'cv-date' }, e.periode)),
         h('div', { class: 'cv-sous' }, [e.entreprise, e.lieu].filter(Boolean).join(' · ')),
         e.missions.length ? h('ul', { class: 'cv-puces' }, e.missions.map(function (m) { return h('li', null, m); })) : null);
     })) : null;
-    var sForm = cv.formations.length ? h('section', null, h('h2', null, 'Formation'), cv.formations.map(function (f) {
+    var sForm = cv.formations.length ? section('Formation', cv.formations.map(function (f) {
       return h('div', { class: 'cv-exp' },
         h('div', { class: 'cv-exp-tete' }, h('b', null, f.diplome), h('span', { class: 'cv-date' }, f.periode)),
         h('div', { class: 'cv-sous' }, [f.etablissement, f.lieu].filter(Boolean).join(' · ')),
         f.details ? h('div', { class: 'cv-detail' }, f.details) : null);
     })) : null;
-    var sCert = cv.certifications.length ? h('section', null, h('h2', null, modele === 'pratique' ? 'Habilitations et certifications' : 'Certifications'), h('ul', { class: 'cv-puces' }, cv.certifications.map(function (c) {
+    var sCert = cv.certifications.length ? section(M.atouts ? 'Habilitations et certifications' : 'Certifications', h('ul', { class: 'cv-puces' }, cv.certifications.map(function (c) {
       return h('li', null, h('b', null, c.nom), [c.organisme, c.date].filter(Boolean).length ? ' – ' + [c.organisme, c.date].filter(Boolean).join(', ') : '');
     }))) : null;
-    var sProj = cv.projets.length ? h('section', null, h('h2', null, 'Projets et engagements'), cv.projets.map(function (p) {
+    var sProj = cv.projets.length ? section('Projets et engagements', cv.projets.map(function (p) {
       return h('div', { class: 'cv-exp' }, h('div', { class: 'cv-exp-tete' }, h('b', null, p.titre), h('span', { class: 'cv-date' }, p.date)), p.description ? h('div', { class: 'cv-detail' }, p.description) : null);
     })) : null;
-    var photo = cv.photo ? h('img', { class: 'cv-photo', src: cv.photo, alt: '' }) : null;
+    var parcours = M.formationDabord ? [sForm, sExp] : [sExp, sForm];
+    // Compétences en rubrique (une seule colonne) : une ligne par catégorie.
+    var sCompLigne = function () {
+      var lignes = [['Savoir-faire', parCat('technique')], ['Logiciels', parCat('logiciel')], ['Qualités', parCat('savoir-etre')]].filter(function (x) { return x[1].length; });
+      var lg = cv.langues.length ? h('p', { class: 'cv-ligne-comp' }, h('b', null, 'Langues : '), cv.langues.map(function (l) { return l.langue + (l.niveau ? ' (' + l.niveau + ')' : ''); }).join(' · ')) : null;
+      if (!lignes.length && !lg) return null;
+      return section('Compétences', [].concat(lignes.map(function (x) {
+        return M.competences === 'etiquettes' ? h('div', { class: 'cv-comp-groupe' }, h('b', null, x[0]), rendreListe(x[1], 'etiquettes')) : h('p', { class: 'cv-ligne-comp' }, h('b', null, x[0] + ' : '), noms(x[1]).join(' · '));
+      }), [lg]).filter(Boolean));
+    };
+    var cote = function () {
+      return h('aside', { class: 'cv-cote' },
+        M.disposition.indexOf('gauche') === 0 ? photo : null,
+        M.disposition.indexOf('gauche') === 0 ? bloc('Contact', h('ul', { class: 'cv-liste' }, contact.map(function (c) { return h('li', null, c); }))) : null,
+        M.disposition.indexOf('gauche') === 0 || M.disposition === 'bandeau-degrade' ? blocListe('Informations', M.atouts ? [] : infos) : null,
+        blocComp(M.disposition === 'bandeau' || M.disposition === 'duo' ? 'Compétences' : 'Compétences', parCat('technique')),
+        blocComp('Logiciels', parCat('logiciel')), blocComp('Qualités', parCat('savoir-etre')),
+        langues, M.disposition === 'duo' ? sCert : null, interets);
+    };
+    var atouts = M.atouts ? infos.concat(cv.certifications.map(function (c) { return c.nom; })) : [];
+    var bandeAtouts = atouts.length ? h('div', { class: 'cv-atouts' }, atouts.map(function (a) { return h('span', null, '✓ ' + a); })) : null;
     var contenu;
-    if (modele === 'moderne') {
+    if (M.disposition === 'bandeau' || M.disposition === 'bandeau-degrade') {
+      var lignesContact = M.disposition === 'bandeau-degrade' ? contact : (M.atouts ? contact : contact.concat(infos));
       contenu = h('div', { class: 'page-contenu cv' },
-        h('div', { class: 'cv-bandeau' }, photo, h('div', null, entete, h('div', { class: 'cv-contact-ligne' }, contact.concat(infos).join('  ·  ')))),
+        h('div', { class: 'cv-bandeau' }, photo, h('div', null, entete, h('div', { class: 'cv-contact-ligne' }, lignesContact.join('  ·  ')))),
+        bandeAtouts,
         h('div', { class: 'cv-corps' },
-          h('main', { class: 'cv-principal' }, accroche, sExp, sForm, sCert, sProj),
-          h('aside', { class: 'cv-cote' }, blocComp('Compétences', parCat('technique'), true), blocComp('Logiciels', parCat('logiciel'), true), blocComp('Qualités', parCat('savoir-etre'), true), langues, interets)));
-    } else if (modele === 'elegant') {
-      var ligneComp = function (titre, liste) { return liste.length ? h('p', { class: 'cv-ligne-comp' }, h('b', null, titre + ' : '), liste.map(function (x) { return x.nom; }).join(' · ')) : null; };
+          M.disposition === 'bandeau-degrade' ? cote() : null,
+          h('main', { class: 'cv-principal' }, accroche, parcours, M.atouts ? null : sCert, sProj),
+          M.disposition === 'bandeau' ? cote() : null));
+    } else if (M.disposition === 'colonne') {
       contenu = h('div', { class: 'page-contenu cv' },
-        h('div', { class: 'cv-tete-centre' }, entete, h('div', { class: 'cv-contact-ligne' }, contact.join('  |  ')), infos.length ? h('div', { class: 'cv-contact-ligne' }, infos.join('  |  ')) : null),
-        h('main', { class: 'cv-principal' }, accroche, sExp, sForm,
-          (parCat('technique').length || parCat('logiciel').length || parCat('savoir-etre').length || cv.langues.length) ? h('section', null, h('h2', null, 'Compétences'),
-            ligneComp('Savoir-faire', parCat('technique')), ligneComp('Logiciels', parCat('logiciel')), ligneComp('Qualités', parCat('savoir-etre')),
-            cv.langues.length ? h('p', { class: 'cv-ligne-comp' }, h('b', null, 'Langues : '), cv.langues.map(function (l) { return l.langue + (l.niveau ? ' (' + l.niveau + ')' : ''); }).join(' · ')) : null) : null,
-          sCert, sProj, cv.interets.length ? h('p', { class: 'cv-ligne-comp' }, h('b', null, "Centres d'intérêt : "), cv.interets.join(' · ')) : null));
-    } else if (modele === 'pratique') {
-      var atouts = infos.concat(cv.certifications.map(function (c) { return c.nom; }));
+        h('div', { class: 'cv-tete' }, photo, h('div', { class: 'cv-tete-texte' }, entete, h('div', { class: 'cv-contact-ligne' }, contact.join('  |  ')), infos.length ? h('div', { class: 'cv-contact-ligne' }, infos.join('  |  ')) : null)),
+        h('main', { class: 'cv-principal' }, accroche, parcours, sCompLigne(), sCert, sProj,
+          cv.interets.length ? h('p', { class: 'cv-ligne-comp cv-interets' }, h('b', null, "Centres d'intérêt : "), cv.interets.join(' · ')) : null));
+    } else if (M.disposition === 'duo') {
       contenu = h('div', { class: 'page-contenu cv' },
-        h('div', { class: 'cv-bandeau' }, photo, h('div', null, entete, h('div', { class: 'cv-contact-ligne' }, contact.join('  ·  ')))),
-        atouts.length ? h('div', { class: 'cv-atouts' }, atouts.map(function (a) { return h('span', null, '✓ ' + a); })) : null,
-        h('div', { class: 'cv-corps' },
-          h('main', { class: 'cv-principal' }, accroche, sExp, sForm, sProj),
-          h('aside', { class: 'cv-cote' }, blocComp('Savoir-faire', parCat('technique'), true), blocComp('Logiciels', parCat('logiciel'), true), blocComp('Qualités', parCat('savoir-etre'), true), langues, interets)));
+        h('div', { class: 'cv-tete-duo' }, h('div', { class: 'cv-tete-gauche' }, photo, entete), h('ul', { class: 'cv-liste cv-tete-contact' }, contact.concat(infos).map(function (c) { return h('li', null, c); }))),
+        accroche ? h('div', { class: 'cv-accroche-duo' }, accroche) : null,
+        h('div', { class: 'cv-corps-duo' }, h('main', { class: 'cv-principal' }, parcours, sProj), cote()));
     } else {
-      // classique et compact : colonne colorée à gauche
-      var cote = h('aside', { class: 'cv-cote' }, photo,
-        h('div', { class: 'cv-bloc' }, h('h3', null, 'Contact'), h('ul', { class: 'cv-liste' }, contact.map(function (c) { return h('li', null, c); }))),
-        blocListe('Informations', infos),
-        blocComp('Compétences', parCat('technique')), blocComp('Logiciels', parCat('logiciel')), blocComp('Qualités', parCat('savoir-etre')),
-        langues, interets);
-      contenu = h('div', { class: 'page-contenu cv' }, cote, h('main', { class: 'cv-principal' }, entete, accroche, sExp, sForm, sCert, sProj));
+      // gauche, gauche-sombre
+      contenu = h('div', { class: 'page-contenu cv' }, cote(), h('main', { class: 'cv-principal' }, entete, accroche, parcours, sCert, sProj));
     }
-    return h('div', { class: 'page modele-' + modele, style: '--couleur:' + couleur }, contenu);
+    var classes = ['page', 'modele-' + M.id, 'dispo-' + M.disposition, 'titres-' + (M.titres || 'ligne'), 'police-' + police];
+    if (M.dense) classes.push('dense');
+    if (M.chrono) classes.push('chrono');
+    if (M.cartes) classes.push('cartes');
+    if (M.centre) classes.push('centre');
+    if (M.clair) classes.push('clair');
+    if (M.motif) classes.push('motif-' + M.motif);
+    if (M.photo) classes.push('photo-' + M.photo);
+    var taille = Number(M.taille) || 1;
+    return h('div', { class: classes.join(' '), style: '--couleur:' + couleur + (taille !== 1 ? ';--taille:' + taille : '') }, contenu);
   }
 
   // ---------- Lettre ----------
@@ -131,6 +159,9 @@
     var echelles = [1, 0.96, 0.92, 0.88]; // en dessous de ~8,5 pt le texte devient difficile à lire
     for (var i = 0; i < echelles.length; i++) {
       page.style.setProperty('--s', echelles[i]);
+      // Jamais sous 8,5 pt (≈ 11,3 px), quelle que soit la police ou la taille choisie.
+      var px = parseFloat(getComputedStyle(page).fontSize) || 12;
+      if (i > 0 && px < 11.3) { page.style.setProperty('--s', echelles[i - 1]); break; }
       if (contenu.scrollHeight <= page.clientHeight + 1) { page.dataset.tient = 'oui'; return true; }
     }
     page.dataset.tient = 'non';
@@ -185,10 +216,13 @@
 
   async function wordCV(cv, couleur) {
     var D = root.docx;
+    var M = Core.modeleCV(cv.modele || 'classique');
+    couleur = cv.couleur || M.couleur || couleur;
+    var policeWord = (Core.POLICES_CV.filter(function (x) { return x.id === (cv.police || M.police); })[0] || { word: 'Calibri' }).word;
     if (!D) throw new Error('Le module Word est introuvable (dossier app/vendor).');
     var c = String(couleur || '#1f4e79').replace('#', '');
     var P = function (enfants, opts) { return new D.Paragraph(Object.assign({ children: enfants, spacing: { after: 40 } }, opts || {})); };
-    var T = function (t, o) { return new D.TextRun(Object.assign({ text: String(t || ''), size: 19, font: 'Calibri' }, o || {})); };
+    var T = function (t, o) { return new D.TextRun(Object.assign({ text: String(t || ''), size: 19, font: policeWord }, o || {})); };
     var titre = function (t) { return P([T(t.toUpperCase(), { bold: true, color: c, size: 21 })], { spacing: { before: 140, after: 60 }, border: { bottom: { color: c, style: D.BorderStyle.SINGLE, size: 6, space: 1 } } }); };
     var puce = function (t) { return P([T(t)], { bullet: { level: 0 }, spacing: { after: 20 } }); };
     var idt = cv.identite;

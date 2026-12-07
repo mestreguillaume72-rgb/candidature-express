@@ -438,6 +438,61 @@ const FAUX_LOGICIEL = () => {
     await page.click('.notif-action');
     assert.equal(await page.evaluate(() => CEApp.donnees().candidatures[0].resultat.cv.experiences.length), 2, '« Annuler » remet l’ancien CV');
     etape('« Refaire ce CV avec mes consignes » : CV refait, lettre gardée, Annuler possible');
+    // Les 100 modèles : affichage sans erreur, une page A4, texte lisible (≥ 8,5 pt)
+    const bilan = await page.evaluate(() => {
+      const D = CEApp.donnees(), res = [];
+      const zone = document.createElement('div'); zone.style.cssText = 'position:fixed;left:-3000px;top:0'; document.body.appendChild(zone);
+      for (const m of CECore.MODELES_CV) {
+        const cv = Object.assign(CECore.cvComplet(D.profil), { modele: m.id });
+        zone.textContent = '';
+        const p = CEDocs.pageCV(CECore.resolveCV(D.profil, cv), '#1f4e79');
+        zone.appendChild(p);
+        const tient = CEDocs.ajuster(p);
+        res.push({ id: m.id, tient, px: parseFloat(getComputedStyle(p).fontSize), classes: p.className });
+      }
+      zone.remove();
+      return res;
+    });
+    assert.equal(bilan.length, 100, '100 modèles');
+    assert.deepEqual(bilan.filter(b => !b.tient).map(b => b.id), [], 'tous tiennent sur une page');
+    assert.deepEqual(bilan.filter(b => b.px < 11.3).map(b => b.id + ' ' + b.px), [], 'texte jamais sous 8,5 pt');
+    assert.ok(bilan.some(b => /motif-confettis/.test(b.classes)) && bilan.some(b => /dispo-duo/.test(b.classes)) && bilan.some(b => /police-lora/.test(b.classes)));
+    etape('Les 100 modèles : affichés sans erreur, une page A4 chacun, texte toujours lisible');
+    // Galerie : filtres et curseur sobre → fun
+    if (!(await page.isVisible('#cv-modele-cat-fun'))) await page.click('#carte-modele-cv summary');
+    await page.click('#cv-modele-cat-fun');
+    const nbFun = await page.locator('#carte-modele-cv .vignette-modele').count();
+    assert.ok(nbFun >= 20, 'catégorie Fun : ' + nbFun);
+    await page.locator('#cv-modele-humeur').fill('1');
+    await page.locator('#cv-modele-humeur').dispatchEvent('change');
+    await page.click('#cv-modele-cat-tous');
+    assert.match(await page.textContent('#carte-modele-cv'), /\d+ modèle\(s\)/);
+    const vignettes = await page.locator('#carte-modele-cv .vignette-modele small').allTextContents();
+    assert.ok(vignettes.length && vignettes.every(t => /^●○○○○ sobre/.test(t) || /Pratique|Moderne/.test(t) === false), 'curseur « très sobre » : ' + vignettes.slice(0, 3).join(' | '));
+    await page.click('#carte-modele-cv .vignette-modele >> nth=1');
+    etape('Galerie : catégories (Fun…), curseur du plus sobre au plus fun, aperçus réels');
+    // Éditeur : police, couleur, décor, taille, revenir au modèle
+    await page.click('#carte-editeur-cv summary b');
+    await page.selectOption('#ed-police', 'lora');
+    await page.waitForSelector('#apercu .page.police-lora');
+    await page.click('#ed-couleur-e05d44');
+    await page.waitForFunction(() => { const p = document.querySelector('#apercu .page'); return p && /#e05d44/.test(p.getAttribute('style') || ''); });
+    await page.selectOption('#ed-motif', 'confettis');
+    await page.waitForSelector('#apercu .page.motif-confettis');
+    await page.selectOption('#ed-disposition', 'duo');
+    await page.waitForSelector('#apercu .page.dispo-duo');
+    await page.selectOption('#ed-titres', 'pastille');
+    await page.waitForSelector('#apercu .page.titres-pastille');
+    await page.check('#ed-formationDabord');
+    await page.waitForFunction(() => CEApp.donnees().candidatures[0].resultat.cv.perso.formationDabord === true);
+    const ordre = await page.evaluate(() => { const D = CEApp.donnees(); const cv = Object.assign({}, D.candidatures[0].resultat.cv, { formations: [] }); D.profil.formations = [{ id: 'f-test', diplome: 'CAP Logistique', etablissement: 'Lycée', debut: '2014', fin: '2016', details: '' }]; cv.formations = ['f-test']; const p = CEDocs.pageCV(CECore.resolveCV(D.profil, cv), '#1f4e79'); return [...p.querySelectorAll('.cv-principal h2')].map(x => x.textContent); });
+    assert.ok(ordre.indexOf('Formation') >= 0 && ordre.indexOf('Formation') < ordre.indexOf('Expériences professionnelles'), 'formation avant les expériences : ' + ordre.join(', '));
+    await page.waitForSelector('#indicateur-page.bon');
+    const perso = await page.evaluate(() => CEApp.donnees().candidatures[0].resultat.cv);
+    assert.equal(perso.police, 'lora'); assert.equal(perso.couleur, '#e05d44'); assert.equal(perso.perso.motif, 'confettis');
+    await page.click('#ed-reinitialiser');
+    await page.waitForFunction(() => !document.querySelector('#apercu .page.motif-confettis'));
+    etape('Éditeur : police, couleur, décor, disposition, titres, ordre des rubriques ; « Revenir au modèle »');
     await ctx.close();
   }
 

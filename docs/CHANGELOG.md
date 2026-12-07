@@ -5,9 +5,15 @@
   d'intérim ou un CV général (poste visé, contrat, entreprise ou agence, adresse, destinataire,
   secteur, ville, raisons), avec une lettre de candidature spontanée en option. L'en-tête de la
   lettre reprend le destinataire et l'adresse de l'entreprise.
-- 5 modèles de CV : Classique, Moderne (bandeau), Compact (parcours long), Élégant (sobre),
-  Pratique (permis, habilitations, disponibilité en avant). Choix dans le formulaire ou en un clic
-  dans l'onglet CV (sans IA), couleur par CV.
+- Galerie de 100 modèles de CV, créés pour l'application (libres de droits), du plus sobre au plus
+  fun : 6 dispositions, 8 styles de titres, 3 affichages des compétences, 5 polices (Inter, Montserrat,
+  Lora, Georgia, Arial), 14 couleurs, décors (cadre, dégradé, diagonales, pois, cercles, coins,
+  vagues, confettis), photo ronde, carrée ou hexagonale. Filtres par style (Fun, Classiques,
+  Modernes, Créatifs, Minimalistes, Élégants, Cadres, Intérim, Premier emploi, Parcours long),
+  curseur « sobre ↔ fun », recherche, aperçus réels avec ton CV. Modèle « Lisible par les robots (ATS) ».
+- Éditeur « Personnaliser » : police, couleur (palette ou libre), taille du texte, disposition,
+  titres, compétences, décor, forme de la photo, formation en premier, frise, encadrés, en-tête centré.
+- Les 100 modèles sont vérifiés : une page A4 et un texte jamais sous 8,5 pt.
 - Consignes de style en texte libre (« CV court et moderne, mets en avant mes CACES »), suivies par
   l'IA pour le contenu et, en « Automatique », pour le modèle.
 - « Refaire ce CV avec mes consignes » : CV refait sans toucher à la lettre, avec Annuler.
