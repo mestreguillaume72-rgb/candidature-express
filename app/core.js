@@ -5,7 +5,7 @@
 (function (root) {
   'use strict';
 
-  var VERSION = '1.5.0';
+  var VERSION = '1.6.0';
 
   var MODELES = [
     { id: 'claude-opus-5-5', nom: 'Claude Opus 5.5 (meilleure qualité)', entree: 4, sortie: 20 },
@@ -280,7 +280,8 @@
     motsCles: SL,
     competencesManquantes: SL,
     suggestions: SL,
-    contact: obj({ email: S, nom: S, telephone: S, commentPostuler: S, lienCandidature: S })
+    contact: obj({ email: S, nom: S, telephone: S, commentPostuler: S, lienCandidature: S }),
+    style: obj({ modele: { type: 'string', enum: ['', 'classique', 'moderne', 'compact', 'elegant', 'pratique'] }, couleur: S })
   });
 
   var SCHEMA_LETTRE = obj({ objet: S, corps: S });
@@ -330,11 +331,37 @@
     ].join('\n');
   }
 
+  // Candidature sans annonce (spontanée, intérim, CV général) : l'objectif remplace l'offre.
+  function texteObjectif(o) {
+    o = o || {};
+    return [
+      'Poste(s) visé(s) : ' + (str(o.poste) || 'non précisé (CV général)'),
+      str(o.contrat) ? 'Type de contrat : ' + str(o.contrat) : '',
+      str(o.secteur) ? 'Secteur / domaine : ' + str(o.secteur) : '',
+      str(o.entreprise) ? 'Entreprise ou agence visée : ' + str(o.entreprise) : 'Pas d\'entreprise précise (CV à envoyer à plusieurs employeurs ou agences).',
+      str(o.lieu) ? 'Lieu : ' + str(o.lieu) : '',
+      str(o.destinataire) ? 'Lettre adressée à : ' + str(o.destinataire) + ' (formule d\'appel avec ce nom, ex. « Madame Dupont, »)' : '',
+      str(o.motivation) ? 'Raisons de la personne (à utiliser dans la lettre, sans rien ajouter d\'inventé) : ' + str(o.motivation) : ''
+    ].filter(Boolean).join('\n');
+  }
+  function lignesStyle(consignes) {
+    consignes = str(consignes);
+    return [
+      'STYLE ET CONSIGNES DE LA PERSONNE (à respecter en priorité, sans jamais inventer) : ' + (consignes || 'aucune consigne particulière.'),
+      '- style.modele : le modèle de mise en page qui correspond le mieux à la demande, parmi "classique" (colonne colorée), "moderne" (bandeau de couleur), "compact" (parcours long, beaucoup d\'informations), "elegant" (sobre, aéré), "pratique" (intérim, métiers de terrain : permis, habilitations et disponibilité en avant) ; "" si la personne n\'a rien demandé sur le style.',
+      '- style.couleur : une couleur hexadécimale (ex. "#1f4e79") seulement si la personne parle de couleur, sinon "".',
+      '- Si la personne demande un CV court, garde moins d\'expériences (les plus utiles) et des missions plus courtes.'
+    ];
+  }
+
   function buildGenerationPrompt(profil, cand, options) {
     options = options || {};
     var mots = Number(options.longueurLettre) || 300;
+    var spontanee = cand.type === 'spontanee';
     var offre;
-    if (str(cand.texteOffre)) {
+    if (spontanee) {
+      offre = texteObjectif(cand.objectif);
+    } else if (str(cand.texteOffre)) {
       offre = 'Adresse de l\'offre : ' + (str(cand.url) || 'non fournie') + '\nTexte de l\'offre :\n"""\n' + String(cand.texteOffre).slice(0, 40000) + '\n"""';
     } else if (options.peutLireUrl) {
       var info = analyserUrl(cand.url);
@@ -346,7 +373,9 @@
       offre = "Adresse de l'offre : " + str(cand.url) + "\nOuvre cette adresse si tu le peux. Si tu ne peux pas lire l'offre, mets offreLue = false et explique pourquoi dans erreurOffre.";
     }
     return [
-      "Tu es un conseiller en recrutement français expérimenté. Tu adaptes le CV d'une personne à une offre d'emploi précise et tu rédiges sa lettre de motivation.",
+      spontanee
+        ? "Tu es un conseiller en recrutement français expérimenté. Il n'y a PAS d'annonce : la personne prépare une candidature spontanée, une inscription en agence d'intérim ou un CV général pour le ou les postes visés ci-dessous. Tu adaptes son CV à cet objectif (une page) et tu rédiges une lettre de candidature spontanée."
+        : "Tu es un conseiller en recrutement français expérimenté. Tu adaptes le CV d'une personne à une offre d'emploi précise et tu rédiges sa lettre de motivation.",
       '',
       'RÈGLE N°1 — HONNÊTETÉ ABSOLUE :',
       "- N'invente AUCUN fait : ni expérience, ni diplôme, ni compétence, ni outil, ni chiffre, ni date, ni employeur.",
@@ -368,7 +397,12 @@
       '- objet : "Réponse à l\'annonce n° [référence] de [site] concernant le poste de [intitulé]" si la référence est connue, sinon "Candidature au poste de [intitulé]".',
       str(options.pointsForts) ? '- La personne veut mettre en avant : ' + str(options.pointsForts) : '',
       '',
+      spontanee ? '- C\'est une lettre de CANDIDATURE SPONTANÉE : pas de référence d\'annonce. Si une entreprise ou agence est donnée, adresse-toi à elle ; sinon, écris une lettre valable pour plusieurs employeurs (sans nom d\'entreprise). Pour une agence d\'intérim, insiste sur la disponibilité, la mobilité, les habilitations et la polyvalence réelles du profil. objet : "Candidature spontanée — [poste visé]".' : '',
+      '',
+      lignesStyle(options.consignesStyle).join('\n'),
+      '',
       'AUTRES CHAMPS :',
+      spontanee ? '- entreprise, lieu : ceux de l\'objectif ("" si absent) ; poste : le poste visé ; reference : "" ; offreLue : true ; erreurOffre : "" ; contact : tous les champs "" ; motsCles : les compétences clés du poste visé que le CV met en avant ; competencesManquantes : les compétences souvent demandées pour ce poste et absentes du profil.' : '',
       '- entreprise, poste, lieu : tirés de l\'offre ("" si inconnu).',
       '- reference : le numéro ou la référence de l\'offre tel qu\'écrit dans l\'annonce (ex. "185QWXY", "Réf. 2024-123") ; "" si absent.',
       '- motsCles : jusqu\'à 10 mots-clés importants de l\'offre que le CV adapté reprend vraiment.',
@@ -378,12 +412,12 @@
       '- contact : ce que l\'annonce dit pour postuler, recopié EXACTEMENT (jamais inventé, "" si absent) : email = adresse e-mail où envoyer la candidature ; nom = nom du ou de la recruteur(se) ; telephone ; commentPostuler = la consigne de l\'annonce en une phrase (ex. « Envoyer CV et lettre à … avant le 15 décembre ») ; lienCandidature = adresse du formulaire de candidature si elle est indiquée.',
       '',
       'Réponds UNIQUEMENT avec un objet JSON de cette forme :',
-      '{"offreLue":true,"erreurOffre":"","entreprise":"","poste":"","lieu":"","titreCV":"","accroche":"","experiences":[{"id":"","missions":[""]}],"formations":["id"],"competences":["id"],"langues":["id"],"certifications":["id"],"projets":["id"],"interets":[""],"lettre":{"objet":"","corps":""},"motsCles":[""],"competencesManquantes":[""],"suggestions":[""],"contact":{"email":"","nom":"","telephone":"","commentPostuler":"","lienCandidature":""}}',
+      '{"offreLue":true,"erreurOffre":"","entreprise":"","poste":"","lieu":"","titreCV":"","accroche":"","experiences":[{"id":"","missions":[""]}],"formations":["id"],"competences":["id"],"langues":["id"],"certifications":["id"],"projets":["id"],"interets":[""],"lettre":{"objet":"","corps":""},"motsCles":[""],"competencesManquantes":[""],"suggestions":[""],"contact":{"email":"","nom":"","telephone":"","commentPostuler":"","lienCandidature":""},"style":{"modele":"","couleur":""}}',
       '',
       'PROFIL COMPLET DE LA PERSONNE (JSON) :',
       JSON.stringify(profilPourPrompt(profil)),
       '',
-      'OFFRE D\'EMPLOI :',
+      spontanee ? 'OBJECTIF (SANS ANNONCE) :' : 'OFFRE D\'EMPLOI :',
       offre
     ].filter(function (l) { return l !== ''; }).join('\n');
   }
@@ -396,7 +430,7 @@
       str(l.corps) ? 'Tu améliores une lettre de motivation en français selon la consigne de la personne.' : "Tu rédiges une lettre de motivation en français pour cette offre, à partir du profil de la personne : 3 ou 4 paragraphes (pourquoi cette entreprise et ce poste, ce que la personne apporte avec des exemples tirés de son profil, motivation, conclusion avec proposition d'entretien), ton " + (str(options.ton) || 'professionnel') + ".",
       "RÈGLES : n'invente aucun fait (expérience, chiffre, diplôme, outil). Garde environ " + (Number(options.longueurLettre) || 300) + " mots sauf si la consigne demande autre chose. Le corps commence par la formule d'appel et finit par la formule de politesse, paragraphes séparés par une ligne vide, sans en-tête ni signature.",
       'CONSIGNE : ' + (str(consigne) || 'Améliore le style et la précision.'),
-      'POSTE : ' + str(r.poste || cand.poste) + ' chez ' + str(r.entreprise || cand.entreprise),
+      cand.type === 'spontanee' ? "C'EST UNE CANDIDATURE SPONTANÉE (pas d'annonce).\n" + texteObjectif(cand.objectif) : 'POSTE : ' + str(r.poste || cand.poste) + ' chez ' + str(r.entreprise || cand.entreprise),
       'PROFIL (JSON) : ' + JSON.stringify(profilPourPrompt(profil)),
       cand.texteOffre ? 'OFFRE :\n"""\n' + String(cand.texteOffre).slice(0, 20000) + '\n"""' : '',
       str(l.corps) ? 'LETTRE ACTUELLE :\nObjet : ' + str(l.objet) + '\n' + str(l.corps) : 'OBJET : "Candidature au poste de …" (+ référence de l\'offre si elle existe).',
@@ -488,6 +522,19 @@
       suggestions: strList(ia.suggestions).slice(0, 6),
       genereLe: todayISO()
     };
+    // Mise en page : le modèle choisi par la personne prime ; sinon celui que l'IA déduit de la consigne.
+    var style = ia.style || {};
+    res.cv.modele = (cand.modele && cand.modele !== 'auto' ? modeleValide(cand.modele) : '') || modeleValide(style.modele) || '';
+    res.cv.couleur = couleurValide(cand.couleur) || couleurValide(style.couleur) || '';
+    if (cand.type === 'spontanee') {
+      res.contact = fusionnerContact({}, '');
+      res.reference = ''; res.nomSite = '';
+      if (!res.poste) res.poste = str(cand.objectif && cand.objectif.poste);
+      if (!res.entreprise) res.entreprise = str(cand.objectif && cand.objectif.entreprise);
+      if (!res.lettre.objet) res.lettre.objet = 'Candidature spontanée — ' + (res.poste || 'poste');
+      res.spontanee = true;
+      return res;
+    }
     res.contact = fusionnerContact(ia.contact, cand.texteOffre);
     var refUrl = referenceOffre(cand.url, cand.texteOffre);
     res.reference = str(ia.reference) || refUrl.reference;
@@ -617,6 +664,17 @@
   }
 
   // Assemble le CV à afficher : identité, dates, postes et employeurs viennent TOUJOURS du profil.
+  // Modèles de mise en page du CV.
+  var MODELES_CV = [
+    { id: 'classique', nom: 'Classique', description: 'Colonne colorée à gauche (coordonnées, compétences), expériences à droite.' },
+    { id: 'moderne', nom: 'Moderne', description: 'Grand bandeau de couleur en haut, compétences en étiquettes.' },
+    { id: 'compact', nom: 'Compact', description: 'Serré et lisible : idéal quand le parcours est long.' },
+    { id: 'elegant', nom: 'Élégant', description: 'Sobre et aéré, titres fins, une seule colonne.' },
+    { id: 'pratique', nom: 'Pratique (intérim, terrain)', description: 'Permis, habilitations, disponibilité et mobilité en tête, bien visibles.' }
+  ];
+  function modeleValide(m) { return MODELES_CV.some(function (x) { return x.id === m; }) ? m : ''; }
+  function couleurValide(c) { return /^#[0-9a-f]{6}$/i.test(str(c)) ? str(c).toLowerCase() : ''; }
+
   function resolveCV(profil, cv) {
     cv = cv || cvComplet(profil);
     var parId = function (liste) { var m = {}; liste.forEach(function (x) { m[x.id] = x; }); return m; };
@@ -625,6 +683,8 @@
     return {
       identite: profil.identite,
       photo: profil.photo,
+      modele: modeleValide(cv.modele) || 'classique',
+      couleur: couleurValide(cv.couleur),
       titre: str(cv.titre),
       accroche: str(cv.accroche),
       experiences: arr(cv.experiences).filter(function (x) { return x && x.inclus !== false && E[x.id]; }).map(function (x) {
@@ -949,6 +1009,7 @@
     relanceAFaire: relanceAFaire, marquerEnvoyee: marquerEnvoyee, nomStatut: nomStatut, toCSV: toCSV,
     contactsOffre: contactsOffre, fusionnerContact: fusionnerContact, CLIENTS_MAIL: CLIENTS_MAIL, normaliserMails: normaliserMails, clientConseille: clientConseille, messageMail: messageMail, lienComposition: lienComposition,
     POLICES_SIGNATURE: POLICES_SIGNATURE, normaliserSignature: normaliserSignature, signatureActive: signatureActive,
+    MODELES_CV: MODELES_CV, modeleValide: modeleValide, couleurValide: couleurValide,
     estimerCout: estimerCout, SCHEMA_ASSISTANT: SCHEMA_ASSISTANT, contexteAssistant: contexteAssistant, buildPromptAssistant: buildPromptAssistant, decrireAction: decrireAction, appliquerActionAssistant: appliquerActionAssistant, developperAbreviations: developperAbreviations, buildCorrectionPrompt: buildCorrectionPrompt, comparerCorrections: comparerCorrections, appliquerCorrections: appliquerCorrections, SCHEMA_CORRECTION: SCHEMA_CORRECTION, referenceOffre: referenceOffre, objetLettre: objetLettre, nomFichier: nomFichier, extraireUrls: extraireUrls
   };
   if (typeof module !== 'undefined' && module.exports) module.exports = api;

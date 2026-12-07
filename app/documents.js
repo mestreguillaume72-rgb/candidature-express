@@ -30,49 +30,77 @@
   function nomComplet(idt) { return [idt.prenom, idt.nom].filter(Boolean).join(' '); }
 
   // ---------- CV ----------
+  // CV A4 selon le modèle choisi (cv.modele) : classique, moderne, compact, elegant, pratique.
   function pageCV(cv, couleur) {
     var idt = cv.identite;
+    var modele = cv.modele || 'classique';
+    couleur = cv.couleur || couleur || '#1f4e79';
     var contact = [idt.telephone, idt.email, idt.ville || idt.adresse, idt.linkedin, idt.site].filter(Boolean);
-    var infos = [idt.permis ? 'Permis ' + idt.permis.replace(/^permis\s*/i, '') : '', idt.mobilite, idt.disponibilite].filter(Boolean);
+    var infos = [idt.permis ? 'Permis ' + idt.permis.replace(/^permis\s*/i, '') : '', idt.mobilite, idt.disponibilite ? 'Disponibilité : ' + idt.disponibilite.replace(/^disponibilit[ée]\s*:?\s*/i, '') : ''].filter(Boolean);
     var parCat = function (c) { return cv.competences.filter(function (x) { return x.categorie === c; }); };
-    var blocComp = function (titre, liste) {
-      return liste.length ? h('div', { class: 'cv-bloc' }, h('h3', null, titre), h('ul', { class: 'cv-puces' }, liste.map(function (x) { return h('li', null, x.nom); }))) : null;
+    var puces = function (liste) { return h('ul', { class: 'cv-puces' }, liste.map(function (x) { return h('li', null, x.nom || x); })); };
+    var etiquettes = function (liste) { return h('div', { class: 'cv-etiquettes' }, liste.map(function (x) { return h('span', null, x.nom || x); })); };
+    var blocComp = function (titre, liste, enEtiquettes) {
+      return liste.length ? h('div', { class: 'cv-bloc' }, h('h3', null, titre), enEtiquettes ? etiquettes(liste) : puces(liste)) : null;
     };
-    var cote = h('aside', { class: 'cv-cote' },
-      cv.photo ? h('img', { class: 'cv-photo', src: cv.photo, alt: '' }) : null,
-      h('div', { class: 'cv-bloc' }, h('h3', null, 'Contact'), h('ul', { class: 'cv-liste' }, contact.map(function (c) { return h('li', null, c); }))),
-      infos.length ? h('div', { class: 'cv-bloc' }, h('h3', null, 'Informations'), h('ul', { class: 'cv-liste' }, infos.map(function (c) { return h('li', null, c); }))) : null,
-      blocComp('Compétences', parCat('technique')),
-      blocComp('Logiciels', parCat('logiciel')),
-      blocComp('Qualités', parCat('savoir-etre')),
-      cv.langues.length ? h('div', { class: 'cv-bloc' }, h('h3', null, 'Langues'), h('ul', { class: 'cv-liste' }, cv.langues.map(function (l) { return h('li', null, h('b', null, l.langue), l.niveau ? ' – ' + l.niveau : ''); }))) : null,
-      cv.interets.length ? h('div', { class: 'cv-bloc' }, h('h3', null, "Centres d'intérêt"), h('ul', { class: 'cv-liste' }, cv.interets.map(function (c) { return h('li', null, c); }))) : null
-    );
-    var principal = h('main', { class: 'cv-principal' },
-      h('header', { class: 'cv-entete' }, h('h1', null, nomComplet(idt) || 'Prénom Nom'), cv.titre ? h('p', { class: 'cv-titre' }, cv.titre) : null),
-      cv.accroche ? h('p', { class: 'cv-accroche' }, cv.accroche) : null,
-      cv.experiences.length ? h('section', null, h('h2', null, 'Expériences professionnelles'), cv.experiences.map(function (e) {
-        return h('div', { class: 'cv-exp' },
-          h('div', { class: 'cv-exp-tete' }, h('b', null, e.poste), h('span', { class: 'cv-date' }, e.periode)),
-          h('div', { class: 'cv-sous' }, [e.entreprise, e.lieu].filter(Boolean).join(' · ')),
-          e.missions.length ? h('ul', { class: 'cv-puces' }, e.missions.map(function (m) { return h('li', null, m); })) : null);
-      })) : null,
-      cv.formations.length ? h('section', null, h('h2', null, 'Formation'), cv.formations.map(function (f) {
-        return h('div', { class: 'cv-exp' },
-          h('div', { class: 'cv-exp-tete' }, h('b', null, f.diplome), h('span', { class: 'cv-date' }, f.periode)),
-          h('div', { class: 'cv-sous' }, [f.etablissement, f.lieu].filter(Boolean).join(' · ')),
-          f.details ? h('div', { class: 'cv-detail' }, f.details) : null);
-      })) : null,
-      cv.certifications.length ? h('section', null, h('h2', null, 'Certifications'), h('ul', { class: 'cv-puces' }, cv.certifications.map(function (c) {
-        return h('li', null, h('b', null, c.nom), [c.organisme, c.date].filter(Boolean).length ? ' – ' + [c.organisme, c.date].filter(Boolean).join(', ') : '');
-      }))) : null,
-      cv.projets.length ? h('section', null, h('h2', null, 'Projets et engagements'), cv.projets.map(function (p) {
-        return h('div', { class: 'cv-exp' }, h('div', { class: 'cv-exp-tete' }, h('b', null, p.titre), h('span', { class: 'cv-date' }, p.date)), p.description ? h('div', { class: 'cv-detail' }, p.description) : null);
-      })) : null
-    );
-    var contenu = h('div', { class: 'page-contenu cv' }, cote, principal);
-    var page = h('div', { class: 'page', style: '--couleur:' + (couleur || '#1f4e79') }, contenu);
-    return page;
+    var blocListe = function (titre, liste) { return liste.length ? h('div', { class: 'cv-bloc' }, h('h3', null, titre), h('ul', { class: 'cv-liste' }, liste.map(function (c) { return h('li', null, c); }))) : null; };
+    var langues = cv.langues.length ? h('div', { class: 'cv-bloc' }, h('h3', null, 'Langues'), h('ul', { class: 'cv-liste' }, cv.langues.map(function (l) { return h('li', null, h('b', null, l.langue), l.niveau ? ' – ' + l.niveau : ''); }))) : null;
+    var interets = blocListe("Centres d'intérêt", cv.interets);
+    var entete = h('header', { class: 'cv-entete' }, h('h1', null, nomComplet(idt) || 'Prénom Nom'), cv.titre ? h('p', { class: 'cv-titre' }, cv.titre) : null);
+    var accroche = cv.accroche ? h('p', { class: 'cv-accroche' }, cv.accroche) : null;
+    var sExp = cv.experiences.length ? h('section', null, h('h2', null, 'Expériences professionnelles'), cv.experiences.map(function (e) {
+      return h('div', { class: 'cv-exp' },
+        h('div', { class: 'cv-exp-tete' }, h('b', null, e.poste), h('span', { class: 'cv-date' }, e.periode)),
+        h('div', { class: 'cv-sous' }, [e.entreprise, e.lieu].filter(Boolean).join(' · ')),
+        e.missions.length ? h('ul', { class: 'cv-puces' }, e.missions.map(function (m) { return h('li', null, m); })) : null);
+    })) : null;
+    var sForm = cv.formations.length ? h('section', null, h('h2', null, 'Formation'), cv.formations.map(function (f) {
+      return h('div', { class: 'cv-exp' },
+        h('div', { class: 'cv-exp-tete' }, h('b', null, f.diplome), h('span', { class: 'cv-date' }, f.periode)),
+        h('div', { class: 'cv-sous' }, [f.etablissement, f.lieu].filter(Boolean).join(' · ')),
+        f.details ? h('div', { class: 'cv-detail' }, f.details) : null);
+    })) : null;
+    var sCert = cv.certifications.length ? h('section', null, h('h2', null, modele === 'pratique' ? 'Habilitations et certifications' : 'Certifications'), h('ul', { class: 'cv-puces' }, cv.certifications.map(function (c) {
+      return h('li', null, h('b', null, c.nom), [c.organisme, c.date].filter(Boolean).length ? ' – ' + [c.organisme, c.date].filter(Boolean).join(', ') : '');
+    }))) : null;
+    var sProj = cv.projets.length ? h('section', null, h('h2', null, 'Projets et engagements'), cv.projets.map(function (p) {
+      return h('div', { class: 'cv-exp' }, h('div', { class: 'cv-exp-tete' }, h('b', null, p.titre), h('span', { class: 'cv-date' }, p.date)), p.description ? h('div', { class: 'cv-detail' }, p.description) : null);
+    })) : null;
+    var photo = cv.photo ? h('img', { class: 'cv-photo', src: cv.photo, alt: '' }) : null;
+    var contenu;
+    if (modele === 'moderne') {
+      contenu = h('div', { class: 'page-contenu cv' },
+        h('div', { class: 'cv-bandeau' }, photo, h('div', null, entete, h('div', { class: 'cv-contact-ligne' }, contact.concat(infos).join('  ·  ')))),
+        h('div', { class: 'cv-corps' },
+          h('main', { class: 'cv-principal' }, accroche, sExp, sForm, sCert, sProj),
+          h('aside', { class: 'cv-cote' }, blocComp('Compétences', parCat('technique'), true), blocComp('Logiciels', parCat('logiciel'), true), blocComp('Qualités', parCat('savoir-etre'), true), langues, interets)));
+    } else if (modele === 'elegant') {
+      var ligneComp = function (titre, liste) { return liste.length ? h('p', { class: 'cv-ligne-comp' }, h('b', null, titre + ' : '), liste.map(function (x) { return x.nom; }).join(' · ')) : null; };
+      contenu = h('div', { class: 'page-contenu cv' },
+        h('div', { class: 'cv-tete-centre' }, entete, h('div', { class: 'cv-contact-ligne' }, contact.join('  |  ')), infos.length ? h('div', { class: 'cv-contact-ligne' }, infos.join('  |  ')) : null),
+        h('main', { class: 'cv-principal' }, accroche, sExp, sForm,
+          (parCat('technique').length || parCat('logiciel').length || parCat('savoir-etre').length || cv.langues.length) ? h('section', null, h('h2', null, 'Compétences'),
+            ligneComp('Savoir-faire', parCat('technique')), ligneComp('Logiciels', parCat('logiciel')), ligneComp('Qualités', parCat('savoir-etre')),
+            cv.langues.length ? h('p', { class: 'cv-ligne-comp' }, h('b', null, 'Langues : '), cv.langues.map(function (l) { return l.langue + (l.niveau ? ' (' + l.niveau + ')' : ''); }).join(' · ')) : null) : null,
+          sCert, sProj, cv.interets.length ? h('p', { class: 'cv-ligne-comp' }, h('b', null, "Centres d'intérêt : "), cv.interets.join(' · ')) : null));
+    } else if (modele === 'pratique') {
+      var atouts = infos.concat(cv.certifications.map(function (c) { return c.nom; }));
+      contenu = h('div', { class: 'page-contenu cv' },
+        h('div', { class: 'cv-bandeau' }, photo, h('div', null, entete, h('div', { class: 'cv-contact-ligne' }, contact.join('  ·  ')))),
+        atouts.length ? h('div', { class: 'cv-atouts' }, atouts.map(function (a) { return h('span', null, '✓ ' + a); })) : null,
+        h('div', { class: 'cv-corps' },
+          h('main', { class: 'cv-principal' }, accroche, sExp, sForm, sProj),
+          h('aside', { class: 'cv-cote' }, blocComp('Savoir-faire', parCat('technique'), true), blocComp('Logiciels', parCat('logiciel'), true), blocComp('Qualités', parCat('savoir-etre'), true), langues, interets)));
+    } else {
+      // classique et compact : colonne colorée à gauche
+      var cote = h('aside', { class: 'cv-cote' }, photo,
+        h('div', { class: 'cv-bloc' }, h('h3', null, 'Contact'), h('ul', { class: 'cv-liste' }, contact.map(function (c) { return h('li', null, c); }))),
+        blocListe('Informations', infos),
+        blocComp('Compétences', parCat('technique')), blocComp('Logiciels', parCat('logiciel')), blocComp('Qualités', parCat('savoir-etre')),
+        langues, interets);
+      contenu = h('div', { class: 'page-contenu cv' }, cote, h('main', { class: 'cv-principal' }, entete, accroche, sExp, sForm, sCert, sProj));
+    }
+    return h('div', { class: 'page modele-' + modele, style: '--couleur:' + couleur }, contenu);
   }
 
   // ---------- Lettre ----------
@@ -82,10 +110,13 @@
     var l = r.lettre || {};
     var paragraphes = String(l.corps || '').split(/\n\s*\n/).map(function (p) { return p.trim(); }).filter(Boolean);
     var ville = idt.ville || '';
+    var o = cand.objectif || {}; // candidature spontanée : destinataire et adresse de l'entreprise
     var date = Core.dateLongue(cand.dateLettre || Core.todayISO());
     var contenu = h('div', { class: 'page-contenu lettre' },
       h('div', { class: 'l-exp' }, h('b', null, nomComplet(idt)), [idt.adresse, idt.ville !== idt.adresse ? idt.ville : '', idt.telephone, idt.email].filter(Boolean).map(function (x) { return h('div', null, x); })),
-      h('div', { class: 'l-dest' }, h('b', null, r.entreprise || cand.entreprise || ''), (r.lieu || cand.lieu) ? h('div', null, r.lieu || cand.lieu) : null),
+      h('div', { class: 'l-dest' }, h('b', null, r.entreprise || cand.entreprise || ''),
+        o.destinataire ? h('div', null, "À l'attention de " + o.destinataire) : null,
+        o.adresse ? h('div', null, o.adresse) : (r.lieu || cand.lieu) ? h('div', null, r.lieu || cand.lieu) : null),
       h('div', { class: 'l-date' }, (ville ? 'À ' + ville + ', le ' : 'Le ') + date),
       l.objet ? h('div', { class: 'l-objet' }, h('b', null, 'Objet : '), l.objet.replace(/^objet\s*:\s*/i, '')) : null,
       h('div', { class: 'l-corps' }, paragraphes.map(function (p) { return h('p', null, p); })),
@@ -229,7 +260,10 @@
     var enfants = [P([T(nomComplet(idt), { bold: true })])];
     [idt.adresse, idt.ville !== idt.adresse ? idt.ville : '', idt.telephone, idt.email].filter(Boolean).forEach(function (x) { enfants.push(P([T(x)])); });
     enfants.push(P([T(r.entreprise || cand.entreprise || '', { bold: true })], { alignment: D.AlignmentType.RIGHT, spacing: { before: 300 } }));
-    if (r.lieu || cand.lieu) enfants.push(P([T(r.lieu || cand.lieu)], { alignment: D.AlignmentType.RIGHT }));
+    var o = cand.objectif || {};
+    if (o.destinataire) enfants.push(P([T("À l'attention de " + o.destinataire)], { alignment: D.AlignmentType.RIGHT }));
+    if (o.adresse) enfants.push(P([T(o.adresse)], { alignment: D.AlignmentType.RIGHT }));
+    else if (r.lieu || cand.lieu) enfants.push(P([T(r.lieu || cand.lieu)], { alignment: D.AlignmentType.RIGHT }));
     enfants.push(P([T((idt.ville ? 'À ' + idt.ville + ', le ' : 'Le ') + Core.dateLongue(cand.dateLettre || Core.todayISO()))], { alignment: D.AlignmentType.RIGHT, spacing: { before: 240, after: 240 } }));
     if (l.objet) enfants.push(P([T('Objet : ', { bold: true }), T(l.objet.replace(/^objet\s*:\s*/i, ''))], { spacing: { after: 240 } }));
     String(l.corps || '').split(/\n\s*\n/).map(function (p) { return p.trim(); }).filter(Boolean).forEach(function (p) {

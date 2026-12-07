@@ -1,5 +1,18 @@
 # Journal des versions
 
+## 1.6.0 — CV sans annonce, modèles de CV, refaire le CV (étape 12)
+- Candidatures → « Sans annonce » : CV pour une candidature spontanée, une inscription en agence
+  d'intérim ou un CV général (poste visé, contrat, entreprise ou agence, adresse, destinataire,
+  secteur, ville, raisons), avec une lettre de candidature spontanée en option. L'en-tête de la
+  lettre reprend le destinataire et l'adresse de l'entreprise.
+- 5 modèles de CV : Classique, Moderne (bandeau), Compact (parcours long), Élégant (sobre),
+  Pratique (permis, habilitations, disponibilité en avant). Choix dans le formulaire ou en un clic
+  dans l'onglet CV (sans IA), couleur par CV.
+- Consignes de style en texte libre (« CV court et moderne, mets en avant mes CACES »), suivies par
+  l'IA pour le contenu et, en « Automatique », pour le modèle.
+- « Refaire ce CV avec mes consignes » : CV refait sans toucher à la lettre, avec Annuler.
+- Note : le fichier Word du CV garde une mise en page simple, quel que soit le modèle.
+
 ## 1.5.0 — signature, sélection multiple, liste propre, corrections, effets vivants (étape 11)
 - Signature des lettres (Profil → Ma signature) : dessinée à la main (souris, trackpad, doigt),
   nom écrit dans une écriture manuscrite au choix (4 styles), ou photo d'une signature sur papier

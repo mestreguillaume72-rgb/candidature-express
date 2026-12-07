@@ -94,7 +94,8 @@ La clé reste dans ton navigateur. Elle n'est jamais dans les sauvegardes ni dan
 
 ## Utilisation
 1. **Profil** : importe ton CV — **PDF, Word, photo (JPG, PNG) ou scan**, en un ou plusieurs fichiers. L'application reconnaît ce qui est écrit et remplit tout ton profil (identité, expériences, diplômes, compétences, langues). Avec la clé API, Claude lit directement le document ; sans clé, le texte des photos est reconnu sur ton appareil (sans Internet) puis analysé par copier-coller. Si ton profil existe déjà, tu peux le **compléter** sans doublon.
-2. **Candidatures** : colle un ou plusieurs liens d'offres (un par ligne), le texte de l'annonce, ou **une capture d'écran de l'annonce** (choisie, glissée ou collée avec Cmd+V) : l'application en lit le texte.
+2. **Candidatures** : avec une annonce, ou **sans annonce** (candidature spontanée, agence d'intérim, CV général) ; 5 modèles de CV au choix et des consignes de style libres.
+   Avec une annonce : colle un ou plusieurs liens d'offres (un par ligne), le texte de l'annonce, ou **une capture d'écran de l'annonce** (choisie, glissée ou collée avec Cmd+V) : l'application en lit le texte.
 3. Relis le **CV** (l'indicateur dit s'il tient sur une page) et la **lettre**, puis **Enregistrer en PDF** (fenêtre d'impression → « Enregistrer au format PDF ») ou **Télécharger en Word**.
 4. **Vérifier et envoyer** : coche les vérifications, postule sur le site, puis « J'ai envoyé ma candidature ».
 5. **Suivi** : statut, relance (7 jours par défaut), notes, export Excel.

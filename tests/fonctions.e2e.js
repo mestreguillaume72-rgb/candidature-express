@@ -367,6 +367,80 @@ const FAUX_LOGICIEL = () => {
     await ctx.close();
   }
 
+  // ---------- 4) CV sans annonce (candidature spontanée / intérim), modèles de CV, refaire le CV ----------
+  {
+    const ctx = await navigateur.newContext({ viewport: { width: 1280, height: 900 } });
+    const page = await ctx.newPage();
+    page.on('pageerror', e => erreurs.push(e.message));
+    await page.goto(URL_APP);
+    await page.waitForSelector('#nav-profil');
+    const ids = await page.evaluate(() => {
+      const D = CEApp.donnees(); D.reglages.mode = 'manuel'; D.veille.auto = false;
+      D.profil = CECore.normalizeProfil({ identite: { prenom: 'Maxime', nom: 'Arnaud', ville: 'Limoges', permis: 'B', disponibilite: 'Immédiate', mobilite: 'Limoges et 30 km' },
+        experiences: [{ poste: 'Cariste', entreprise: 'Logis', debut: '2020', missions: ['Charger les camions'] }, { poste: 'Vendeur', entreprise: 'Boutique', debut: '2018', fin: '2019', missions: ['Conseil'] }, { poste: 'Serveur', entreprise: 'Café', debut: '2016', fin: '2017', missions: ['Service'] }],
+        certifications: [{ nom: 'CACES R489 cat. 3', organisme: 'AFPA', date: '2021' }], competences: [{ nom: 'Gestion de stock', categorie: 'technique' }] }, true);
+      CEApp.rendre();
+      return { e: D.profil.experiences.map(x => x.id), c: D.profil.certifications.map(x => x.id), k: D.profil.competences.map(x => x.id) };
+    });
+    await page.click('#nav-candidatures');
+    await page.click('#mode-spontanee');
+    await page.fill('#sp-poste', 'Cariste');
+    await page.selectOption('#sp-contrat', 'Intérim');
+    await page.fill('#sp-entreprise', 'Adecco Limoges');
+    await page.fill('#sp-adresse', '12 rue de la Gare, 87000 Limoges');
+    await page.fill('#sp-destinataire', 'Mme Dupont');
+    await page.fill('#sp-motivation', 'agence proche de chez moi');
+    await page.click('.etiquettes .cliquable >> text=CV court');
+    assert.match(await page.inputValue('#sp-consignes'), /cv court/);
+    await page.click('#sp-modele-pratique');
+    await page.click('#sp-creer');
+    await page.waitForSelector('#manuel-prompt');
+    const demande = await page.inputValue('#manuel-prompt');
+    assert.match(demande, /OBJECTIF \(SANS ANNONCE\)/);
+    assert.match(demande, /Type de contrat : Intérim/);
+    assert.match(demande, /cv court/);
+    const reponse = (exps, modele) => JSON.stringify({ offreLue: true, erreurOffre: '', entreprise: 'Adecco Limoges', poste: 'Cariste', lieu: 'Limoges', titreCV: 'Cariste', accroche: 'Cariste CACES 3, disponible immédiatement.', experiences: exps.map(id => ({ id, missions: ['Charger et décharger les camions'] })), formations: [], competences: ids.k, langues: [], certifications: ids.c, projets: [], interets: [], reference: '',
+      lettre: { objet: '', corps: 'Madame Dupont,\n\nJe vous propose ma candidature spontanée.\n\nCordialement.' }, motsCles: [], competencesManquantes: [], suggestions: [], contact: { email: '', nom: '', telephone: '', commentPostuler: '', lienCandidature: '' }, style: { modele, couleur: '' } });
+    await page.fill('#manuel-reponse', reponse([ids.e[0], ids.e[1]], 'moderne'));
+    await page.click('#manuel-valider');
+    await page.waitForSelector('#apercu .page');
+    assert.ok(await page.$('#apercu .page.modele-pratique'), 'modèle choisi par la personne appliqué (pratique)');
+    assert.match(await page.textContent('#apercu .cv-atouts'), /Permis B.*CACES R489/);
+    assert.match(await page.textContent('.titre-vue'), /Candidature spontanée, sans annonce/);
+    await page.click('#onglet-lettre');
+    await page.waitForSelector('#apercu .l-dest');
+    const dest = await page.textContent('#apercu .l-dest');
+    assert.match(dest, /Adecco Limoges/); assert.match(dest, /À l'attention de Mme Dupont/); assert.match(dest, /12 rue de la Gare, 87000 Limoges/);
+    assert.match(await page.textContent('#apercu .l-objet'), /Candidature spontanée — Cariste/);
+    etape('CV sans annonce (intérim) : objectif, consignes, modèle « Pratique », lettre spontanée adressée (destinataire, adresse)');
+    // Changer de modèle en un clic (sans IA) : les 5 modèles s'affichent et tiennent sur une page
+    await page.click('#onglet-cv');
+    for (const m of ['classique', 'moderne', 'compact', 'elegant', 'pratique']) {
+      if (!(await page.isVisible('#cv-modele-' + m))) await page.click('#carte-modele-cv summary');
+      await page.click('#cv-modele-' + m);
+      await page.waitForSelector('#apercu .page.modele-' + m);
+      await page.waitForSelector('#indicateur-page.bon', { timeout: 5000 });
+    }
+    etape('Les 5 modèles de CV (Classique, Moderne, Compact, Élégant, Pratique) : changement en un clic, une page');
+    // Refaire le CV avec une consigne, sans toucher à la lettre
+    const lettreAvant = await page.evaluate(() => CEApp.donnees().candidatures[0].resultat.lettre.corps);
+    await page.click('#carte-refaire-cv summary');
+    await page.fill('#cv-consigne', 'garde seulement le poste de cariste, style moderne');
+    await page.click('#cv-refaire');
+    await page.waitForSelector('#manuel-prompt');
+    assert.match(await page.inputValue('#manuel-prompt'), /garde seulement le poste de cariste/);
+    await page.fill('#manuel-reponse', reponse([ids.e[0]], 'moderne'));
+    await page.click('#manuel-valider');
+    await page.waitForFunction(() => CEApp.donnees().candidatures[0].resultat.cv.experiences.length === 1);
+    const apres = await page.evaluate(() => { const r = CEApp.donnees().candidatures[0].resultat; return { m: r.cv.modele, l: r.lettre.corps }; });
+    assert.equal(apres.m, 'moderne', 'modèle « Automatique » : celui de la consigne');
+    assert.equal(apres.l, lettreAvant, 'lettre inchangée');
+    await page.click('.notif-action');
+    assert.equal(await page.evaluate(() => CEApp.donnees().candidatures[0].resultat.cv.experiences.length), 2, '« Annuler » remet l’ancien CV');
+    etape('« Refaire ce CV avec mes consignes » : CV refait, lettre gardée, Annuler possible');
+    await ctx.close();
+  }
+
   assert.deepEqual(erreurs, [], 'aucune erreur JavaScript : ' + erreurs.join(' | '));
   await navigateur.close();
   serveur.kill();
