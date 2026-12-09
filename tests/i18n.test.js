@@ -41,3 +41,22 @@ test('langue des documents : titres, date, consigne à l\'IA', () => {
   assert.equal(Core.consigneLangue(), '');
   assert.equal(Core.motDoc('Formation'), 'Formation');
 });
+
+test('chaque candidature garde la langue de ses documents', () => {
+  const p = Core.normalizeProfil({ identite: { prenom: 'A', nom: 'B' }, experiences: [{ poste: 'Cariste', entreprise: 'X', debut: '2020', enCours: true }], interets: ['Lecture'] }, true);
+  Core.reglerLangueDocs('en');
+  const res = Core.applyGeneration(p, { offreLue: true, titreCV: 'Forklift driver', experiences: [{ id: p.experiences[0].id, missions: ['Loading'] }], interets: ['Lecture'], lettre: { objet: 'Application', corps: 'Dear Sir,' } }, {});
+  assert.equal(res.langue, 'en'); assert.equal(res.cv.langue, 'en');
+  assert.deepEqual(res.cv.interets, ['Lecture'], 'intérêts gardés tels quels');
+  assert.doesNotMatch(Core.consigneLangue(), /interets\)/);
+  Core.reglerLangueDocs('fr');
+  const cv = Core.resolveCV(p, res.cv);
+  assert.equal(cv.langue, 'en');
+  assert.match(cv.experiences[0].periode, /present/, 'CV anglais même quand le réglage est en français');
+  assert.equal(Core.langueDocs(), 'fr', 'le réglage n\'a pas bougé');
+  const ancien = Core.resolveCV(p, { experiences: [{ id: p.experiences[0].id, inclus: true, missions: [] }], formations: [], competences: [], langues: [], certifications: [], projets: [], interets: [] });
+  Core.reglerLangueDocs('es');
+  assert.match(Core.resolveCV(p, { experiences: [{ id: p.experiences[0].id, inclus: true, missions: [] }], formations: [], competences: [], langues: [], certifications: [], projets: [], interets: [] }).experiences[0].periode, /aujourd'hui/, 'ancienne candidature : français');
+  assert.match(ancien.experiences[0].periode, /aujourd'hui/);
+  Core.reglerLangueDocs('fr');
+});

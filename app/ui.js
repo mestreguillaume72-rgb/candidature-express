@@ -203,7 +203,7 @@
     const n = String(nom || '?').trim();
     const ini = (n.match(/[A-Za-zÀ-ÿ0-9]+/g) || ['?']).slice(0, 2).map(m => m[0].toUpperCase()).join('');
     let x = 0; for (let i = 0; i < n.length; i++) x = (x * 31 + n.charCodeAt(i)) >>> 0;
-    return h('span', { class: 'pastille-nom ' + (classe || ''), style: '--teinte:' + (x % 360), 'aria-hidden': 'true' }, ini);
+    return h('span', { class: 'pastille-nom ne-pas-traduire ' + (classe || ''), style: '--teinte:' + (x % 360), 'aria-hidden': 'true' }, ini);
   }
   function animerChiffres(racine) {
     if (root.matchMedia && root.matchMedia('(prefers-reduced-motion: reduce)').matches) return;
@@ -333,7 +333,7 @@
     const msgs = discussion();
     if (!msgs.length) liste.appendChild(h('div', { class: 'message ia' }, "Bonjour ! Je peux modifier ta lettre, ton CV adapté ou ton profil, et répondre à tes questions. Dis-moi ce que tu veux changer : je te propose les modifications, et tu choisis de les appliquer ou non."));
     msgs.forEach((m, i) => {
-      const bloc = h('div', { class: 'message ' + (m.role === 'ia' ? 'ia' : 'moi') }, m.texte);
+      const bloc = h('div', { class: 'message ne-pas-traduire ' + (m.role === 'ia' ? 'ia' : 'moi') }, m.texte);
       if (m.role === 'ia' && (m.actions || []).length) {
         const zone = h('div', { class: 'actions-ia' });
         m.actions.forEach((a, j) => {
@@ -703,7 +703,7 @@
     main.appendChild(carte(['Expériences professionnelles', "Toutes tes expériences, même anciennes. Pour chaque offre, l'application garde les plus utiles pour que le CV tienne sur une page. Les dates et employeurs ne sont jamais modifiés par l'IA."],
       h('p', { class: 'petit' }, "Mets TOUTES tes expériences, même anciennes ou courtes (stages, intérim, saisonnier). Le CV adapté ne gardera que les plus utiles pour chaque offre."),
       p.experiences.map((x, i) => h('div', { class: 'element' },
-        h('div', { class: 'element-tete' }, h('b', null, (x.poste || 'Nouvelle expérience') + (x.entreprise ? ' – ' + x.entreprise : '')),
+        h('div', { class: 'element-tete' }, x.poste || x.entreprise ? h('b', { class: 'ne-pas-traduire' }, (x.poste || '') + (x.entreprise ? ' – ' + x.entreprise : '')) : h('b', null, 'Nouvelle expérience'),
           h('div', { class: 'outils' }, bouton('↑', () => { deplacer(p.experiences, i, -1); sauver(); rendre(); }, { titre: 'Monter' }), bouton('↓', () => { deplacer(p.experiences, i, 1); sauver(); rendre(); }, { titre: 'Descendre' }), croix(() => supprimer('Expérience « ' + (x.poste || 'sans titre') + ' »', () => p.experiences.splice(i, 1)), 'Supprimer cette expérience', 'exp-x-' + i))),
         h('div', { class: 'grille' },
           champ('Poste', x, 'poste', { id: 'exp-poste-' + i }), champ('Entreprise', x, 'entreprise', { id: 'exp-entreprise-' + i }), champ('Lieu', x, 'lieu'),
@@ -715,7 +715,7 @@
     // Formations
     main.appendChild(carte('Diplômes et formations',
       p.formations.map((x, i) => h('div', { class: 'element' },
-        h('div', { class: 'element-tete' }, h('b', null, x.diplome || 'Nouvelle formation'),
+        h('div', { class: 'element-tete' }, x.diplome ? h('b', { class: 'ne-pas-traduire' }, x.diplome) : h('b', null, 'Nouvelle formation'),
           h('div', { class: 'outils' }, bouton('↑', () => { deplacer(p.formations, i, -1); sauver(); rendre(); }), croix(() => supprimer('Formation « ' + (x.diplome || 'sans titre') + ' »', () => p.formations.splice(i, 1)), 'Supprimer cette formation', 'for-x-' + i))),
         h('div', { class: 'grille' },
           champ('Diplôme / formation', x, 'diplome', { id: 'for-diplome-' + i }), champ('Établissement', x, 'etablissement', { id: 'for-etab-' + i }), champ('Lieu', x, 'lieu'),
@@ -746,7 +746,7 @@
       p.certifications.map((x, i) => h('div', { class: 'ligne' }, champ('Nom', x, 'nom', { aide: "Le nom exact du certificat ou de l'habilitation (ex. « CACES R489 cat. 3 », « SST »)." }), champ('Organisme', x, 'organisme'), champ('Date', x, 'date'), croix(() => supprimer('Certification « ' + (x.nom || '') + ' »', () => p.certifications.splice(i, 1)), 'Supprimer', 'cert-x-' + i))),
       bouton('+ Ajouter (CACES, SST, TOEIC…)', () => { p.certifications.push({ id: Core.uid('cert'), nom: '', organisme: '', date: '' }); sauver(); rendre(); })));
     main.appendChild(carte('Projets, bénévolat, engagements',
-      p.projets.map((x, i) => h('div', { class: 'element' }, h('div', { class: 'element-tete' }, h('b', null, x.titre || 'Nouveau projet'), croix(() => supprimer('Projet « ' + (x.titre || '') + ' »', () => p.projets.splice(i, 1)), 'Supprimer ce projet', 'proj-x-' + i)), h('div', { class: 'grille' }, champ('Titre', x, 'titre'), champ('Date', x, 'date'), champ('Description', x, 'description', { large: true })))),
+      p.projets.map((x, i) => h('div', { class: 'element' }, h('div', { class: 'element-tete' }, x.titre ? h('b', { class: 'ne-pas-traduire' }, x.titre) : h('b', null, 'Nouveau projet'), croix(() => supprimer('Projet « ' + (x.titre || '') + ' »', () => p.projets.splice(i, 1)), 'Supprimer ce projet', 'proj-x-' + i)), h('div', { class: 'grille' }, champ('Titre', x, 'titre'), champ('Date', x, 'date'), champ('Description', x, 'description', { large: true })))),
       bouton('+ Ajouter', () => { p.projets.push({ id: Core.uid('proj'), titre: '', description: '', date: '' }); sauver(); rendre(); })));
     main.appendChild(carte("Centres d'intérêt", listeTextes("Centres d'intérêt", p, 'interets', { id: 'p-interets', placeholder: 'Ajouter (ex. Course à pied, Photographie)' })));
     main.appendChild(h('div', { class: 'suite' }, bouton('Mon profil est prêt → Créer des candidatures', () => aller('candidatures'), { classe: 'principal', id: 'vers-candidatures' })));
@@ -904,7 +904,7 @@
         c.erreur = (res.erreurOffre || "L'offre n'a pas pu être lue.") + " Ouvre l'offre, copie son texte (ou fais une capture d'écran) et ajoute-le à la candidature, puis relance.";
         c.statut = 'brouillon';
       } else {
-        if (!res.cv.experiences.length && D.profil.experiences.length) res.cv = Object.assign(Core.cvComplet(D.profil), { titre: res.cv.titre, accroche: res.cv.accroche, modele: res.cv.modele, couleur: res.cv.couleur });
+        if (!res.cv.experiences.length && D.profil.experiences.length) res.cv = Object.assign(Core.cvComplet(D.profil), { titre: res.cv.titre, accroche: res.cv.accroche, modele: res.cv.modele, couleur: res.cv.couleur, langue: res.cv.langue });
         // Régénération : la mise en page choisie (modèle, couleur, police, réglages) est gardée.
         const ancien = c.resultat && c.resultat.cv;
         if (ancien && (!res.cv.modele || res.cv.modele === ancien.modele)) {
@@ -1055,7 +1055,7 @@
     return h('div', { class: 'cand', 'data-id': c.id },
       pastilleNom(c.entreprise || c.poste || 'Offre'),
       h('div', { class: 'cand-info' },
-        h('b', null, titre),
+        h('b', { class: 'ne-pas-traduire' }, titre),
         h('div', { class: 'petit' }, h('span', { class: 'statut s-' + c.statut }, Core.nomStatut(c.statut)), ' Créée le ' + Core.dateCourte(c.creeLe), c.lieu ? ' · ' + c.lieu : '', ' · ', infoReference(c)),
         occupe ? h('div', { class: 'petit occupe', 'data-etape': c.id }, c.etape || 'Génération en cours… (1 à 2 minutes)') : null,
         c.erreur ? h('div', { class: 'petit erreur-texte' }, c.erreur) : null),
@@ -1109,7 +1109,7 @@
         h('div', { class: 'ligne' },
           etat.occupe[c.id] ? h('span', { class: 'occupe' }, 'Génération en cours…') : bouton('Générer le CV et la lettre', () => generer(c), { classe: 'principal', id: 'd-generer' }),
           bouton('Partir de mon CV complet, sans IA', () => {
-            c.resultat = { offreLue: true, erreurOffre: '', entreprise: c.entreprise, poste: c.poste, lieu: c.lieu, cv: Core.cvComplet(D.profil), lettre: { objet: '', corps: '' }, motsCles: [], competencesManquantes: [], suggestions: [], genereLe: Core.todayISO() };
+            c.resultat = { offreLue: true, erreurOffre: '', langue: Core.langueDocs(), entreprise: c.entreprise, poste: c.poste, lieu: c.lieu, cv: Object.assign(Core.cvComplet(D.profil), { langue: Core.langueDocs() }), lettre: { objet: '', corps: '' }, motsCles: [], competencesManquantes: [], suggestions: [], genereLe: Core.todayISO() };
             c.statut = 'prete'; sauver(true); rendre();
           }))));
       return;
@@ -1317,7 +1317,7 @@
         z.value = x.missions.join('\n');
         z.oninput = () => { x.missions = z.value.split('\n').map(s => s.trim()).filter(Boolean); changer(); };
         blocExp.appendChild(h('div', { class: 'element' + (x.inclus === false ? ' eteint' : '') },
-          h('div', { class: 'element-tete' }, caseACocher(e.poste + (e.entreprise ? ' – ' + e.entreprise : ''), x, 'inclus', () => { dessinerExp(); changer(); }),
+          h('div', { class: 'element-tete' }, (() => { const cc = caseACocher(e.poste + (e.entreprise ? ' – ' + e.entreprise : ''), x, 'inclus', () => { dessinerExp(); changer(); }); cc.classList.add('ne-pas-traduire'); return cc; })(),
             h('div', { class: 'outils' }, bouton('↑', () => { deplacer(cv.experiences, i, -1); dessinerExp(); changer(); }), bouton('↓', () => { deplacer(cv.experiences, i, 1); dessinerExp(); changer(); }))),
           x.inclus !== false ? h('label', { class: 'champ large' }, h('span', null, 'Missions affichées (une par ligne)'), z) : null));
       });
@@ -1936,7 +1936,7 @@
   function carteOffre(o) {
     const veille = D.veille;
     const note = V.noteAffichee(o);
-    const lienOffre = /^https?:\/\//.test(o.url) ? h('a', { href: o.url, target: '_blank', rel: 'noopener' }, o.titre) : h('span', null, o.titre);
+    const lienOffre = /^https?:\/\//.test(o.url) ? h('a', { href: o.url, target: '_blank', rel: 'noopener', class: 'ne-pas-traduire' }, o.titre) : h('span', { class: 'ne-pas-traduire' }, o.titre);
     const zoneRaison = h('div', { class: 'raisons-ignore', hidden: true });
     zoneRaison.appendChild(h('span', { class: 'petit' }, 'Pourquoi ? '));
     V.RAISONS_IGNORE.forEach(x => zoneRaison.appendChild(bouton(x.nom, () => { V.ignorerOffres(veille, [o.id], x.id); etat.selection.delete(o.id); sauver(true); rendre(); }, { classe: 'petit-btn' })));
@@ -2544,7 +2544,7 @@
   // Langue : chargée avant le premier affichage. Changer de langue ne touche à aucune donnée.
   async function appliquerLangue(l) {
     if (!root.CEI18n) return;
-    if (l && l !== 'fr') { try { await root.CELibs.charger('langue-' + l); } catch (e) { l = 'fr'; } }
+    if (l && l !== 'fr') { try { await root.CELibs.charger('langue-' + l); } catch (e) { l = 'fr'; setTimeout(() => notifier('Langue indisponible pour le moment (connexion ?). Affichage en français ; réessaie plus tard dans Réglages.', 'erreur'), 300); } }
     root.CEI18n.choisir(l || 'fr');
   }
   async function demarrer() {
@@ -2557,6 +2557,7 @@
     ['btn-assistant', 'panneau-assistant'].forEach(id => { const el = document.getElementById(id); if (el) el.remove(); });
     const zn = document.getElementById('notifs'); if (zn) zn.textContent = '';
     await appliquerLangue(l); rendre();
+    if (root.CEI18n) root.CEI18n.manquants.clear(); // textes de l'ancien écran, déjà remplacés
   };
   if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', demarrer); else demarrer();
 })(this);

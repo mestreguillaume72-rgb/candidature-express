@@ -34,7 +34,8 @@
   // ---------- CV ----------
   // CV A4 selon le modèle de la galerie (Core.MODELES_CV) : disposition, titres, compétences,
   // police et couleur. cv.couleur / cv.police remplacent ceux du modèle s'ils sont choisis.
-  function pageCV(cv, couleur) {
+  function pageCV(cv, couleur) { return Core.avecLangue(cv.langue || 'fr', function () { return pageCVBrut(cv, couleur); }); }
+  function pageCVBrut(cv, couleur) {
     var idt = cv.identite;
     // Modèle de la galerie + réglages personnels de l'éditeur (cv.perso), qui priment.
     var M = Object.assign({}, Core.modeleCV(cv.modele || 'classique'), Core.persoValide(cv.perso));
@@ -137,7 +138,8 @@
   }
 
   // ---------- Lettre ----------
-  function pageLettre(profil, cand, couleur) {
+  function pageLettre(profil, cand, couleur) { return Core.avecLangue((cand.resultat || {}).langue || 'fr', function () { return pageLettreBrut(profil, cand, couleur); }); }
+  function pageLettreBrut(profil, cand, couleur) {
     var idt = profil.identite;
     var r = cand.resultat || {};
     var l = r.lettre || {};
@@ -150,7 +152,7 @@
         o.destinataire ? h('div', null, W("À l'attention de ") + o.destinataire) : null,
         o.adresse ? h('div', null, o.adresse) : (r.lieu || cand.lieu) ? h('div', null, r.lieu || cand.lieu) : null),
       h('div', { class: 'l-date' }, Core.ligneDateLettre(ville, cand.dateLettre || Core.todayISO())),
-      l.objet ? h('div', { class: 'l-objet' }, h('b', null, W('Objet : ')), l.objet.replace(/^objet\s*:\s*/i, '')) : null,
+      l.objet ? h('div', { class: 'l-objet' }, h('b', null, W('Objet : ')), l.objet.replace(/^(objet|subject|re|asunto)\s*:\s*/i, '')) : null,
       h('div', { class: 'l-corps' }, paragraphes.map(function (p) { return h('p', null, p); })),
       h('div', { class: 'l-signature' }, Core.signatureActive(profil) ? h('img', { class: 'l-signature-img', src: profil.signature.image, alt: 'Signature' }) : null, h('div', null, nomComplet(idt)))
     );
@@ -245,6 +247,9 @@
 
   async function wordCV(cv, couleur) {
     if (!root.docx && root.CELibs) await root.CELibs.charger('docx');
+    return Core.avecLangue(cv.langue || 'fr', function () { return wordCVBrut(cv, couleur); });
+  }
+  function wordCVBrut(cv, couleur) {
     var D = root.docx;
     var M = Core.modeleCV(cv.modele || 'classique');
     couleur = cv.couleur || M.couleur || couleur;
@@ -317,6 +322,9 @@
 
   async function wordLettre(profil, cand) {
     if (!root.docx && root.CELibs) await root.CELibs.charger('docx');
+    return Core.avecLangue((cand.resultat || {}).langue || 'fr', function () { return wordLettreBrut(profil, cand); });
+  }
+  function wordLettreBrut(profil, cand) {
     var D = root.docx;
     if (!D) throw new Error('Le module Word est introuvable (dossier app/vendor).');
     var idt = profil.identite, r = cand.resultat || {}, l = r.lettre || {};
@@ -330,7 +338,7 @@
     if (o.adresse) enfants.push(P([T(o.adresse)], { alignment: D.AlignmentType.RIGHT }));
     else if (r.lieu || cand.lieu) enfants.push(P([T(r.lieu || cand.lieu)], { alignment: D.AlignmentType.RIGHT }));
     enfants.push(P([T(Core.ligneDateLettre(idt.ville, cand.dateLettre || Core.todayISO()))], { alignment: D.AlignmentType.RIGHT, spacing: { before: 240, after: 240 } }));
-    if (l.objet) enfants.push(P([T(W('Objet : '), { bold: true }), T(l.objet.replace(/^objet\s*:\s*/i, ''))], { spacing: { after: 240 } }));
+    if (l.objet) enfants.push(P([T(W('Objet : '), { bold: true }), T(l.objet.replace(/^(objet|subject|re|asunto)\s*:\s*/i, ''))], { spacing: { after: 240 } }));
     String(l.corps || '').split(/\n\s*\n/).map(function (p) { return p.trim(); }).filter(Boolean).forEach(function (p) {
       enfants.push(P([T(p.replace(/\s*\n\s*/g, ' '))], { spacing: { after: 160 }, alignment: D.AlignmentType.JUSTIFIED }));
     });

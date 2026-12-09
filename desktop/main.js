@@ -88,29 +88,49 @@ function nomPropre(n, defaut) {
   return !v || /^\.+$/.test(v) ? defaut : v; // jamais « . » ni « .. » (sortie du dossier)
 }
 // racine : '' = dossier des envois ; 'candidatures' = dossier des candidatures (par défaut
-// Documents/Candidature Express/Candidatures) ; ou un dossier choisi par la personne (dans son dossier personnel).
+// Documents/Candidature Express/Candidatures) ; ou un dossier choisi par la personne dans la fenêtre
+// « Choisir un dossier ». Seuls les dossiers choisis ainsi sont acceptés (mémorisés ici, côté logiciel) :
+// la page ne peut pas imposer un autre emplacement.
+function fichierDossiers() { return TEST ? path.join(TEST, 'dossiers-autorises.json') : path.join(app.getPath('userData'), 'dossiers-autorises.json'); }
+function dossiersAutorises() {
+  try { const l = JSON.parse(fs.readFileSync(fichierDossiers(), 'utf8')); return Array.isArray(l) ? l.filter((x) => typeof x === 'string') : []; } catch (e) { return []; }
+}
+function autoriserDossier(d) {
+  const l = dossiersAutorises().filter((x) => x !== d).concat([d]).slice(-20);
+  try { fs.mkdirSync(path.dirname(fichierDossiers()), { recursive: true }); fs.writeFileSync(fichierDossiers(), JSON.stringify(l)); } catch (e) { /* mémoire seule */ }
+}
+function racineParDefaut() { return TEST ? path.join(TEST, 'candidatures') : path.join(app.getPath('documents'), 'Candidature Express', 'Candidatures'); }
+function racineEnvois() { return TEST ? path.join(TEST, 'envois') : path.join(app.getPath('documents'), 'Candidature Express', 'Envois'); }
 function racineCandidatures(choisie) {
-  const maison = app.getPath('home');
-  if (choisie && path.isAbsolute(choisie) && path.resolve(choisie).startsWith(path.resolve(maison) + path.sep)) return path.resolve(choisie);
-  return TEST ? path.join(TEST, 'candidatures') : path.join(app.getPath('documents'), 'Candidature Express', 'Candidatures');
+  const c = choisie && path.isAbsolute(String(choisie)) ? path.resolve(String(choisie)) : '';
+  return c && dossiersAutorises().indexOf(c) >= 0 ? c : racineParDefaut();
 }
 function dossierEnvoi(nom, racine) {
-  const base = racine ? racineCandidatures(racine === 'candidatures' ? '' : racine) : (TEST ? path.join(TEST, 'envois') : path.join(app.getPath('documents'), 'Candidature Express', 'Envois'));
+  const base = racine ? racineCandidatures(racine === 'candidatures' ? '' : racine) : racineEnvois();
   const d = path.join(base, nomPropre(nom, 'candidature'));
   fs.mkdirSync(d, { recursive: true });
   return d;
 }
 ipcMain.handle('ce:choisir-dossier', async () => {
-  if (TEST) return path.join(TEST, 'dossier-choisi');
-  const o = { title: 'Dossier où ranger mes candidatures', defaultPath: racineCandidatures(''), properties: ['openDirectory', 'createDirectory'] };
-  const r = await (fenetreVivante() ? dialog.showOpenDialog(fenetreVivante(), o) : dialog.showOpenDialog(o));
-  return r.canceled || !r.filePaths[0] ? '' : r.filePaths[0];
+  let choix = '';
+  if (TEST) { choix = path.join(TEST, 'dossier-choisi'); fs.mkdirSync(choix, { recursive: true }); }
+  else {
+    const o = { title: 'Dossier où ranger mes candidatures', defaultPath: racineParDefaut(), properties: ['openDirectory', 'createDirectory'] };
+    const r = await (fenetreVivante() ? dialog.showOpenDialog(fenetreVivante(), o) : dialog.showOpenDialog(o));
+    choix = r.canceled || !r.filePaths[0] ? '' : path.resolve(r.filePaths[0]);
+  }
+  if (choix) autoriserDossier(choix);
+  return choix;
 });
-ipcMain.handle('ce:dossier-defaut', () => racineCandidatures(''));
+ipcMain.handle('ce:dossier-defaut', () => racineParDefaut());
+// N'ouvre qu'un dossier de candidature créé par le logiciel (jamais un fichier ni une application).
 ipcMain.handle('ce:ouvrir-dossier', (_e, chemin) => {
   const c = path.resolve(String(chemin || ''));
-  const permis = [path.resolve(app.getPath('home')), path.resolve(TEST || app.getPath('home'))];
-  if (!permis.some((p) => c.startsWith(p + path.sep)) || !fs.existsSync(c)) return false;
+  const racines = [racineParDefaut(), racineEnvois()].concat(dossiersAutorises()).map((r) => path.resolve(r));
+  const dedans = racines.some((r) => c.startsWith(r + path.sep));
+  let dossier = false;
+  try { dossier = fs.statSync(c).isDirectory(); } catch (e) { dossier = false; }
+  if (!dedans || !dossier || /\.(app|bundle|framework|pkg|command)$/i.test(c)) return false;
   if (!TEST) shell.openPath(c);
   return true;
 });

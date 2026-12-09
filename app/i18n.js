@@ -2,7 +2,8 @@
  * Candidature Express — traduction de l'interface (anglais, espagnol).
  * L'interface est écrite en français ; dans une autre langue, chaque texte affiché
  * (texte, placeholder, title, aria-label) est remplacé à l'affichage grâce aux dictionnaires
- * app/i18n-en.js et app/i18n-es.js. Les données de la personne et l'aperçu des documents
+ * app/i18n-en.js et app/i18n-es.js. Les zones marquées « ne-pas-traduire » (postes, entreprises, titres
+ * d'offres, messages…), les champs de saisie et l'aperçu des documents
  * (CV, lettre) ne sont jamais traduits ici. Changer de langue ne touche à aucune donnée.
  */
 (function (root) {

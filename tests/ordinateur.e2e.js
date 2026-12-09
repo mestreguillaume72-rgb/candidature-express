@@ -293,7 +293,18 @@ const SITE = 'http://127.0.0.1:' + PORT + '/tests/fixtures/';
   const fichiersDossier = fs.readdirSync(path.join(racineDossiers, nomDossier)).sort();
   assert.deepEqual(fichiersDossier, ['Annonce.txt', 'CV-Camille-Martin-ACME-Services.docx', 'CV-Camille-Martin-ACME-Services.pdf', 'Lettre-Camille-Martin-ACME-Services.docx', 'Lettre-Camille-Martin-ACME-Services.pdf']);
   assert.equal((fs.readFileSync(path.join(racineDossiers, nomDossier, 'CV-Camille-Martin-ACME-Services.pdf'), 'latin1').match(/\/Type\s*\/Page[^s]/g) || []).length, 1);
-  // Dossier choisi par la personne
+  // Sécurité : la page ne peut ni imposer un emplacement non choisi, ni ouvrir un fichier ou un dossier quelconque.
+  const intrus = path.join(dossier, 'intrus');
+  await page.evaluate((r) => window.CEDesktop.fichierEnvoi('x.txt', new Uint8Array([65]), 'piege', r), intrus);
+  assert.ok(!fs.existsSync(intrus), 'emplacement non choisi refusé');
+  assert.ok(fs.existsSync(path.join(racineDossiers, 'piege', 'x.txt')), 'fichier rangé dans le dossier par défaut');
+  assert.equal(await page.evaluate((c) => window.CEDesktop.ouvrirDossier(c), path.join(racineDossiers, 'piege', 'x.txt')), false, 'un fichier ne s\'ouvre pas');
+  assert.equal(await page.evaluate((c) => window.CEDesktop.ouvrirDossier(c), dossier), false, 'dossier hors des candidatures refusé');
+  assert.equal(await page.evaluate((c) => window.CEDesktop.ouvrirDossier(c), path.join(racineDossiers, nomDossier)), true);
+  // Dossier choisi par la personne (fenêtre « Choisir un dossier ») : accepté ensuite
+  const choisi = await page.evaluate(() => window.CEDesktop.choisirDossier());
+  await page.evaluate((r) => window.CEDesktop.fichierEnvoi('y.txt', new Uint8Array([66]), 'cand', r), choisi);
+  assert.ok(fs.existsSync(path.join(choisi, 'cand', 'y.txt')), 'dossier choisi utilisé');
   await page.evaluate(() => { CEApp.donnees().reglages.dossierCandidatures = ''; });
   etape('« 📁 Tout dans un dossier » (logiciel) : dossier au nom de la candidature avec CV et lettre en PDF et Word + annonce');
 

@@ -470,6 +470,12 @@
   };
   function reglerLangueDocs(l) { LANGUE_DOCS = (l === 'en' || l === 'es') ? l : 'fr'; return LANGUE_DOCS; }
   function langueDocs() { return LANGUE_DOCS; }
+  // Exécute f avec la langue des documents l (celle d'une candidature), puis remet la langue d'avant.
+  function avecLangue(l, f) {
+    var avant = LANGUE_DOCS;
+    reglerLangueDocs(l || 'fr');
+    try { return f(); } finally { LANGUE_DOCS = avant; }
+  }
   function motDoc(fr) { var d = MOTS_DOCS[LANGUE_DOCS]; return (d && d[fr]) || fr; }
   // Ligne de date de la lettre : « À Lyon, le 3 mars 2026 » / « Lyon, March 3, 2026 » / « Lyon, 3 de marzo de 2026 ».
   function ligneDateLettre(ville, iso) {
@@ -483,7 +489,7 @@
   function consigneLangue() {
     if (LANGUE_DOCS === 'fr') return '';
     var n = NOMS_LANGUES[LANGUE_DOCS];
-    return 'LANGUE DES DOCUMENTS : écris tout le texte du CV et de la lettre (titreCV, accroche, missions, interets, lettre.objet, lettre.corps) en ' + n + ' soigné et naturel, avec les formules d\'appel et de politesse habituelles en ' + n + ' (ex. ' + (LANGUE_DOCS === 'en' ? '« Dear Hiring Manager, » … « Yours faithfully, »' : '« Estimados señores: » … « Atentamente, »') + '). Traduis fidèlement les missions du profil sans rien ajouter. Les champs motsCles, competencesManquantes et suggestions restent en français.';
+    return 'LANGUE DES DOCUMENTS : écris tout le texte du CV et de la lettre (titreCV, accroche, missions, lettre.objet, lettre.corps) en ' + n + ' soigné et naturel, avec les formules d\'appel et de politesse habituelles en ' + n + ' (ex. ' + (LANGUE_DOCS === 'en' ? '« Dear Hiring Manager, » … « Yours faithfully, »' : '« Estimados señores: » … « Atentamente, »') + '). Traduis fidèlement les missions du profil sans rien ajouter. Recopie les interets du profil tels quels (sans les traduire). Les champs motsCles, competencesManquantes et suggestions restent en français.';
   }
 
   function buildGenerationPrompt(profil, cand, options) {
@@ -649,8 +655,10 @@
         langues: idsConnus(profil.langues, ia.langues, 10),
         certifications: idsConnus(profil.certifications, ia.certifications, LIMITES.certifications),
         projets: idsConnus(profil.projets, ia.projets, LIMITES.projets),
-        interets: interets
+        interets: interets,
+        langue: LANGUE_DOCS
       },
+      langue: LANGUE_DOCS,
       lettre: { objet: str(ia.lettre && ia.lettre.objet), corps: str(ia.lettre && ia.lettre.corps) },
       reference: '', nomSite: '',
       motsCles: strList(ia.motsCles).slice(0, 10),
@@ -803,8 +811,12 @@
   // Assemble le CV à afficher : identité, dates, postes et employeurs viennent TOUJOURS du profil.
   // Modèles de mise en page du CV.
 
+  // CV d'une candidature : titres et dates dans la langue où il a été écrit (français pour les anciens).
   function resolveCV(profil, cv) {
-    cv = cv || cvComplet(profil);
+    if (cv) return avecLangue(cv.langue || 'fr', function () { var r = resolveCVBrut(profil, cv); r.langue = cv.langue || 'fr'; return r; });
+    var r0 = resolveCVBrut(profil, cvComplet(profil)); r0.langue = LANGUE_DOCS; return r0;
+  }
+  function resolveCVBrut(profil, cv) {
     var parId = function (liste) { var m = {}; liste.forEach(function (x) { m[x.id] = x; }); return m; };
     var E = parId(profil.experiences), F = parId(profil.formations), C = parId(profil.competences), L = parId(profil.langues), CE = parId(profil.certifications), P = parId(profil.projets);
     var pick = function (ids, m) { return arr(ids).map(function (id) { return m[id]; }).filter(Boolean); };
@@ -984,7 +996,8 @@
         poste: c.poste, entreprise: c.entreprise, reference: c.resultat.reference || '',
         offre: String(c.texteOffre || '').slice(0, 6000),
         cv: { titre: cv.titre, accroche: cv.accroche, experiences: cv.experiences.map(function (e) { return { id: e.id, poste: e.poste, entreprise: e.entreprise, missions: e.missions }; }) },
-        lettre: c.resultat.lettre
+        lettre: c.resultat.lettre,
+        langue: c.resultat.langue || 'fr'
       };
     }
     return ctx;
@@ -999,6 +1012,7 @@
       "- Quand la personne demande une modification, propose-la dans « actions » (elle sera appliquée seulement si elle clique « Appliquer ») et explique-la en une ou deux phrases dans « reponse ».",
       "- Orthographe impeccable, mots écrits en entier (pas d'abréviations).",
       'ACTIONS POSSIBLES (type → champs utilisés) :',
+      avecCand && ctx.candidature.langue && ctx.candidature.langue !== 'fr' ? '- La lettre et le CV de cette candidature sont en ' + NOMS_LANGUES[ctx.candidature.langue] + ' : écris lettre_objet, lettre_corps, cv_titre, cv_accroche et cv_missions dans cette langue (tes explications restent en français).' : '',
       avecCand ? '- lettre_objet → valeur ; lettre_corps → valeur (lettre complète : formule d\'appel, paragraphes séparés par une ligne vide, formule de politesse, sans en-tête ni signature)' : '- (pas de candidature ouverte : pas d\'actions sur la lettre ou le CV adapté)',
       avecCand ? '- cv_titre → valeur ; cv_accroche → valeur ; cv_missions → cible = id de l\'expérience du CV, liste = missions (4 maximum, 130 caractères maximum chacune)' : '',
       '- profil_titre → valeur ; profil_accroche → valeur ; profil_competence → valeur = compétence, cible = "technique", "logiciel" ou "savoir-etre" ; profil_mission → cible = id de l\'expérience du profil, valeur = mission ; profil_interet → valeur',
@@ -1136,7 +1150,7 @@
     parseJSONLenient: parseJSONLenient, buildImportPrompt: buildImportPrompt, buildGenerationPrompt: buildGenerationPrompt,
     buildLettrePrompt: buildLettrePrompt, applyGeneration: applyGeneration, cvComplet: cvComplet, resolveCV: resolveCV,
     periode: periode, todayISO: todayISO, addDays: addDays, dateLongue: dateLongue, dateCourte: dateCourte,
-    reglerLangueDocs: reglerLangueDocs, langueDocs: langueDocs, motDoc: motDoc, ligneDateLettre: ligneDateLettre, consigneLangue: consigneLangue,
+    reglerLangueDocs: reglerLangueDocs, langueDocs: langueDocs, avecLangue: avecLangue, motDoc: motDoc, ligneDateLettre: ligneDateLettre, consigneLangue: consigneLangue,
     relanceAFaire: relanceAFaire, marquerEnvoyee: marquerEnvoyee, nomStatut: nomStatut, toCSV: toCSV,
     contactsOffre: contactsOffre, fusionnerContact: fusionnerContact, CLIENTS_MAIL: CLIENTS_MAIL, normaliserMails: normaliserMails, clientConseille: clientConseille, messageMail: messageMail, lienComposition: lienComposition,
     POLICES_SIGNATURE: POLICES_SIGNATURE, normaliserSignature: normaliserSignature, signatureActive: signatureActive,
