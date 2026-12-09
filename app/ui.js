@@ -1703,12 +1703,16 @@
           try { ajouter(await root.CESources.chercherFranceTravail(r, D.reglages), r, 'France Travail (API)'); } catch (e) { journal.push(e.message); rapport.push({ nom: 'France Travail (API)', statut: 'erreur', detail: e.message }); }
         }
         if (m.desktop) {
-          for (const a of V.adressesRecherche(r)) {
-            if (arretee()) break;
-            const avant = rapport.length;
-            await lireToutesPages(a, r, nomR);
-            if (rapport.length > avant && !a.perso) rapport[rapport.length - 1].aConfirmer = !a.sure;
-          }
+          // Jusqu'à 3 sites lus en même temps (les pages d'un même site restent dans l'ordre).
+          const file = V.adressesRecherche(r).slice();
+          const travailleur = async () => {
+            while (file.length && !arretee()) {
+              const a = file.shift();
+              await lireToutesPages(a, r, nomR);
+              if (!a.perso) rapport.filter(x => x.url === a.url).forEach(x => { x.aConfirmer = !a.sure; });
+            }
+          };
+          await Promise.all([travailleur(), travailleur(), travailleur()]);
         }
         if (m.ia && !arretee()) {
           progression('« ' + nomR + " » : recherche avec l'IA… (1 à 2 minutes)");
@@ -2213,6 +2217,7 @@
     try { if (V.rechercheDue(D.veille) && moyensVeille().possible) lancerVeille(false); } catch (e) { /* on réessaiera */ }
   }
   setTimeout(veilleAutomatique, 4000);
+  if (root.CELibs) root.CELibs.precharger();
   setInterval(veilleAutomatique, 30 * 60 * 1000);
 
   // ---------- Vue : réglages ----------

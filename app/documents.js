@@ -218,6 +218,7 @@
   }
 
   async function wordCV(cv, couleur) {
+    if (!root.docx && root.CELibs) await root.CELibs.charger('docx');
     var D = root.docx;
     var M = Core.modeleCV(cv.modele || 'classique');
     couleur = cv.couleur || M.couleur || couleur;
@@ -289,6 +290,7 @@
   }
 
   async function wordLettre(profil, cand) {
+    if (!root.docx && root.CELibs) await root.CELibs.charger('docx');
     var D = root.docx;
     if (!D) throw new Error('Le module Word est introuvable (dossier app/vendor).');
     var idt = profil.identite, r = cand.resultat || {}, l = r.lettre || {};

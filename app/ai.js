@@ -27,6 +27,7 @@
   // Appel à Claude. Les erreurs remontent avec un message en français.
   async function appelerClaude(reglages, prompt, schema, options) {
     options = options || {};
+    if (!root.Anthropic && root.CELibs) await root.CELibs.charger('claude');
     if (!root.Anthropic) throw new Error("Le module Claude n'a pas pu être chargé (dossier app/vendor manquant ?).");
     var cle = String(reglages.cleApi || '').trim();
     if (!cle) throw new Error('Ajoute ta clé API dans Réglages, ou passe en mode « sans clé ».');
@@ -247,6 +248,7 @@
     if (estImage(nom, fichier.type)) return { texte: '', images: [await imageEnJpeg(fichier)], source: 'photo' };
     var buf = await fichier.arrayBuffer();
     if (nom.endsWith('.pdf')) {
+      if (!root.pdfjsLib && root.CELibs) await root.CELibs.charger('pdf');
       var pdfjs = root.pdfjsLib;
       if (!pdfjs) throw new Error('Le lecteur PDF est introuvable (dossier app/vendor).');
       var doc = await pdfjs.getDocument({ data: new Uint8Array(buf), isEvalSupported: false }).promise;
@@ -271,6 +273,7 @@
       return { texte: '', images: await pagesPdfEnImages(doc, 3), source: 'pdf-scanne' };
     }
     if (nom.endsWith('.docx')) {
+      if (!root.mammoth && root.CELibs) await root.CELibs.charger('word');
       if (!root.mammoth) throw new Error('Le lecteur Word est introuvable (dossier app/vendor).');
       var r = await root.mammoth.extractRawText({ arrayBuffer: buf });
       var t = String(r.value || '').replace(/\n{3,}/g, '\n\n').trim();
@@ -304,6 +307,7 @@
     return s ? s.src.replace(/tesseract\.min\.js.*$/, '') : 'app/vendor/ocr/';
   }
   async function reconnaitreTexte(images, progression) {
+    if (!root.Tesseract && root.CELibs) await root.CELibs.charger('ocr');
     if (!root.Tesseract) throw new Error('Le module de reconnaissance de texte est introuvable (app/vendor/ocr).');
     var dossier = dossierOcr();
     if (!ocrWorker) {

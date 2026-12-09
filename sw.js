@@ -2,7 +2,7 @@
 const CACHE = 'candidature-express-1.6.0';
 const FICHIERS = [
   './', './index.html', './manifest.webmanifest',
-  './app/style.css', './app/core.js', './app/documents.js', './app/ai.js', './app/ui.js', './app/veille.js', './app/sources.js', './app/geo.js', './app/vendor/communes.js',
+  './app/style.css', './app/libs.js', './app/core.js', './app/documents.js', './app/ai.js', './app/ui.js', './app/veille.js', './app/sources.js', './app/geo.js', './app/vendor/communes.js',
   './app/vendor/pdf.min.js', './app/vendor/pdf.worker.min.js', './app/vendor/mammoth.browser.min.js',
   './app/vendor/docx.min.js', './app/vendor/anthropic-sdk.min.js',
   './app/icones/icone-192.png', './app/vendor/polices/inter-latin-wght-normal.woff2', './app/vendor/polices/inter-latin-ext-wght-normal.woff2', './app/vendor/polices/signature/great-vibes.woff2', './app/vendor/polices/signature/dancing-script.woff2', './app/vendor/polices/signature/allura.woff2', './app/vendor/polices/signature/sacramento.woff2', './app/vendor/polices/cv/lora-400-normal.woff2', './app/vendor/polices/cv/lora-700-normal.woff2', './app/vendor/polices/cv/lora-400-italic.woff2', './app/vendor/polices/cv/montserrat-400-normal.woff2', './app/vendor/polices/cv/montserrat-700-normal.woff2', './app/vendor/polices/cv/montserrat-400-italic.woff2', './app/icones/icone-512.png'
