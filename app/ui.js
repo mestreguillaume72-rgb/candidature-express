@@ -22,7 +22,8 @@
     reglages: 'M12 15a3 3 0 100-6 3 3 0 000 6zM19 12a7 7 0 00-.1-1.2l2-1.6-2-3.4-2.4 1a7 7 0 00-2-1.2L14 3h-4l-.5 2.6a7 7 0 00-2 1.2l-2.4-1-2 3.4 2 1.6A7 7 0 005 12c0 .4 0 .8.1 1.2l-2 1.6 2 3.4 2.4-1a7 7 0 002 1.2L10 21h4l.5-2.6a7 7 0 002-1.2l2.4 1 2-3.4-2-1.6c.1-.4.1-.8.1-1.2z',
     fichier: 'M7 3h7l5 5v13H7zM14 3v5h5',
     cloche: 'M6 16V11a6 6 0 1112 0v5l2 2H4zM10 20a2 2 0 004 0',
-    coche: 'M5 12l5 5 9-10'
+    coche: 'M5 12l5 5 9-10',
+    aide: 'M12 21a9 9 0 100-18 9 9 0 000 18zM9.5 9a2.5 2.5 0 114 2c-1 .7-1.5 1.2-1.5 2.5M12 17h.01'
   };
   function icone(nom) {
     const ns = 'http://www.w3.org/2000/svg';
@@ -215,19 +216,73 @@
     });
   }
 
+  // Bulles « ? » ajoutées aux champs, listes et cases qui n'ont pas encore d'explication.
+  function ajouterAidesAuto(zone) {
+    const A = root.CEAide;
+    if (!A || !zone) return;
+    zone.querySelectorAll('label.champ > span:first-child, label.case').forEach(el => {
+      if (el.querySelector('.aide')) return;
+      const brut = el.classList.contains('case') ? Array.prototype.filter.call(el.childNodes, n => n.nodeType === 3).map(n => n.nodeValue).join('') : (el.querySelector('span') && el.classList.contains('titre-champ') ? el.querySelector('span').textContent : el.textContent);
+      const ex = A.champ(brut);
+      if (ex) el.appendChild(aide(ex));
+    });
+  }
+
+  // ---------- Aide : questions fréquentes ----------
+  function vueAide(main) {
+    const A = root.CEAide;
+    main.appendChild(h('div', { class: 'titre-vue' }, h('h1', null, 'Aide et questions fréquentes')));
+    main.appendChild(h('p', { class: 'intro' }, "À quoi sert chaque onglet, comment utiliser chaque fonction, et les solutions aux problèmes courants. Les « ? » à côté des champs expliquent aussi quoi y écrire."));
+    const recherche = h('input', { type: 'search', id: 'faq-recherche', placeholder: 'Chercher dans l’aide (ex. signature, PDF, langue)…', autocomplete: 'off' });
+    const vide = h('p', { class: 'petit', id: 'faq-vide', hidden: true }, 'Aucune réponse ne correspond. Essaie un autre mot.');
+    main.appendChild(h('div', { class: 'carte faq-recherche' }, recherche));
+    main.appendChild(carte('Les onglets', h('div', { class: 'faq-onglets' }, ['accueil', 'profil', 'veille', 'candidatures', 'suivi', 'reglages'].map(v => {
+      const b = h('button', { type: 'button', class: 'faq-onglet', id: 'faq-onglet-' + v }, icone(v), h('b', null, { accueil: 'Accueil', profil: 'Profil', veille: 'Offres', candidatures: 'Candidatures', suivi: 'Suivi', reglages: 'Réglages' }[v]), h('span', null, A ? A.NAV[v] : ''));
+      b.onclick = () => aller(v);
+      return b;
+    }))));
+    const blocs = [];
+    (A ? A.FAQ : []).forEach((r, i) => {
+      const qs = r.questions.map(([q, rep], j) => {
+        const d = h('details', { class: 'faq-q', id: 'faq-' + i + '-' + j }, h('summary', null, q), h('p', null, rep));
+        return d;
+      });
+      const bloc = h('section', { class: 'carte faq-rubrique' }, h('h2', null, r.titre), qs);
+      blocs.push({ bloc, qs });
+      main.appendChild(bloc);
+    });
+    main.appendChild(vide);
+    recherche.addEventListener('input', () => {
+      const mots = recherche.value.toLowerCase().normalize('NFD').replace(/[̀-ͯ]/g, '').split(/\s+/).filter(Boolean);
+      let total = 0;
+      blocs.forEach(({ bloc, qs }) => {
+        let n = 0;
+        qs.forEach(d => {
+          const txt = d.textContent.toLowerCase().normalize('NFD').replace(/[̀-ͯ]/g, '');
+          const ok = mots.every(m => txt.includes(m));
+          d.hidden = !ok; d.open = !!mots.length && ok;
+          if (ok) n++;
+        });
+        bloc.hidden = !n; total += n;
+      });
+      vide.hidden = total > 0;
+    });
+  }
+
   function rendre() {
     const app = document.getElementById('app');
     app.textContent = '';
     appliquerTheme();
+    Core.reglerLangueDocs(D.reglages.langueDocs);
     if (!D.veille || !Array.isArray(D.veille.recherches)) D.veille = V.migrerVeille(D.veille);
-    const nav = [['accueil', 'Accueil'], ['profil', 'Profil'], ['veille', 'Offres'], ['candidatures', 'Candidatures'], ['suivi', 'Suivi'], ['reglages', 'Réglages']];
+    const nav = [['accueil', 'Accueil'], ['profil', 'Profil'], ['veille', 'Offres'], ['candidatures', 'Candidatures'], ['suivi', 'Suivi'], ['reglages', 'Réglages'], ['aide', 'Aide']];
     const nbNouvelles = D.veille.offres.filter(o => o.statut === 'nouvelle').length;
     const aRelancer = D.candidatures.filter(c => Core.relanceAFaire(c)).length;
     app.appendChild(h('header', { class: 'barre' },
-      h('div', { class: 'marque' }, h('span', { class: 'logo' }, icone('coche')), h('span', { class: 'marque-nom' }, 'Candidature', h('em', null, 'Express')),
+      h('div', { class: 'marque' }, h('span', { class: 'logo' }, icone('coche')), h('span', { class: 'marque-nom ne-pas-traduire' }, 'Candidature', h('em', null, 'Express')),
         etat.installation ? bouton('Installer', async () => { const ev = etat.installation; etat.installation = null; ev.prompt(); try { await ev.userChoice; } catch (e) { /* rien */ } rendre(); }, { classe: 'petit-btn installer', id: 'btn-installer' }) : null),
       h('nav', null, nav.map(([v, t]) => {
-        const b = h('button', { type: 'button', class: 'onglet-nav' + ((etat.vue === v || (v === 'candidatures' && etat.vue === 'detail')) ? ' actif' : ''), id: 'nav-' + v }, icone(v), h('span', null, t), v === 'suivi' && aRelancer ? h('span', { class: 'pastille' }, String(aRelancer)) : null, v === 'veille' && nbNouvelles ? h('span', { class: 'pastille', id: 'pastille-veille' }, String(nbNouvelles)) : null);
+        const b = h('button', { type: 'button', class: 'onglet-nav' + ((etat.vue === v || (v === 'candidatures' && etat.vue === 'detail')) ? ' actif' : ''), id: 'nav-' + v, title: (root.CEAide && root.CEAide.NAV[v]) || null }, icone(v), h('span', null, t), v === 'suivi' && aRelancer ? h('span', { class: 'pastille' }, String(aRelancer)) : null, v === 'veille' && nbNouvelles ? h('span', { class: 'pastille', id: 'pastille-veille' }, String(nbNouvelles)) : null);
         b.onclick = () => aller(v);
         return b;
       })),
@@ -243,9 +298,11 @@
     if (D.reglages.mode === 'api' && !AI.cleIA(D.reglages)) {
       app.appendChild(h('div', { class: 'bandeau' }, 'Aucune clé API : ajoute-la dans ', lien('Réglages', () => aller('reglages')), ', ou choisis le mode « sans clé » (copier-coller dans ChatGPT ou Claude).'));
     }
-    const main = h('main', { class: 'contenu', 'data-vue': etat.vue });
+    const arrivee = etat.derniereVue !== etat.vue; etat.derniereVue = etat.vue;
+    const main = h('main', { class: 'contenu' + (arrivee ? ' arrivee' : ''), 'data-vue': etat.vue });
     app.appendChild(main);
-    ({ accueil: vueAccueil, profil: vueProfil, veille: vueVeille, candidatures: vueCandidatures, detail: vueDetail, suivi: vueSuivi, reglages: vueReglages }[etat.vue] || vueProfil)(main);
+    ({ accueil: vueAccueil, profil: vueProfil, veille: vueVeille, candidatures: vueCandidatures, detail: vueDetail, suivi: vueSuivi, reglages: vueReglages, aide: vueAide }[etat.vue] || vueProfil)(main);
+    ajouterAidesAuto(main);
     majAssistant();
     animerChiffres(main);
   }
@@ -356,7 +413,7 @@
     main.appendChild(h('section', { class: 'hero' },
       h('div', { class: 'etoiles', 'aria-hidden': 'true' }, Array.from({ length: 14 }, (_, i) => h('i', { style: 'left:' + ((i * 37) % 100) + '%;top:' + ((i * 53) % 90 + 5) + '%;animation-delay:' + ((i * 0.37) % 3).toFixed(2) + 's' }))),
       h('div', { class: 'hero-texte' },
-        h('div', { class: 'hero-sur' }, new Date().toLocaleDateString('fr-FR', { weekday: 'long', day: 'numeric', month: 'long' })),
+        h('div', { class: 'hero-sur' }, new Date().toLocaleDateString(root.CEI18n ? root.CEI18n.locale() : 'fr-FR', { weekday: 'long', day: 'numeric', month: 'long' })),
         h('h1', { class: 'bonjour' }, 'Bonjour' + (p.identite.prenom ? ' ' + p.identite.prenom : '') + ' 👋'),
         h('p', null, pert0 ? pert0 + " nouvelle(s) offre(s) pertinente(s) t'attendent. On s'y met ?" : "Voici où en est ta recherche d'emploi."),
         h('div', { class: 'ligne' },
@@ -605,7 +662,7 @@
 
     // Identité
     main.appendChild(carte('Identité et coordonnées', h('div', { class: 'grille' },
-      champ('Prénom', idt, 'prenom', { id: 'p-prenom', effacable: true }), champ('Nom', idt, 'nom', { id: 'p-nom', effacable: true }),
+      champ('Prénom', idt, 'prenom', { id: 'p-prenom', effacable: true }), champ('Nom', idt, 'nom', { id: 'p-nom', effacable: true, aide: "Ton nom de famille. Il apparaît en haut du CV, dans la lettre et dans le nom des fichiers." }),
       champ('Titre / métier', idt, 'titre', { id: 'p-titre', effacable: true, placeholder: 'ex. Assistante commerciale' }),
       champ('E-mail', idt, 'email', { type: 'email', id: 'p-email', effacable: true }), champ('Téléphone', idt, 'telephone', { type: 'tel', id: 'p-tel', effacable: true }),
       champ('Ville', idt, 'ville', { id: 'p-ville', effacable: true, placeholder: 'ex. Lyon (69)' }), champ('Adresse (facultatif)', idt, 'adresse', { id: 'p-adresse', effacable: true }),
@@ -686,7 +743,7 @@
 
     // Certifications, projets, intérêts
     main.appendChild(carte('Certifications et habilitations',
-      p.certifications.map((x, i) => h('div', { class: 'ligne' }, champ('Nom', x, 'nom'), champ('Organisme', x, 'organisme'), champ('Date', x, 'date'), croix(() => supprimer('Certification « ' + (x.nom || '') + ' »', () => p.certifications.splice(i, 1)), 'Supprimer', 'cert-x-' + i))),
+      p.certifications.map((x, i) => h('div', { class: 'ligne' }, champ('Nom', x, 'nom', { aide: "Le nom exact du certificat ou de l'habilitation (ex. « CACES R489 cat. 3 », « SST »)." }), champ('Organisme', x, 'organisme'), champ('Date', x, 'date'), croix(() => supprimer('Certification « ' + (x.nom || '') + ' »', () => p.certifications.splice(i, 1)), 'Supprimer', 'cert-x-' + i))),
       bouton('+ Ajouter (CACES, SST, TOEIC…)', () => { p.certifications.push({ id: Core.uid('cert'), nom: '', organisme: '', date: '' }); sauver(); rendre(); })));
     main.appendChild(carte('Projets, bénévolat, engagements',
       p.projets.map((x, i) => h('div', { class: 'element' }, h('div', { class: 'element-tete' }, h('b', null, x.titre || 'Nouveau projet'), croix(() => supprimer('Projet « ' + (x.titre || '') + ' »', () => p.projets.splice(i, 1)), 'Supprimer ce projet', 'proj-x-' + i)), h('div', { class: 'grille' }, champ('Titre', x, 'titre'), champ('Date', x, 'date'), champ('Description', x, 'description', { large: true })))),
@@ -1003,10 +1060,10 @@
         occupe ? h('div', { class: 'petit occupe', 'data-etape': c.id }, c.etape || 'Génération en cours… (1 à 2 minutes)') : null,
         c.erreur ? h('div', { class: 'petit erreur-texte' }, c.erreur) : null),
       h('div', { class: 'outils' },
-        c.resultat ? bouton('Ouvrir', () => { etat.onglet = 'cv'; aller('detail', c.id); }, { classe: 'principal' }) : null,
+        c.resultat ? bouton('Ouvrir', () => { etat.onglet = 'cv'; aller('detail', c.id); }, { classe: 'principal ouvrir-cand' }) : null,
         c.resultat ? bouton('Postuler', () => { etat.candId = c.id; etat.onglet = 'envoi'; aller('detail', c.id); }, { titre: "Comment postuler, mail à l'employeur, téléchargement du CV et de la lettre" }) : null,
         !occupe ? bouton(c.resultat ? 'Régénérer' : 'Générer', () => generer(c), { confirmer: c.resultat ? 'Écraser mes modifications ?' : null }) : null,
-        !c.resultat ? bouton('Modifier', () => aller('detail', c.id)) : null,
+        !c.resultat ? bouton('Modifier', () => aller('detail', c.id), { classe: 'ouvrir-cand' }) : null,
         croix(() => supprimer('Candidature « ' + ([c.poste, c.entreprise].filter(Boolean).join(' — ') || 'offre') + ' »', () => { D.candidatures = D.candidatures.filter(x => x.id !== c.id); }), 'Supprimer cette candidature')));
   }
 
@@ -2105,7 +2162,7 @@
     zSite.addEventListener('keydown', (e) => { if (e.key === 'Enter') { e.preventDefault(); ajouterSite(); } });
     main.appendChild(carte(['Mes sites à surveiller', "N'importe quel site d'offres (agence d'intérim, site d'une entreprise…) : colle l'adresse de la page de résultats. Le logiciel la relit à chaque recherche, toutes les pages, et ne garde que les offres nouvelles."],
       h('p', { class: 'petit' }, (root.CEDesktop ? 'Ajoute n\'importe quel site : ' : 'Ajoute n\'importe quel site (lu automatiquement par le logiciel pour ordinateur ; ici, liens à ouvrir) : ') + "fais une recherche sur le site (poste, ville, filtres), copie l'adresse de la page de résultats et colle-la ici. Chaque site est visité à chaque recherche, avec les filtres de ta première recherche active."),
-      h('div', { class: 'ligne ajout-site' }, h('label', { class: 'champ large', for: 'site-perso-url' }, h('span', { class: 'titre-champ' }, 'Lien du site', boutonColler(zSite)), zSite), h('label', { class: 'champ', for: 'site-perso-nom' }, h('span', null, 'Nom'), zNom), bouton('Ajouter ce site', ajouterSite, { classe: 'principal', id: 'site-perso-ajouter' })),
+      h('div', { class: 'ligne ajout-site' }, h('label', { class: 'champ large', for: 'site-perso-url' }, h('span', { class: 'titre-champ' }, 'Lien du site', boutonColler(zSite)), zSite), h('label', { class: 'champ', for: 'site-perso-nom' }, etiquette('Nom', "Un nom court pour reconnaître ce site dans la liste (facultatif)."), zNom), bouton('Ajouter ce site', ajouterSite, { classe: 'principal', id: 'site-perso-ajouter' })),
       veille.sitesPerso.length ? h('ul', { class: 'liste-sites', id: 'liste-sites' }, veille.sitesPerso.map((x, i) => h('li', null,
         h('div', { class: 'cand-info' }, h('b', null, x.nom), h('div', { class: 'petit' }, h('a', { href: x.url, target: '_blank', rel: 'noopener' }, x.url))),
         croix(() => supprimer('Site « ' + x.nom + ' »', () => veille.sitesPerso.splice(i, 1)), 'Retirer ce site')))) : h('p', { class: 'vide' }, 'Aucun site ajouté pour le moment.')));
@@ -2273,6 +2330,20 @@
   function vueReglages(main) {
     const R = D.reglages;
     main.appendChild(h('div', { class: 'titre-vue' }, h('h1', null, 'Réglages')));
+    if (root.CEI18n) {
+      const options = () => root.CEI18n.LANGUES.map(([v, n]) => h('option', { value: v, class: 'ne-pas-traduire' }, n));
+      const selApp = h('select', { id: 'langue-appli' }, options());
+      selApp.value = R.langue || 'fr';
+      selApp.onchange = async () => { await root.CEApp.changerLangue(selApp.value); notifier('Langue changée. Tes données sont intactes.', 'ok'); };
+      const selDocs = h('select', { id: 'langue-docs' }, options());
+      selDocs.value = R.langueDocs || 'fr';
+      selDocs.onchange = () => { R.langueDocs = selDocs.value; Core.reglerLangueDocs(R.langueDocs); sauver(true); rendre(); notifier('Les prochains CV et lettres seront écrits dans cette langue. Pour une candidature déjà prête, clique « Régénérer ».', 'ok'); };
+      main.appendChild(carte(['Langue', "La langue de l'application (menus, boutons, explications) et, à part, la langue dans laquelle l'IA écrit tes CV et lettres. Changer de langue ne modifie aucune donnée."],
+        h('div', { class: 'grille' },
+          h('label', { class: 'champ', for: 'langue-appli' }, h('span', null, "Langue de l'application"), selApp),
+          h('label', { class: 'champ', for: 'langue-docs' }, h('span', null, 'Langue du CV et de la lettre'), selDocs)),
+        h('p', { class: 'petit' }, "Pour un CV en anglais ou en espagnol, l'IA traduit l'accroche, les missions et la lettre ; les intitulés de postes, d'entreprises et de diplômes restent tels qu'écrits dans ton profil (traduis-les dans ton profil si tu le souhaites).")));
+    }
     const radio = (val, texte, detail) => {
       const el = h('input', { type: 'radio', name: 'mode', id: 'mode-' + val, value: val });
       el.checked = R.mode === val;
@@ -2470,5 +2541,17 @@
 
   if (root.matchMedia) { try { root.matchMedia('(prefers-color-scheme: dark)').addEventListener('change', () => { if ((D.reglages.theme || 'clair') === 'auto') rendre(); }); } catch (e) { /* ancien Safari */ } }
   root.CEApp = { rendre, donnees: () => D };
-  document.addEventListener('DOMContentLoaded', rendre);
+  // Langue : chargée avant le premier affichage. Changer de langue ne touche à aucune donnée.
+  async function appliquerLangue(l) {
+    if (!root.CEI18n) return;
+    if (l && l !== 'fr') { try { await root.CELibs.charger('langue-' + l); } catch (e) { l = 'fr'; } }
+    root.CEI18n.choisir(l || 'fr');
+  }
+  async function demarrer() {
+    if (!D.reglages.langue && root.CEI18n) { D.reglages.langue = root.CEI18n.langueNavigateur(); sauver(); }
+    try { await appliquerLangue(D.reglages.langue); } catch (e) { /* reste en français */ }
+    rendre();
+  }
+  root.CEApp.changerLangue = async (l) => { D.reglages.langue = l; sauver(true); await appliquerLangue(l); rendre(); };
+  if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', demarrer); else demarrer();
 })(this);

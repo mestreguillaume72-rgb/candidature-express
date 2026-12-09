@@ -1006,3 +1006,46 @@ input:focus, textarea:focus, select:focus { border-color: #6366f1; box-shadow: 0
 /* Petits textes du CV : jamais sous 8,5 pt, même après réduction pour tenir sur une page */
 .page .cv-date, .page .cv-etiquettes span, .page .cv-contact-ligne, .page .cv-tete-contact, .page .cv-atouts span, .titres-espace .cv-principal h2 { font-size: max(.92em, 8.5pt); }
 .objectif-resume { margin: 0 0 8px; }
+
+/* ---------- 1.7 : onglet Aide (FAQ), 7 onglets, langue, touches de vie ---------- */
+@media (max-width: 700px) {
+  .barre nav { grid-template-columns: repeat(7, 1fr); }
+  .onglet-nav { font-size: 9.5px; min-width: 0; }
+  .onglet-nav span:not(.pastille) { max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+}
+.faq-recherche { padding: 12px 14px; }
+.faq-recherche input { width: 100%; font-size: 16px; padding: 12px 14px 12px 40px; border-radius: 12px; background: var(--carte) url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%238b5cf6' stroke-width='2' stroke-linecap='round'%3E%3Ccircle cx='11' cy='11' r='7'/%3E%3Cpath d='M21 21l-5-5'/%3E%3C/svg%3E") 12px center / 18px no-repeat; }
+.faq-onglets { display: grid; grid-template-columns: repeat(auto-fill, minmax(210px, 1fr)); gap: 10px; }
+.faq-onglet { display: grid; grid-template-columns: auto 1fr; grid-template-rows: auto auto; column-gap: 10px; row-gap: 2px; align-items: center; text-align: left; padding: 12px 14px; border-radius: 14px; border: 1px solid var(--ligne); background: var(--carte); color: inherit; font: inherit; cursor: pointer; transition: transform .15s, box-shadow .2s, border-color .2s; }
+.faq-onglet .ico { grid-row: 1 / span 2; width: 34px; height: 34px; padding: 7px; border-radius: 10px; color: #fff; background: #4f46e5; background: var(--degrade, linear-gradient(120deg, #4f46e5, #8b5cf6)); box-shadow: 0 6px 16px -6px rgba(139, 92, 246, .8); }
+.faq-onglet span { font-size: 12.5px; color: var(--doux); line-height: 1.35; }
+.faq-onglet:hover { transform: translateY(-2px); border-color: #8b5cf6; box-shadow: 0 12px 26px -14px rgba(139, 92, 246, .9); }
+.faq-rubrique h2 { margin: 0 0 8px; font-size: 17px; }
+.faq-q { border-top: 1px solid var(--ligne); }
+.faq-q:first-of-type { border-top: 0; }
+.faq-q summary { list-style: none; cursor: pointer; padding: 11px 30px 11px 0; font-weight: 600; position: relative; }
+.faq-q summary::-webkit-details-marker { display: none; }
+.faq-q summary::after { content: '+'; position: absolute; right: 4px; top: 50%; transform: translateY(-50%); width: 22px; height: 22px; display: grid; place-items: center; border-radius: 50%; color: #7c3aed; border: 1px solid rgba(139, 92, 246, .5); transition: transform .2s, background .2s, color .2s; }
+.faq-q[open] summary::after { content: '–'; background: #7c3aed; color: #fff; transform: translateY(-50%) rotate(180deg); }
+.faq-q summary:hover { color: #7c3aed; }
+.faq-q p { margin: 0 0 12px; line-height: 1.55; color: var(--texte, inherit); animation: monter .2s ease-out both; }
+:root[data-theme="sombre"] .faq-onglet { background: #0f1626; }
+:root[data-theme="sombre"] .faq-q summary:hover, :root[data-theme="sombre"] .faq-q summary::after { color: #c4b5fd; }
+/* Reflet qui passe sur les boutons principaux au survol */
+.btn.principal { position: relative; overflow: hidden; }
+.btn.principal::after { content: ''; position: absolute; top: 0; bottom: 0; left: -60%; width: 40%; background: linear-gradient(100deg, transparent, rgba(255, 255, 255, .35), transparent); transform: skewX(-20deg); pointer-events: none; opacity: 0; }
+.btn.principal:hover::after { animation: reflet .8s ease-out; }
+@keyframes reflet { from { left: -60%; opacity: 1; } to { left: 130%; opacity: 1; } }
+/* Apparition douce de chaque écran et des cartes, en cascade */
+.contenu.arrivee > .carte { animation: monter .35s ease-out both; }
+.contenu.arrivee > .carte:nth-child(2) { animation-delay: .03s; } .contenu.arrivee > .carte:nth-child(3) { animation-delay: .06s; } .contenu.arrivee > .carte:nth-child(4) { animation-delay: .09s; } .contenu.arrivee > .carte:nth-child(5) { animation-delay: .12s; } .contenu.arrivee > .carte:nth-child(n+6) { animation-delay: .15s; }
+/* Bulle d'aide : petit rebond */
+.aide-btn { transition: transform .15s, background .2s, box-shadow .2s; }
+.aide-btn:hover { transform: scale(1.15); }
+/* Sélecteurs de langue */
+#langue-appli, #langue-docs { font-weight: 600; }
+@media (prefers-reduced-motion: reduce) {
+  .contenu.arrivee > .carte, .faq-q p, .aide-texte { animation: none; }
+  .btn.principal:hover::after { animation: none; }
+  .faq-onglet, .aide-btn { transition: none; }
+}

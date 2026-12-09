@@ -27,6 +27,8 @@
   }
   root.CEDom = { h: h };
 
+  // Titres fixes du CV et de la lettre dans la langue des documents (Réglages).
+  function W(t) { return Core.motDoc ? Core.motDoc(t) : t; }
   function nomComplet(idt) { return [idt.prenom, idt.nom].filter(Boolean).join(' '); }
 
   // ---------- CV ----------
@@ -39,7 +41,7 @@
     couleur = cv.couleur || M.couleur || couleur || '#1f4e79';
     var police = cv.police || M.police || 'inter';
     var contact = [idt.telephone, idt.email, idt.ville || idt.adresse, idt.linkedin, idt.site].filter(Boolean);
-    var infos = [idt.permis ? 'Permis ' + idt.permis.replace(/^permis\s*/i, '') : '', idt.mobilite, idt.disponibilite ? 'Disponibilité : ' + idt.disponibilite.replace(/^disponibilit[ée]\s*:?\s*/i, '') : ''].filter(Boolean);
+    var infos = [idt.permis ? W('Permis ') + idt.permis.replace(/^permis\s*/i, '') : '', idt.mobilite, idt.disponibilite ? W('Disponibilité : ') + idt.disponibilite.replace(/^disponibilit[ée]\s*:?\s*/i, '') : ''].filter(Boolean);
     var parCat = function (c) { return cv.competences.filter(function (x) { return x.categorie === c; }); };
     var noms = function (l) { return l.map(function (x) { return x.nom || x; }); };
     var rendreListe = function (liste, style) {
@@ -50,48 +52,48 @@
     var bloc = function (titre, contenu) { return contenu ? h('div', { class: 'cv-bloc' }, h('h3', null, titre), contenu) : null; };
     var blocComp = function (titre, liste) { return liste.length ? bloc(titre, rendreListe(liste, M.competences)) : null; };
     var blocListe = function (titre, liste) { return liste.length ? bloc(titre, h('ul', { class: 'cv-liste' }, liste.map(function (c) { return h('li', null, c); }))) : null; };
-    var langues = cv.langues.length ? bloc('Langues', h('ul', { class: 'cv-liste' }, cv.langues.map(function (l) { return h('li', null, h('b', null, l.langue), l.niveau ? ' – ' + l.niveau : ''); }))) : null;
-    var interets = blocListe("Centres d'intérêt", cv.interets);
+    var langues = cv.langues.length ? bloc(W('Langues'), h('ul', { class: 'cv-liste' }, cv.langues.map(function (l) { return h('li', null, h('b', null, l.langue), l.niveau ? ' – ' + l.niveau : ''); }))) : null;
+    var interets = blocListe(W("Centres d'intérêt"), cv.interets);
     var photo = cv.photo && !M.sansPhoto ? h('img', { class: 'cv-photo', src: cv.photo, alt: '' }) : null;
     var entete = h('header', { class: 'cv-entete' }, h('h1', null, nomComplet(idt) || 'Prénom Nom'), cv.titre ? h('p', { class: 'cv-titre' }, cv.titre) : null);
     var accroche = cv.accroche ? h('p', { class: 'cv-accroche' }, cv.accroche) : null;
     var section = function (titre, contenu) { return contenu && (!Array.isArray(contenu) || contenu.length) ? h('section', { class: 'cv-section' }, h('h2', null, h('span', null, titre)), contenu) : null; };
-    var sExp = cv.experiences.length ? section('Expériences professionnelles', cv.experiences.map(function (e) {
+    var sExp = cv.experiences.length ? section(W('Expériences professionnelles'), cv.experiences.map(function (e) {
       return h('div', { class: 'cv-exp' },
         h('div', { class: 'cv-exp-tete' }, h('b', null, e.poste), h('span', { class: 'cv-date' }, e.periode)),
         h('div', { class: 'cv-sous' }, [e.entreprise, e.lieu].filter(Boolean).join(' · ')),
         e.missions.length ? h('ul', { class: 'cv-puces' }, e.missions.map(function (m) { return h('li', null, m); })) : null);
     })) : null;
-    var sForm = cv.formations.length ? section('Formation', cv.formations.map(function (f) {
+    var sForm = cv.formations.length ? section(W('Formation'), cv.formations.map(function (f) {
       return h('div', { class: 'cv-exp' },
         h('div', { class: 'cv-exp-tete' }, h('b', null, f.diplome), h('span', { class: 'cv-date' }, f.periode)),
         h('div', { class: 'cv-sous' }, [f.etablissement, f.lieu].filter(Boolean).join(' · ')),
         f.details ? h('div', { class: 'cv-detail' }, f.details) : null);
     })) : null;
-    var sCert = cv.certifications.length ? section(M.atouts ? 'Habilitations et certifications' : 'Certifications', h('ul', { class: 'cv-puces' }, cv.certifications.map(function (c) {
+    var sCert = cv.certifications.length ? section(M.atouts ? W('Habilitations et certifications') : W('Certifications'), h('ul', { class: 'cv-puces' }, cv.certifications.map(function (c) {
       return h('li', null, h('b', null, c.nom), [c.organisme, c.date].filter(Boolean).length ? ' – ' + [c.organisme, c.date].filter(Boolean).join(', ') : '');
     }))) : null;
-    var sProj = cv.projets.length ? section('Projets et engagements', cv.projets.map(function (p) {
+    var sProj = cv.projets.length ? section(W('Projets et engagements'), cv.projets.map(function (p) {
       return h('div', { class: 'cv-exp' }, h('div', { class: 'cv-exp-tete' }, h('b', null, p.titre), h('span', { class: 'cv-date' }, p.date)), p.description ? h('div', { class: 'cv-detail' }, p.description) : null);
     })) : null;
     var parcours = M.formationDabord ? [sForm, sExp] : [sExp, sForm];
     // Compétences en rubrique (une seule colonne) : une ligne par catégorie.
     var sCompLigne = function () {
-      var lignes = [['Savoir-faire', parCat('technique')], ['Logiciels', parCat('logiciel')], ['Qualités', parCat('savoir-etre')]].filter(function (x) { return x[1].length; });
-      var lg = cv.langues.length ? h('p', { class: 'cv-ligne-comp' }, h('b', null, 'Langues : '), cv.langues.map(function (l) { return l.langue + (l.niveau ? ' (' + l.niveau + ')' : ''); }).join(' · ')) : null;
+      var lignes = [[W('Savoir-faire'), parCat('technique')], [W('Logiciels'), parCat('logiciel')], [W('Qualités'), parCat('savoir-etre')]].filter(function (x) { return x[1].length; });
+      var lg = cv.langues.length ? h('p', { class: 'cv-ligne-comp' }, h('b', null, W('Langues : ')), cv.langues.map(function (l) { return l.langue + (l.niveau ? ' (' + l.niveau + ')' : ''); }).join(' · ')) : null;
       if (!lignes.length && !lg) return null;
-      return section('Compétences', [].concat(lignes.map(function (x) {
-        return M.competences === 'etiquettes' ? h('div', { class: 'cv-comp-groupe' }, h('b', null, x[0]), rendreListe(x[1], 'etiquettes')) : h('p', { class: 'cv-ligne-comp' }, h('b', null, x[0] + ' : '), noms(x[1]).join(' · '));
+      return section(W('Compétences'), [].concat(lignes.map(function (x) {
+        return M.competences === 'etiquettes' ? h('div', { class: 'cv-comp-groupe' }, h('b', null, x[0]), rendreListe(x[1], 'etiquettes')) : h('p', { class: 'cv-ligne-comp' }, h('b', null, x[0] + (Core.langueDocs && Core.langueDocs() !== 'fr' ? ': ' : ' : ')), noms(x[1]).join(' · '));
       }), [lg]).filter(Boolean));
     };
     var cote = function () {
       return h('aside', { class: 'cv-cote' },
         M.disposition.indexOf('gauche') === 0 ? photo : null,
-        M.disposition.indexOf('gauche') === 0 ? bloc('Contact', h('ul', { class: 'cv-liste' }, contact.map(function (c) { return h('li', null, c); }))) : null,
-        M.disposition.indexOf('gauche') === 0 || M.disposition === 'bandeau-degrade' ? blocListe('Informations', avecBande ? [] : infos) : null,
-        blocComp(M.disposition === 'bandeau' || M.disposition === 'duo' ? 'Compétences' : 'Compétences', parCat('technique')),
-        blocComp('Logiciels', parCat('logiciel')), blocComp('Qualités', parCat('savoir-etre')),
-        langues, M.disposition === 'duo' && cv.certifications.length ? bloc(M.atouts ? 'Habilitations' : 'Certifications', h('ul', { class: 'cv-liste' }, cv.certifications.map(function (c) { return h('li', null, h('b', null, c.nom), [c.organisme, c.date].filter(Boolean).length ? ' – ' + [c.organisme, c.date].filter(Boolean).join(', ') : ''); }))) : null, interets);
+        M.disposition.indexOf('gauche') === 0 ? bloc(W('Contact'), h('ul', { class: 'cv-liste' }, contact.map(function (c) { return h('li', null, c); }))) : null,
+        M.disposition.indexOf('gauche') === 0 || M.disposition === 'bandeau-degrade' ? blocListe(W('Informations'), avecBande ? [] : infos) : null,
+        blocComp(M.disposition === 'bandeau' || M.disposition === 'duo' ? W('Compétences') : W('Compétences'), parCat('technique')),
+        blocComp(W('Logiciels'), parCat('logiciel')), blocComp(W('Qualités'), parCat('savoir-etre')),
+        langues, M.disposition === 'duo' && cv.certifications.length ? bloc(M.atouts ? W('Habilitations') : W('Certifications'), h('ul', { class: 'cv-liste' }, cv.certifications.map(function (c) { return h('li', null, h('b', null, c.nom), [c.organisme, c.date].filter(Boolean).length ? ' – ' + [c.organisme, c.date].filter(Boolean).join(', ') : ''); }))) : null, interets);
     };
     var atouts = M.atouts ? infos.concat(cv.certifications.map(function (c) { return c.nom; })) : [];
     var bandeAtouts = atouts.length ? h('div', { class: 'cv-atouts' }, atouts.map(function (a) { return h('span', null, '✓ ' + a); })) : null;
@@ -142,14 +144,13 @@
     var paragraphes = String(l.corps || '').split(/\n\s*\n/).map(function (p) { return p.trim(); }).filter(Boolean);
     var ville = idt.ville || '';
     var o = cand.objectif || {}; // candidature spontanée : destinataire et adresse de l'entreprise
-    var date = Core.dateLongue(cand.dateLettre || Core.todayISO());
     var contenu = h('div', { class: 'page-contenu lettre' },
       h('div', { class: 'l-exp' }, h('b', null, nomComplet(idt)), [idt.adresse, idt.ville !== idt.adresse ? idt.ville : '', idt.telephone, idt.email].filter(Boolean).map(function (x) { return h('div', null, x); })),
       h('div', { class: 'l-dest' }, h('b', null, r.entreprise || cand.entreprise || ''),
-        o.destinataire ? h('div', null, "À l'attention de " + o.destinataire) : null,
+        o.destinataire ? h('div', null, W("À l'attention de ") + o.destinataire) : null,
         o.adresse ? h('div', null, o.adresse) : (r.lieu || cand.lieu) ? h('div', null, r.lieu || cand.lieu) : null),
-      h('div', { class: 'l-date' }, (ville ? 'À ' + ville + ', le ' : 'Le ') + date),
-      l.objet ? h('div', { class: 'l-objet' }, h('b', null, 'Objet : '), l.objet.replace(/^objet\s*:\s*/i, '')) : null,
+      h('div', { class: 'l-date' }, Core.ligneDateLettre(ville, cand.dateLettre || Core.todayISO())),
+      l.objet ? h('div', { class: 'l-objet' }, h('b', null, W('Objet : ')), l.objet.replace(/^objet\s*:\s*/i, '')) : null,
       h('div', { class: 'l-corps' }, paragraphes.map(function (p) { return h('p', null, p); })),
       h('div', { class: 'l-signature' }, Core.signatureActive(profil) ? h('img', { class: 'l-signature-img', src: profil.signature.image, alt: 'Signature' }) : null, h('div', null, nomComplet(idt)))
     );
@@ -263,11 +264,11 @@
     enfants.push(P(tete, { spacing: { after: 20 } }));
     if (cv.titre) enfants.push(P([T(cv.titre, { size: 24, bold: true })]));
     enfants.push(P([T([idt.telephone, idt.email, idt.ville || idt.adresse, idt.linkedin, idt.site].filter(Boolean).join('  |  '), { size: 18 })]));
-    var infos = [idt.permis ? 'Permis ' + idt.permis.replace(/^permis\s*/i, '') : '', idt.mobilite, idt.disponibilite].filter(Boolean);
+    var infos = [idt.permis ? W('Permis ') + idt.permis.replace(/^permis\s*/i, '') : '', idt.mobilite, idt.disponibilite].filter(Boolean);
     if (infos.length) enfants.push(P([T(infos.join('  |  '), { size: 18 })]));
     if (cv.accroche) enfants.push(P([T(cv.accroche, { italics: true })], { spacing: { before: 100, after: 60 } }));
     if (cv.experiences.length) {
-      enfants.push(titre('Expériences professionnelles'));
+      enfants.push(titre(W('Expériences professionnelles')));
       cv.experiences.forEach(function (e) {
         enfants.push(P([T(e.poste, { bold: true }), T(e.periode ? '   ' + e.periode : '', { color: '666666' })], { spacing: { before: 60, after: 0 } }));
         var sous = [e.entreprise, e.lieu].filter(Boolean).join(' · ');
@@ -276,7 +277,7 @@
       });
     }
     if (cv.formations.length) {
-      enfants.push(titre('Formation'));
+      enfants.push(titre(W('Formation')));
       cv.formations.forEach(function (f) {
         enfants.push(P([T(f.diplome, { bold: true }), T(f.periode ? '   ' + f.periode : '', { color: '666666' })], { spacing: { before: 40, after: 0 } }));
         var sous = [f.etablissement, f.lieu].filter(Boolean).join(' · ');
@@ -289,22 +290,22 @@
       if (l.length) enfants.push(P([T(nom + ' : ', { bold: true }), T(l.join(', '))]));
     };
     if (cv.competences.length || cv.langues.length) {
-      enfants.push(titre('Compétences'));
-      groupe('Compétences', 'technique');
-      groupe('Logiciels', 'logiciel');
-      groupe('Qualités', 'savoir-etre');
-      if (cv.langues.length) enfants.push(P([T('Langues : ', { bold: true }), T(cv.langues.map(function (l) { return l.langue + (l.niveau ? ' (' + l.niveau + ')' : ''); }).join(', '))]));
+      enfants.push(titre(W('Compétences')));
+      groupe(W('Compétences'), 'technique');
+      groupe(W('Logiciels'), 'logiciel');
+      groupe(W('Qualités'), 'savoir-etre');
+      if (cv.langues.length) enfants.push(P([T(W('Langues : '), { bold: true }), T(cv.langues.map(function (l) { return l.langue + (l.niveau ? ' (' + l.niveau + ')' : ''); }).join(', '))]));
     }
     if (cv.certifications.length) {
-      enfants.push(titre('Certifications'));
+      enfants.push(titre(W('Certifications')));
       cv.certifications.forEach(function (x) { enfants.push(puce([x.nom, x.organisme, x.date].filter(Boolean).join(' – '))); });
     }
     if (cv.projets.length) {
-      enfants.push(titre('Projets et engagements'));
+      enfants.push(titre(W('Projets et engagements')));
       cv.projets.forEach(function (x) { enfants.push(puce([x.titre, x.description].filter(Boolean).join(' : '))); });
     }
     if (cv.interets.length) {
-      enfants.push(titre("Centres d'intérêt"));
+      enfants.push(titre(W("Centres d'intérêt")));
       enfants.push(P([T(cv.interets.join(', '))]));
     }
     var doc = new D.Document({
@@ -325,11 +326,11 @@
     [idt.adresse, idt.ville !== idt.adresse ? idt.ville : '', idt.telephone, idt.email].filter(Boolean).forEach(function (x) { enfants.push(P([T(x)])); });
     enfants.push(P([T(r.entreprise || cand.entreprise || '', { bold: true })], { alignment: D.AlignmentType.RIGHT, spacing: { before: 300 } }));
     var o = cand.objectif || {};
-    if (o.destinataire) enfants.push(P([T("À l'attention de " + o.destinataire)], { alignment: D.AlignmentType.RIGHT }));
+    if (o.destinataire) enfants.push(P([T(W("À l'attention de ") + o.destinataire)], { alignment: D.AlignmentType.RIGHT }));
     if (o.adresse) enfants.push(P([T(o.adresse)], { alignment: D.AlignmentType.RIGHT }));
     else if (r.lieu || cand.lieu) enfants.push(P([T(r.lieu || cand.lieu)], { alignment: D.AlignmentType.RIGHT }));
-    enfants.push(P([T((idt.ville ? 'À ' + idt.ville + ', le ' : 'Le ') + Core.dateLongue(cand.dateLettre || Core.todayISO()))], { alignment: D.AlignmentType.RIGHT, spacing: { before: 240, after: 240 } }));
-    if (l.objet) enfants.push(P([T('Objet : ', { bold: true }), T(l.objet.replace(/^objet\s*:\s*/i, ''))], { spacing: { after: 240 } }));
+    enfants.push(P([T(Core.ligneDateLettre(idt.ville, cand.dateLettre || Core.todayISO()))], { alignment: D.AlignmentType.RIGHT, spacing: { before: 240, after: 240 } }));
+    if (l.objet) enfants.push(P([T(W('Objet : '), { bold: true }), T(l.objet.replace(/^objet\s*:\s*/i, ''))], { spacing: { after: 240 } }));
     String(l.corps || '').split(/\n\s*\n/).map(function (p) { return p.trim(); }).filter(Boolean).forEach(function (p) {
       enfants.push(P([T(p.replace(/\s*\n\s*/g, ' '))], { spacing: { after: 160 }, alignment: D.AlignmentType.JUSTIFIED }));
     });

@@ -446,6 +446,46 @@
     ];
   }
 
+  // ---------- Langue des documents (CV et lettre) ----------
+  var LANGUE_DOCS = 'fr';
+  var NOMS_LANGUES = { fr: 'français', en: 'anglais', es: 'espagnol' };
+  var MOTS_DOCS = {
+    en: { 'Expériences professionnelles': 'Work experience', 'Formation': 'Education', 'Compétences': 'Skills', 'Langues': 'Languages', 'Langues : ': 'Languages: ',
+      'Certifications': 'Certifications', 'Habilitations et certifications': 'Licences and certifications', 'Habilitations': 'Licences', 'Projets et engagements': 'Projects and volunteering',
+      "Centres d'intérêt": 'Interests', 'Profil': 'Profile', 'Contact': 'Contact', 'Logiciels': 'Software', 'Savoir-être': 'Soft skills', 'Qualités': 'Strengths', 'Atouts': 'Key assets',
+      'Logiciels : ': 'Software: ', 'Savoir-être : ': 'Soft skills: ', 'Compétences : ': 'Skills: ', 'Permis': 'Driving licence', 'Permis : ': 'Driving licence: ', 'Mobilité': 'Mobility', 'Mobilité : ': 'Mobility: ',
+      'Disponibilité': 'Availability', 'Disponibilité : ': 'Availability: ', "aujourd'hui": 'present', 'Objet : ': 'Subject: ', "À l'attention de ": 'For the attention of ', 'Signature': 'Signature', 'Photo': 'Photo',
+      'Infos': 'Details', 'Savoir-faire': 'Skills', 'Informations': 'Details', 'Permis ': 'Driving licence ', 'Savoir-faire : ': 'Skills: ', 'Qualités : ': 'Strengths: ', 'En bref': 'At a glance', 'Coordonnées': 'Contact details', 'Parcours': 'Career' },
+    es: { 'Expériences professionnelles': 'Experiencia profesional', 'Formation': 'Formación', 'Compétences': 'Competencias', 'Langues': 'Idiomas', 'Langues : ': 'Idiomas: ',
+      'Certifications': 'Certificaciones', 'Habilitations et certifications': 'Habilitaciones y certificaciones', 'Habilitations': 'Habilitaciones', 'Projets et engagements': 'Proyectos y voluntariado',
+      "Centres d'intérêt": 'Intereses', 'Profil': 'Perfil', 'Contact': 'Contacto', 'Logiciels': 'Programas informáticos', 'Savoir-être': 'Competencias personales', 'Qualités': 'Cualidades', 'Atouts': 'Puntos fuertes',
+      'Logiciels : ': 'Programas: ', 'Savoir-être : ': 'Competencias personales: ', 'Compétences : ': 'Competencias: ', 'Permis': 'Permiso de conducir', 'Permis : ': 'Permiso de conducir: ', 'Mobilité': 'Movilidad', 'Mobilité : ': 'Movilidad: ',
+      'Disponibilité': 'Disponibilidad', 'Disponibilité : ': 'Disponibilidad: ', "aujourd'hui": 'actualidad', 'Objet : ': 'Asunto: ', "À l'attention de ": 'A la atención de ', 'Signature': 'Firma', 'Photo': 'Foto',
+      'Infos': 'Datos', 'Savoir-faire': 'Saber hacer', 'Informations': 'Datos', 'Permis ': 'Permiso de conducir ', 'Savoir-faire : ': 'Saber hacer: ', 'Qualités : ': 'Cualidades: ', 'En bref': 'En resumen', 'Coordonnées': 'Datos de contacto', 'Parcours': 'Trayectoria' }
+  };
+  var MOIS_DOCS = {
+    fr: ['janvier', 'février', 'mars', 'avril', 'mai', 'juin', 'juillet', 'août', 'septembre', 'octobre', 'novembre', 'décembre'],
+    en: ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December'],
+    es: ['enero', 'febrero', 'marzo', 'abril', 'mayo', 'junio', 'julio', 'agosto', 'septiembre', 'octubre', 'noviembre', 'diciembre']
+  };
+  function reglerLangueDocs(l) { LANGUE_DOCS = (l === 'en' || l === 'es') ? l : 'fr'; return LANGUE_DOCS; }
+  function langueDocs() { return LANGUE_DOCS; }
+  function motDoc(fr) { var d = MOTS_DOCS[LANGUE_DOCS]; return (d && d[fr]) || fr; }
+  // Ligne de date de la lettre : « À Lyon, le 3 mars 2026 » / « Lyon, March 3, 2026 » / « Lyon, 3 de marzo de 2026 ».
+  function ligneDateLettre(ville, iso) {
+    var p = String(iso || '').split('-').map(Number);
+    if (p.length !== 3 || !p[0]) return '';
+    var m = MOIS_DOCS[LANGUE_DOCS][p[1] - 1];
+    if (LANGUE_DOCS === 'en') return (ville ? ville + ', ' : '') + m + ' ' + p[2] + ', ' + p[0];
+    if (LANGUE_DOCS === 'es') return (ville ? ville + ', ' : '') + p[2] + ' de ' + m + ' de ' + p[0];
+    return (ville ? 'À ' + ville + ', le ' : 'Le ') + dateLongue(iso);
+  }
+  function consigneLangue() {
+    if (LANGUE_DOCS === 'fr') return '';
+    var n = NOMS_LANGUES[LANGUE_DOCS];
+    return 'LANGUE DES DOCUMENTS : écris tout le texte du CV et de la lettre (titreCV, accroche, missions, interets, lettre.objet, lettre.corps) en ' + n + ' soigné et naturel, avec les formules d\'appel et de politesse habituelles en ' + n + ' (ex. ' + (LANGUE_DOCS === 'en' ? '« Dear Hiring Manager, » … « Yours faithfully, »' : '« Estimados señores: » … « Atentamente, »') + '). Traduis fidèlement les missions du profil sans rien ajouter. Les champs motsCles, competencesManquantes et suggestions restent en français.';
+  }
+
   function buildGenerationPrompt(profil, cand, options) {
     options = options || {};
     var mots = Number(options.longueurLettre) || 300;
@@ -474,6 +514,7 @@
       '- Tu peux reformuler les missions avec le vocabulaire de l\'offre UNIQUEMENT si le sens reste vrai.',
       '- Orthographe et grammaire impeccables ; mots écrits en entier, sans abréviations (« février » et non « févr. »).',
       '- Ce qui manque au profil va dans competencesManquantes et suggestions, JAMAIS dans le CV ni la lettre.',
+      consigneLangue(),
       '',
       'LE CV DOIT TENIR SUR UNE PAGE A4 :',
       '- experiences : au maximum ' + LIMITES.experiences + ', les plus pertinentes pour ce poste en premier. Utilise les "id" du profil, tels quels. Écarte les expériences sans rapport si la place manque.',
@@ -483,7 +524,7 @@
       '- accroche : 2 à 3 phrases (300 caractères maximum) qui relient le parcours réel au poste.',
       '',
       'LA LETTRE DE MOTIVATION :',
-      '- Environ ' + mots + ' mots, ton ' + (str(options.ton) || 'professionnel') + ', en français soigné, sans formule creuse ni cliché.',
+      '- Environ ' + mots + ' mots, ton ' + (str(options.ton) || 'professionnel') + ', en ' + NOMS_LANGUES[LANGUE_DOCS] + ' soigné, sans formule creuse ni cliché.',
       '- 3 ou 4 paragraphes : 1) pourquoi cette entreprise et ce poste (éléments précis tirés de l\'offre), 2) ce que la personne apporte, avec des exemples concrets tirés de son profil, 3) motivation et adéquation, 4) conclusion avec proposition d\'entretien.',
       '- corps : commence par la formule d\'appel ("Madame, Monsieur," si aucun nom de recruteur n\'est donné) et finit par une formule de politesse complète. Paragraphes séparés par une ligne vide. Sans en-tête, sans adresse, sans date, sans signature (l\'application les ajoute).',
       '- objet : "Réponse à l\'annonce n° [référence] de [site] concernant le poste de [intitulé]" si la référence est connue, sinon "Candidature au poste de [intitulé]".',
@@ -521,8 +562,9 @@
     var r = cand.resultat || {};
     var l = r.lettre || {};
     return [
-      str(l.corps) ? 'Tu améliores une lettre de motivation en français selon la consigne de la personne.' : "Tu rédiges une lettre de motivation en français pour cette offre, à partir du profil de la personne : 3 ou 4 paragraphes (pourquoi cette entreprise et ce poste, ce que la personne apporte avec des exemples tirés de son profil, motivation, conclusion avec proposition d'entretien), ton " + (str(options.ton) || 'professionnel') + ".",
+      str(l.corps) ? 'Tu améliores une lettre de motivation en ' + NOMS_LANGUES[LANGUE_DOCS] + ' selon la consigne de la personne.' : "Tu rédiges une lettre de motivation en " + NOMS_LANGUES[LANGUE_DOCS] + " pour cette offre, à partir du profil de la personne : 3 ou 4 paragraphes (pourquoi cette entreprise et ce poste, ce que la personne apporte avec des exemples tirés de son profil, motivation, conclusion avec proposition d'entretien), ton " + (str(options.ton) || 'professionnel') + ".",
       "RÈGLES : n'invente aucun fait (expérience, chiffre, diplôme, outil). Garde environ " + (Number(options.longueurLettre) || 300) + " mots sauf si la consigne demande autre chose. Le corps commence par la formule d'appel et finit par la formule de politesse, paragraphes séparés par une ligne vide, sans en-tête ni signature.",
+      consigneLangue(),
       'CONSIGNE : ' + (str(consigne) || 'Améliore le style et la précision.'),
       cand.type === 'spontanee' ? "C'EST UNE CANDIDATURE SPONTANÉE (pas d'annonce).\n" + texteObjectif(cand.objectif) : 'POSTE : ' + str(r.poste || cand.poste) + ' chez ' + str(r.entreprise || cand.entreprise),
       'PROFIL (JSON) : ' + JSON.stringify(profilPourPrompt(profil)),
@@ -789,7 +831,7 @@
   }
 
   function periode(debut, fin, enCours) {
-    debut = str(debut); fin = enCours ? "aujourd'hui" : str(fin);
+    debut = str(debut); fin = enCours ? motDoc("aujourd'hui") : str(fin);
     if (debut && fin && debut !== fin) return debut + ' – ' + fin;
     return debut || fin;
   }
@@ -1094,6 +1136,7 @@
     parseJSONLenient: parseJSONLenient, buildImportPrompt: buildImportPrompt, buildGenerationPrompt: buildGenerationPrompt,
     buildLettrePrompt: buildLettrePrompt, applyGeneration: applyGeneration, cvComplet: cvComplet, resolveCV: resolveCV,
     periode: periode, todayISO: todayISO, addDays: addDays, dateLongue: dateLongue, dateCourte: dateCourte,
+    reglerLangueDocs: reglerLangueDocs, langueDocs: langueDocs, motDoc: motDoc, ligneDateLettre: ligneDateLettre, consigneLangue: consigneLangue,
     relanceAFaire: relanceAFaire, marquerEnvoyee: marquerEnvoyee, nomStatut: nomStatut, toCSV: toCSV,
     contactsOffre: contactsOffre, fusionnerContact: fusionnerContact, CLIENTS_MAIL: CLIENTS_MAIL, normaliserMails: normaliserMails, clientConseille: clientConseille, messageMail: messageMail, lienComposition: lienComposition,
     POLICES_SIGNATURE: POLICES_SIGNATURE, normaliserSignature: normaliserSignature, signatureActive: signatureActive,

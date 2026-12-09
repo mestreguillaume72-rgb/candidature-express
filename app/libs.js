@@ -10,7 +10,9 @@
     word: { fichiers: ['app/vendor/mammoth.browser.min.js'], pret: function () { return !!root.mammoth; } },
     docx: { fichiers: ['app/vendor/docx.min.js'], pret: function () { return !!root.docx; } },
     ocr: { fichiers: ['app/vendor/ocr/tesseract.min.js'], pret: function () { return !!root.Tesseract; } },
-    claude: { fichiers: ['app/vendor/anthropic-sdk.min.js'], pret: function () { return !!root.Anthropic; } }
+    claude: { fichiers: ['app/vendor/anthropic-sdk.min.js'], pret: function () { return !!root.Anthropic; } },
+    'langue-en': { fichiers: ['app/i18n-en.js'], pret: function () { return !!root.CE_I18N_EN; } },
+    'langue-es': { fichiers: ['app/i18n-es.js'], pret: function () { return !!root.CE_I18N_ES; } }
   };
   var enCours = {};
   // Dossier de l'application (même logique que les autres scripts : à côté de index.html).

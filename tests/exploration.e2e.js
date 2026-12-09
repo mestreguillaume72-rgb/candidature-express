@@ -2,7 +2,9 @@
 // sur ordinateur et téléphone, en thème clair et sombre. On vérifie : aucune erreur JavaScript,
 // aucun texte « undefined / NaN / [object Object] », aucun débordement horizontal sur téléphone,
 // et des données d'anciennes versions affichées sans erreur.
-// Lancement : node tests/exploration.e2e.js
+// Puis la même exploration en anglais et en espagnol : chaque texte affiché doit être traduit
+// (hors données de la personne), et changer de langue ne doit rien effacer.
+// Lancement : node tests/exploration.e2e.js   (COLLECTE=fichier.json : liste les textes à traduire)
 const { chromium } = require('playwright');
 const path = require('path');
 const assert = require('assert/strict');
@@ -11,6 +13,8 @@ const { spawn } = require('child_process');
 const RACINE = path.resolve(__dirname, '..');
 const PORT = 8768;
 const URL_APP = 'http://127.0.0.1:' + PORT + '/index.html';
+const COLLECTE = process.env.COLLECTE || '';
+const fs = require('fs');
 
 const PREPARER = () => {
   const D = CEApp.donnees();
@@ -49,16 +53,30 @@ const PREPARER = () => {
   const navigateur = await chromium.launch();
   const problemes = [];
   let ecrans = 0;
-  for (const [largeur, hauteur, appareil] of [[1280, 900, 'ordinateur'], [390, 844, 'téléphone']]) {
-    for (const theme of ['clair', 'sombre']) {
+  const nonTraduits = new Map();
+  const combinaisons = [];
+  for (const langue of COLLECTE ? ['en'] : ['fr', 'en', 'es']) {
+    for (const [largeur, hauteur, appareil] of [[1280, 900, 'ordinateur'], [390, 844, 'téléphone']]) {
+      for (const theme of ['clair', 'sombre']) {
+        if (langue !== 'fr' && (appareil === 'ordinateur') !== (theme === 'clair')) continue;
+        combinaisons.push([langue, largeur, hauteur, appareil, theme]);
+      }
+    }
+  }
+  for (const [langue, largeur, hauteur, appareil, theme] of combinaisons) {
+    {
       const page = await navigateur.newPage({ viewport: { width: largeur, height: hauteur } });
-      const ou = () => appareil + '/' + theme + '/' + page.__ecran;
+      const ou = () => langue + '/' + appareil + '/' + theme + '/' + page.__ecran;
       page.on('pageerror', e => problemes.push(ou() + ' : erreur JS : ' + e.message));
       page.on('console', m => { if (m.type() === 'error' && !/favicon|ERR_|net::/.test(m.text())) problemes.push(ou() + ' : console : ' + m.text()); });
       await page.goto(URL_APP);
       await page.waitForSelector('#nav-profil');
       await page.evaluate(PREPARER);
       await page.evaluate((t) => { CEApp.donnees().reglages.theme = t; CEApp.rendre(); }, theme);
+      const avant = await page.evaluate(() => JSON.stringify(CEApp.donnees()).length);
+      await page.evaluate(async ([l, collecte]) => { if (collecte) window.CE_I18N_EN = {}; await CEApp.changerLangue(l); }, [langue, !!COLLECTE]);
+      const apres = await page.evaluate(() => { const D = JSON.parse(JSON.stringify(CEApp.donnees())); D.reglages.langue = 'fr'; return JSON.stringify(D).length; });
+      if (Math.abs(apres - avant) > 4) problemes.push(langue + ' : changer de langue a modifié les données');
       const verifier = async (ecran) => {
         page.__ecran = ecran; ecrans++;
         await page.waitForTimeout(80);
@@ -75,11 +93,11 @@ const PREPARER = () => {
           const larges = [...document.querySelectorAll('main button, main input, main select, main textarea, main .carte')].filter(e => { const r = e.getBoundingClientRect(); return r.width > 0 && (r.right > window.innerWidth + 2 || r.left < -2); }).slice(0, 3).map(e => (e.id || e.className || e.tagName) + ' ' + Math.round(e.getBoundingClientRect().right));
           return { mauvais, deborde, larges };
         });
-        if (res.mauvais.length) problemes.push(appareil + '/' + theme + '/' + ecran + ' : texte suspect ' + res.mauvais.join(', '));
-        if (res.deborde > 2) problemes.push(appareil + '/' + theme + '/' + ecran + ' : débordement horizontal de ' + res.deborde + ' px');
-        if (res.larges.length && appareil === 'téléphone') problemes.push(appareil + '/' + theme + '/' + ecran + ' : éléments hors écran : ' + res.larges.join(' | '));
+        if (res.mauvais.length) problemes.push(langue + '/' + appareil + '/' + theme + '/' + ecran + ' : texte suspect ' + res.mauvais.join(', '));
+        if (res.deborde > 2) problemes.push(langue + '/' + appareil + '/' + theme + '/' + ecran + ' : débordement horizontal de ' + res.deborde + ' px');
+        if (res.larges.length && appareil === 'téléphone') problemes.push(langue + '/' + appareil + '/' + theme + '/' + ecran + ' : éléments hors écran : ' + res.larges.join(' | '));
       };
-      const vues = ['accueil', 'profil', 'veille', 'candidatures', 'suivi', 'reglages'];
+      const vues = ['accueil', 'profil', 'veille', 'candidatures', 'suivi', 'reglages', 'aide'];
       for (const v of vues) {
         await page.evaluate((v) => document.getElementById('nav-' + v).click(), v);
         await verifier(v);
@@ -93,7 +111,7 @@ const PREPARER = () => {
       for (const id of ['c-annonce', 'c-spont', 'c-ancien', 'c-brouillon']) {
         await page.evaluate((id) => { const D = CEApp.donnees(); const c = D.candidatures.find(x => x.id === id); window.__aller = c; }, id);
         await page.evaluate(() => document.getElementById('nav-candidatures').click());
-        await page.locator('#liste-cand .cand[data-id="' + id + '"]').locator('button:has-text("Ouvrir"), button:has-text("Modifier")').first().click();
+        await page.locator('#liste-cand .cand[data-id="' + id + '"]').locator('button.ouvrir-cand').first().click();
         if (id === 'c-brouillon') { await verifier('detail-' + id); continue; }
         for (const o of ['cv', 'lettre', 'envoi']) {
           await page.click('#onglet-' + o);
@@ -106,12 +124,26 @@ const PREPARER = () => {
       await verifier('reglages-claude');
       await page.evaluate(() => { const D = CEApp.donnees(); D.reglages.fournisseur = 'autre'; CEApp.rendre(); });
       await verifier('reglages-ia-perso');
+      await page.evaluate(() => { const D = CEApp.donnees(); D.reglages.mode = 'manuel'; CEApp.rendre(); });
+      if (langue !== 'fr') {
+        // Textes restés en français : tout ce qui n'est pas une donnée de la personne.
+        const reste = await page.evaluate(() => {
+          const donnees = [];
+          const parcourir = (x) => { if (typeof x === 'string') donnees.push(x.toLowerCase()); else if (x && typeof x === 'object') Object.values(x).forEach(parcourir); };
+          parcourir(CEApp.donnees());
+          const tout = donnees.join('\n');
+          return [...CEI18n.manquants].filter(m => !tout.includes(m.toLowerCase()));
+        });
+        reste.forEach(m => nonTraduits.set(m, (nonTraduits.get(m) || ou())));
+      }
       await page.close();
     }
   }
   await navigateur.close();
   serveur.kill();
+  if (COLLECTE) { fs.writeFileSync(COLLECTE, JSON.stringify([...nonTraduits.keys()], null, 1)); console.log(nonTraduits.size + ' textes à traduire → ' + COLLECTE); return; }
+  for (const [m, ou] of nonTraduits) problemes.push(ou + ' : non traduit : « ' + m + ' »');
   if (problemes.length) { console.error('PROBLÈMES TROUVÉS (' + problemes.length + ') :\n' + [...new Set(problemes)].join('\n')); process.exit(1); }
-  console.log('• ' + ecrans + ' écrans explorés (ordinateur et téléphone, clair et sombre) : aucune erreur, aucun débordement, aucun texte suspect');
+  console.log('• ' + ecrans + ' écrans explorés (ordinateur et téléphone, clair et sombre, français / anglais / espagnol) : aucune erreur, aucun débordement, aucun texte suspect, tout est traduit');
   console.log('EXPLORATION PASSÉE');
 })().catch((e) => { console.error('ÉCHEC :', e); process.exit(1); });
