@@ -192,13 +192,38 @@
   }
 
   // Logiciel : PDF enregistré sans boîte de dialogue dans le dossier d'envoi (pièce jointe d'un mail).
-  function pdfPourEnvoi(page, nom, dossier) {
+  function pdfPourEnvoi(page, nom, dossier, racine) {
     var zone = document.getElementById('zone-impression');
     zone.textContent = '';
     zone.appendChild(page);
     ajuster(page);
     document.body.classList.add('impression');
-    return root.CEDesktop.pdfEnvoi(nom || 'document', dossier || '').finally(function () { document.body.classList.remove('impression'); zone.textContent = ''; });
+    return root.CEDesktop.pdfEnvoi(nom || 'document', dossier || '', racine || '').finally(function () { document.body.classList.remove('impression'); zone.textContent = ''; });
+  }
+
+  // Archive .zip simple (sans compression) : plusieurs fichiers en un seul téléchargement (version en ligne).
+  var TABLE_CRC = null;
+  function crc32(octets) {
+    if (!TABLE_CRC) { TABLE_CRC = []; for (var n = 0; n < 256; n++) { var c = n; for (var k = 0; k < 8; k++) c = c & 1 ? 0xEDB88320 ^ (c >>> 1) : c >>> 1; TABLE_CRC[n] = c >>> 0; } }
+    var crc = 0xFFFFFFFF;
+    for (var i = 0; i < octets.length; i++) crc = TABLE_CRC[(crc ^ octets[i]) & 0xFF] ^ (crc >>> 8);
+    return (crc ^ 0xFFFFFFFF) >>> 0;
+  }
+  // fichiers : [{ nom, octets (Uint8Array) }] ; dossier : nom du dossier dans l'archive.
+  function creerZip(fichiers, dossier) {
+    var enc = new TextEncoder(), morceaux = [], central = [], position = 0;
+    var d = new Date(), heure = (d.getHours() << 11) | (d.getMinutes() << 5) | (d.getSeconds() >> 1), jour = ((d.getFullYear() - 1980) << 9) | ((d.getMonth() + 1) << 5) | d.getDate();
+    var u16 = function (v) { return [v & 255, (v >> 8) & 255]; }, u32 = function (v) { return [v & 255, (v >>> 8) & 255, (v >>> 16) & 255, (v >>> 24) & 255]; };
+    fichiers.forEach(function (f) {
+      var nom = enc.encode((dossier ? dossier + '/' : '') + f.nom), data = f.octets, crc = crc32(data);
+      var tete = [].concat([0x50, 0x4b, 0x03, 0x04], u16(20), u16(0x0800), u16(0), u16(heure), u16(jour), u32(crc), u32(data.length), u32(data.length), u16(nom.length), u16(0));
+      morceaux.push(new Uint8Array(tete), nom, data);
+      central.push(new Uint8Array([].concat([0x50, 0x4b, 0x01, 0x02], u16(20), u16(20), u16(0x0800), u16(0), u16(heure), u16(jour), u32(crc), u32(data.length), u32(data.length), u16(nom.length), u16(0), u16(0), u16(0), u16(0), u32(0), u32(position))), nom);
+      position += tete.length + nom.length + data.length;
+    });
+    var tailleCentral = central.reduce(function (t, x) { return t + x.length; }, 0);
+    var fin = new Uint8Array([].concat([0x50, 0x4b, 0x05, 0x06], u16(0), u16(0), u16(fichiers.length), u16(fichiers.length), u32(tailleCentral), u32(position), u16(0)));
+    return new Blob(morceaux.concat(central, [fin]), { type: 'application/zip' });
   }
 
   // ---------- Word (.docx) ----------
@@ -322,5 +347,5 @@
     return D.Packer.toBlob(doc);
   }
 
-  root.CEDocs = { pageCV: pageCV, pageLettre: pageLettre, ajuster: ajuster, imprimer: imprimer, pdfPourEnvoi: pdfPourEnvoi, wordCV: wordCV, wordLettre: wordLettre, telecharger: telecharger };
+  root.CEDocs = { pageCV: pageCV, pageLettre: pageLettre, ajuster: ajuster, imprimer: imprimer, pdfPourEnvoi: pdfPourEnvoi, creerZip: creerZip, crc32: crc32, wordCV: wordCV, wordLettre: wordLettre, telecharger: telecharger };
 })(this);

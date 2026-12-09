@@ -2216,7 +2216,7 @@
   function veilleAutomatique() {
     try { if (V.rechercheDue(D.veille) && moyensVeille().possible) lancerVeille(false); } catch (e) { /* on réessaiera */ }
   }
-  setTimeout(veilleAutomatique, 4000);
+  setTimeout(veilleAutomatique, 15000); // après le démarrage, pour que l'écran s'affiche tout de suite
   if (root.CELibs) root.CELibs.precharger();
   setInterval(veilleAutomatique, 30 * 60 * 1000);
 

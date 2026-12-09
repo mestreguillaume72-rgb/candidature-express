@@ -12,16 +12,38 @@ if (TEST) app.setPath('userData', path.join(TEST, 'profil')); // tests : profil 
 
 function estLienWeb(u) { return typeof u === 'string' && /^https?:\/\//i.test(u); }
 
+// Fenêtre principale : une seule, recréée si elle a été fermée (Mac : le logiciel reste dans le Dock).
+function fenetreVivante() { return fenetre && !fenetre.isDestroyed() ? fenetre : null; }
+function montrerFenetre() {
+  const f = fenetreVivante();
+  if (!f) { creerFenetre(); return; }
+  if (f.isMinimized()) f.restore();
+  if (!f.isVisible()) f.show();
+  f.focus();
+}
 function creerFenetre() {
   fenetre = new BrowserWindow({
     width: 1280, height: 860, minWidth: 380, minHeight: 500,
     title: 'Candidature Express',
-    backgroundColor: '#eef2f6',
+    backgroundColor: '#eef1f8',
+    show: false,
     icon: path.join(__dirname, 'web', 'app', 'icones', 'icone-512.png'),
     autoHideMenuBar: true,
     webPreferences: { preload: path.join(__dirname, 'preload.js'), contextIsolation: true, nodeIntegration: false, sandbox: true, spellcheck: true }
   });
   if (process.platform !== 'darwin') { try { fenetre.webContents.session.setSpellCheckerLanguages(['fr']); } catch (e) { /* dictionnaire absent */ } }
+  const f = fenetre;
+  // Affichée dès que la page est prête (pas de fenêtre blanche) ; au plus tard après 4 s quoi qu'il arrive.
+  let montree = false;
+  const montrer = () => { if (!montree && !f.isDestroyed()) { montree = true; f.show(); f.focus(); } };
+  f.once('ready-to-show', montrer);
+  setTimeout(montrer, 4000);
+  f.on('closed', () => { if (fenetre === f) fenetre = null; });
+  // Page qui plante ou ne se charge pas : on la recharge (une fois par minute au plus).
+  let dernierRechargement = 0;
+  const recharger = () => { if (f.isDestroyed() || Date.now() - dernierRechargement < 60000) return; dernierRechargement = Date.now(); f.webContents.reload(); };
+  f.webContents.on('render-process-gone', recharger);
+  f.webContents.on('did-fail-load', (_e, code, _d, _u, principal) => { if (principal && code !== -3) setTimeout(recharger, 500); });
   // Liens externes (offres, console Anthropic…) : navigateur habituel.
   fenetre.webContents.setWindowOpenHandler(({ url }) => { if (estLienWeb(url)) shell.openExternal(url); return { action: 'deny' }; });
   fenetre.webContents.on('will-navigate', (e, url) => { if (!url.startsWith('file://')) { e.preventDefault(); if (estLienWeb(url)) shell.openExternal(url); } });
@@ -50,7 +72,8 @@ ipcMain.handle('ce:enregistrer-pdf', async (e, nom) => {
   let chemin;
   if (TEST) chemin = path.join(TEST, nomPropre);
   else {
-    const r = await dialog.showSaveDialog(fenetre, { title: 'Enregistrer en PDF', defaultPath: path.join(app.getPath('documents'), nomPropre), filters: [{ name: 'PDF', extensions: ['pdf'] }] });
+    const o = { title: 'Enregistrer en PDF', defaultPath: path.join(app.getPath('documents'), nomPropre), filters: [{ name: 'PDF', extensions: ['pdf'] }] };
+    const r = await (fenetreVivante() ? dialog.showSaveDialog(fenetreVivante(), o) : dialog.showSaveDialog(o));
     if (r.canceled || !r.filePath) return null;
     chemin = r.filePath;
   }
@@ -64,23 +87,44 @@ function nomPropre(n, defaut) {
   const v = String(n || defaut).replace(/[\\/:*?"<>|\u0000-\u001f]+/g, '-').replace(/\s+/g, ' ').trim().slice(0, 90);
   return !v || /^\.+$/.test(v) ? defaut : v; // jamais « . » ni « .. » (sortie du dossier)
 }
-function dossierEnvoi(nom) {
-  const base = TEST ? path.join(TEST, 'envois') : path.join(app.getPath('documents'), 'Candidature Express', 'Envois');
+// racine : '' = dossier des envois ; 'candidatures' = dossier des candidatures (par défaut
+// Documents/Candidature Express/Candidatures) ; ou un dossier choisi par la personne (dans son dossier personnel).
+function racineCandidatures(choisie) {
+  const maison = app.getPath('home');
+  if (choisie && path.isAbsolute(choisie) && path.resolve(choisie).startsWith(path.resolve(maison) + path.sep)) return path.resolve(choisie);
+  return TEST ? path.join(TEST, 'candidatures') : path.join(app.getPath('documents'), 'Candidature Express', 'Candidatures');
+}
+function dossierEnvoi(nom, racine) {
+  const base = racine ? racineCandidatures(racine === 'candidatures' ? '' : racine) : (TEST ? path.join(TEST, 'envois') : path.join(app.getPath('documents'), 'Candidature Express', 'Envois'));
   const d = path.join(base, nomPropre(nom, 'candidature'));
   fs.mkdirSync(d, { recursive: true });
   return d;
 }
-ipcMain.handle('ce:pdf-envoi', async (e, nom, dossier) => {
+ipcMain.handle('ce:choisir-dossier', async () => {
+  if (TEST) return path.join(TEST, 'dossier-choisi');
+  const o = { title: 'Dossier où ranger mes candidatures', defaultPath: racineCandidatures(''), properties: ['openDirectory', 'createDirectory'] };
+  const r = await (fenetreVivante() ? dialog.showOpenDialog(fenetreVivante(), o) : dialog.showOpenDialog(o));
+  return r.canceled || !r.filePaths[0] ? '' : r.filePaths[0];
+});
+ipcMain.handle('ce:dossier-defaut', () => racineCandidatures(''));
+ipcMain.handle('ce:ouvrir-dossier', (_e, chemin) => {
+  const c = path.resolve(String(chemin || ''));
+  const permis = [path.resolve(app.getPath('home')), path.resolve(TEST || app.getPath('home'))];
+  if (!permis.some((p) => c.startsWith(p + path.sep)) || !fs.existsSync(c)) return false;
+  if (!TEST) shell.openPath(c);
+  return true;
+});
+ipcMain.handle('ce:pdf-envoi', async (e, nom, dossier, racine) => {
   const pdf = await e.sender.printToPDF({ pageSize: 'A4', printBackground: true, margins: { marginType: 'none' }, preferCSSPageSize: true });
-  const chemin = path.join(dossierEnvoi(dossier), nomPropre(nom, 'document') + '.pdf');
+  const chemin = path.join(dossierEnvoi(dossier, racine), nomPropre(nom, 'document') + '.pdf');
   fs.writeFileSync(chemin, pdf);
   return chemin;
 });
-ipcMain.handle('ce:fichier-envoi', (_e, nom, octets, dossier) => {
+ipcMain.handle('ce:fichier-envoi', (_e, nom, octets, dossier, racine) => {
   if (!(octets instanceof Uint8Array) || octets.length > 30 * 1024 * 1024) throw new Error('Fichier invalide.');
   const n = nomPropre(nom, 'document.docx');
-  if (!/\.(docx|pdf)$/i.test(n)) throw new Error('Type de fichier refusé.');
-  const chemin = path.join(dossierEnvoi(dossier), n);
+  if (!/\.(docx|pdf|txt)$/i.test(n)) throw new Error('Type de fichier refusé.');
+  const chemin = path.join(dossierEnvoi(dossier, racine), n);
   fs.writeFileSync(chemin, Buffer.from(octets));
   return chemin;
 });
@@ -171,8 +215,8 @@ ipcMain.handle('ce:http', async (_e, req) => {
   } catch (e) { return { status: 0, body: '', erreur: String(e && e.message || e) }; }
 });
 
-ipcMain.handle('ce:capturer-page', (_e, url) => capturerPage(url, fenetre));
-ipcMain.handle('ce:debloquer-site', (_e, url) => ouvrirSiteVisible(url, fenetre));
+ipcMain.handle('ce:capturer-page', (_e, url) => capturerPage(url, fenetreVivante()));
+ipcMain.handle('ce:debloquer-site', (_e, url) => ouvrirSiteVisible(url, fenetreVivante()));
 
 ipcMain.handle('ce:chercher-offres', async (_e, url) => {
   try { return await chercherOffres(url); } catch (e) { return { liens: [], erreur: String(e && e.message || e) }; }
@@ -196,7 +240,7 @@ app.on('session-created', (s) => {
 const verrou = app.requestSingleInstanceLock();
 if (!verrou) app.quit();
 else {
-  app.on('second-instance', () => { if (fenetre) { if (fenetre.isMinimized()) fenetre.restore(); fenetre.focus(); } });
+  app.on('second-instance', () => { if (app.isReady()) montrerFenetre(); });
   app.whenReady().then(() => {
     // Menu « Édition » explicite : Cmd+C / Cmd+V (Mac) et Ctrl+C / Ctrl+V (Windows) partout.
     const edition = { label: 'Édition', submenu: [
@@ -218,7 +262,8 @@ else {
       Menu.setApplicationMenu(Menu.buildFromTemplate([{ label: 'Fichier', submenu: [{ label: 'Quitter', role: 'quit' }] }, edition, presentation]));
     }
     creerFenetre();
-    app.on('activate', () => { if (BrowserWindow.getAllWindows().length === 0) creerFenetre(); });
+    // Clic sur l'icône du Dock : la fenêtre principale revient (les fenêtres invisibles de lecture des sites ne comptent pas).
+    app.on('activate', () => montrerFenetre());
   });
   app.on('window-all-closed', () => { if (process.platform !== 'darwin') app.quit(); });
 }

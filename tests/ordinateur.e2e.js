@@ -298,6 +298,22 @@ const SITE = 'http://127.0.0.1:' + PORT + '/tests/fixtures/';
   etape("Annonce en capture d'écran : texte reconnu dans le logiciel (sans clé, sans Internet)");
 
   assert.deepEqual(erreurs, [], 'aucune erreur JavaScript');
+
+  // Réouverture (Mac) : fenêtre fermée pendant qu'une fenêtre invisible de lecture existe, puis clic sur
+  // l'icône du Dock (« activate ») ou nouveau lancement (« second-instance ») : la fenêtre revient.
+  await appli.evaluate(({ BrowserWindow }) => { global.__cachee = new BrowserWindow({ show: false }); });
+  const nouvelle = appli.waitForEvent('window');
+  await appli.evaluate(({ BrowserWindow }) => { BrowserWindow.getAllWindows().find(w => w.isVisible()).close(); });
+  await new Promise(r => setTimeout(r, 500));
+  await appli.evaluate(({ app }) => { app.emit('activate'); });
+  const page2 = await nouvelle;
+  await page2.waitForSelector('#nav-profil', { timeout: 20000 });
+  assert.ok(await appli.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows().some(w => w.isVisible())), 'fenêtre principale revenue');
+  assert.match(await page2.textContent('#tuile-profil, .hero'), /Camille|profil/i, 'données conservées');
+  await appli.evaluate(({ app }) => { app.emit('second-instance'); });
+  assert.equal(await appli.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows().filter(w => w.isVisible()).length), 1, 'pas de deuxième fenêtre');
+  await appli.evaluate(() => { global.__cachee.destroy(); });
+  etape('Réouverture après fermeture (Dock / nouveau lancement) : la fenêtre revient avec les données, sans doublon');
   await appli.close();
   serveur.kill();
   console.log('\nTOUS LES TESTS DU LOGICIEL SONT PASSÉS');
