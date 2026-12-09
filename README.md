@@ -92,6 +92,11 @@ Au choix : **Claude** (recommandé, le plus complet), **ChatGPT**, **Mistral**, 
 
 La clé reste dans ton navigateur. Elle n'est jamais dans les sauvegardes ni dans ce dépôt.
 
+## Langues, aide et dossiers (1.7)
+- **Langues** : français, anglais ou espagnol (Réglages → Langue). Tout l'écran change de langue ; tes données ne bougent pas. À part, la **langue du CV et de la lettre** : l'IA écrit dans cette langue, et les titres du CV et la date de la lettre suivent (les intitulés de postes, d'entreprises et de diplômes restent ceux de ton profil).
+- **Aide** : onglet « Aide » (questions fréquentes avec recherche) et une bulle « ? » à côté de chaque champ, liste ou case, qui dit à quoi il sert et quoi y écrire.
+- **📁 Tout dans un dossier** : le CV et la lettre (PDF et Word) et le texte de l'annonce, rangés dans un dossier au nom de la candidature (logiciel : dossier « Documents/Candidature Express/Candidatures », modifiable dans Réglages ; site : un fichier .zip).
+
 ## Utilisation
 1. **Profil** : importe ton CV — **PDF, Word, photo (JPG, PNG) ou scan**, en un ou plusieurs fichiers. L'application reconnaît ce qui est écrit et remplit tout ton profil (identité, expériences, diplômes, compétences, langues). Avec la clé API, Claude lit directement le document ; sans clé, le texte des photos est reconnu sur ton appareil (sans Internet) puis analysé par copier-coller. Si ton profil existe déjà, tu peux le **compléter** sans doublon.
 2. **Candidatures** : avec une annonce, ou **sans annonce** (candidature spontanée, agence d'intérim, CV général) ; galerie de 100 modèles de CV (du plus sobre au plus fun), éditeur pour tout personnaliser (police, couleurs, disposition…) et consignes de style libres.

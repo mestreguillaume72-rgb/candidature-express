@@ -22,7 +22,8 @@
     reglages: 'M12 15a3 3 0 100-6 3 3 0 000 6zM19 12a7 7 0 00-.1-1.2l2-1.6-2-3.4-2.4 1a7 7 0 00-2-1.2L14 3h-4l-.5 2.6a7 7 0 00-2 1.2l-2.4-1-2 3.4 2 1.6A7 7 0 005 12c0 .4 0 .8.1 1.2l-2 1.6 2 3.4 2.4-1a7 7 0 002 1.2L10 21h4l.5-2.6a7 7 0 002-1.2l2.4 1 2-3.4-2-1.6c.1-.4.1-.8.1-1.2z',
     fichier: 'M7 3h7l5 5v13H7zM14 3v5h5',
     cloche: 'M6 16V11a6 6 0 1112 0v5l2 2H4zM10 20a2 2 0 004 0',
-    coche: 'M5 12l5 5 9-10'
+    coche: 'M5 12l5 5 9-10',
+    aide: 'M12 21a9 9 0 100-18 9 9 0 000 18zM9.5 9a2.5 2.5 0 114 2c-1 .7-1.5 1.2-1.5 2.5M12 17h.01'
   };
   function icone(nom) {
     const ns = 'http://www.w3.org/2000/svg';
@@ -202,7 +203,7 @@
     const n = String(nom || '?').trim();
     const ini = (n.match(/[A-Za-zÀ-ÿ0-9]+/g) || ['?']).slice(0, 2).map(m => m[0].toUpperCase()).join('');
     let x = 0; for (let i = 0; i < n.length; i++) x = (x * 31 + n.charCodeAt(i)) >>> 0;
-    return h('span', { class: 'pastille-nom ' + (classe || ''), style: '--teinte:' + (x % 360), 'aria-hidden': 'true' }, ini);
+    return h('span', { class: 'pastille-nom ne-pas-traduire ' + (classe || ''), style: '--teinte:' + (x % 360), 'aria-hidden': 'true' }, ini);
   }
   function animerChiffres(racine) {
     if (root.matchMedia && root.matchMedia('(prefers-reduced-motion: reduce)').matches) return;
@@ -215,19 +216,73 @@
     });
   }
 
+  // Bulles « ? » ajoutées aux champs, listes et cases qui n'ont pas encore d'explication.
+  function ajouterAidesAuto(zone) {
+    const A = root.CEAide;
+    if (!A || !zone) return;
+    zone.querySelectorAll('label.champ > span:first-child, label.case').forEach(el => {
+      if (el.querySelector('.aide')) return;
+      const brut = el.classList.contains('case') ? Array.prototype.filter.call(el.childNodes, n => n.nodeType === 3).map(n => n.nodeValue).join('') : (el.querySelector('span') && el.classList.contains('titre-champ') ? el.querySelector('span').textContent : el.textContent);
+      const ex = A.champ(brut);
+      if (ex) el.appendChild(aide(ex));
+    });
+  }
+
+  // ---------- Aide : questions fréquentes ----------
+  function vueAide(main) {
+    const A = root.CEAide;
+    main.appendChild(h('div', { class: 'titre-vue' }, h('h1', null, 'Aide et questions fréquentes')));
+    main.appendChild(h('p', { class: 'intro' }, "À quoi sert chaque onglet, comment utiliser chaque fonction, et les solutions aux problèmes courants. Les « ? » à côté des champs expliquent aussi quoi y écrire."));
+    const recherche = h('input', { type: 'search', id: 'faq-recherche', placeholder: 'Chercher dans l’aide (ex. signature, PDF, langue)…', autocomplete: 'off' });
+    const vide = h('p', { class: 'petit', id: 'faq-vide', hidden: true }, 'Aucune réponse ne correspond. Essaie un autre mot.');
+    main.appendChild(h('div', { class: 'carte faq-recherche' }, recherche));
+    main.appendChild(carte('Les onglets', h('div', { class: 'faq-onglets' }, ['accueil', 'profil', 'veille', 'candidatures', 'suivi', 'reglages'].map(v => {
+      const b = h('button', { type: 'button', class: 'faq-onglet', id: 'faq-onglet-' + v }, icone(v), h('b', null, { accueil: 'Accueil', profil: 'Profil', veille: 'Offres', candidatures: 'Candidatures', suivi: 'Suivi', reglages: 'Réglages' }[v]), h('span', null, A ? A.NAV[v] : ''));
+      b.onclick = () => aller(v);
+      return b;
+    }))));
+    const blocs = [];
+    (A ? A.FAQ : []).forEach((r, i) => {
+      const qs = r.questions.map(([q, rep], j) => {
+        const d = h('details', { class: 'faq-q', id: 'faq-' + i + '-' + j }, h('summary', null, q), h('p', null, rep));
+        return d;
+      });
+      const bloc = h('section', { class: 'carte faq-rubrique' }, h('h2', null, r.titre), qs);
+      blocs.push({ bloc, qs });
+      main.appendChild(bloc);
+    });
+    main.appendChild(vide);
+    recherche.addEventListener('input', () => {
+      const mots = recherche.value.toLowerCase().normalize('NFD').replace(/[̀-ͯ]/g, '').split(/\s+/).filter(Boolean);
+      let total = 0;
+      blocs.forEach(({ bloc, qs }) => {
+        let n = 0;
+        qs.forEach(d => {
+          const txt = d.textContent.toLowerCase().normalize('NFD').replace(/[̀-ͯ]/g, '');
+          const ok = mots.every(m => txt.includes(m));
+          d.hidden = !ok; d.open = !!mots.length && ok;
+          if (ok) n++;
+        });
+        bloc.hidden = !n; total += n;
+      });
+      vide.hidden = total > 0;
+    });
+  }
+
   function rendre() {
     const app = document.getElementById('app');
     app.textContent = '';
     appliquerTheme();
+    Core.reglerLangueDocs(D.reglages.langueDocs);
     if (!D.veille || !Array.isArray(D.veille.recherches)) D.veille = V.migrerVeille(D.veille);
-    const nav = [['accueil', 'Accueil'], ['profil', 'Profil'], ['veille', 'Offres'], ['candidatures', 'Candidatures'], ['suivi', 'Suivi'], ['reglages', 'Réglages']];
+    const nav = [['accueil', 'Accueil'], ['profil', 'Profil'], ['veille', 'Offres'], ['candidatures', 'Candidatures'], ['suivi', 'Suivi'], ['reglages', 'Réglages'], ['aide', 'Aide']];
     const nbNouvelles = D.veille.offres.filter(o => o.statut === 'nouvelle').length;
     const aRelancer = D.candidatures.filter(c => Core.relanceAFaire(c)).length;
     app.appendChild(h('header', { class: 'barre' },
-      h('div', { class: 'marque' }, h('span', { class: 'logo' }, icone('coche')), h('span', { class: 'marque-nom' }, 'Candidature', h('em', null, 'Express')),
+      h('div', { class: 'marque' }, h('span', { class: 'logo' }, icone('coche')), h('span', { class: 'marque-nom ne-pas-traduire' }, 'Candidature', h('em', null, 'Express')),
         etat.installation ? bouton('Installer', async () => { const ev = etat.installation; etat.installation = null; ev.prompt(); try { await ev.userChoice; } catch (e) { /* rien */ } rendre(); }, { classe: 'petit-btn installer', id: 'btn-installer' }) : null),
       h('nav', null, nav.map(([v, t]) => {
-        const b = h('button', { type: 'button', class: 'onglet-nav' + ((etat.vue === v || (v === 'candidatures' && etat.vue === 'detail')) ? ' actif' : ''), id: 'nav-' + v }, icone(v), h('span', null, t), v === 'suivi' && aRelancer ? h('span', { class: 'pastille' }, String(aRelancer)) : null, v === 'veille' && nbNouvelles ? h('span', { class: 'pastille', id: 'pastille-veille' }, String(nbNouvelles)) : null);
+        const b = h('button', { type: 'button', class: 'onglet-nav' + ((etat.vue === v || (v === 'candidatures' && etat.vue === 'detail')) ? ' actif' : ''), id: 'nav-' + v, title: (root.CEAide && root.CEAide.NAV[v]) || null }, icone(v), h('span', null, t), v === 'suivi' && aRelancer ? h('span', { class: 'pastille' }, String(aRelancer)) : null, v === 'veille' && nbNouvelles ? h('span', { class: 'pastille', id: 'pastille-veille' }, String(nbNouvelles)) : null);
         b.onclick = () => aller(v);
         return b;
       })),
@@ -243,9 +298,11 @@
     if (D.reglages.mode === 'api' && !AI.cleIA(D.reglages)) {
       app.appendChild(h('div', { class: 'bandeau' }, 'Aucune clé API : ajoute-la dans ', lien('Réglages', () => aller('reglages')), ', ou choisis le mode « sans clé » (copier-coller dans ChatGPT ou Claude).'));
     }
-    const main = h('main', { class: 'contenu', 'data-vue': etat.vue });
+    const arrivee = etat.derniereVue !== etat.vue; etat.derniereVue = etat.vue;
+    const main = h('main', { class: 'contenu' + (arrivee ? ' arrivee' : ''), 'data-vue': etat.vue });
     app.appendChild(main);
-    ({ accueil: vueAccueil, profil: vueProfil, veille: vueVeille, candidatures: vueCandidatures, detail: vueDetail, suivi: vueSuivi, reglages: vueReglages }[etat.vue] || vueProfil)(main);
+    ({ accueil: vueAccueil, profil: vueProfil, veille: vueVeille, candidatures: vueCandidatures, detail: vueDetail, suivi: vueSuivi, reglages: vueReglages, aide: vueAide }[etat.vue] || vueProfil)(main);
+    ajouterAidesAuto(main);
     majAssistant();
     animerChiffres(main);
   }
@@ -276,7 +333,7 @@
     const msgs = discussion();
     if (!msgs.length) liste.appendChild(h('div', { class: 'message ia' }, "Bonjour ! Je peux modifier ta lettre, ton CV adapté ou ton profil, et répondre à tes questions. Dis-moi ce que tu veux changer : je te propose les modifications, et tu choisis de les appliquer ou non."));
     msgs.forEach((m, i) => {
-      const bloc = h('div', { class: 'message ' + (m.role === 'ia' ? 'ia' : 'moi') }, m.texte);
+      const bloc = h('div', { class: 'message ne-pas-traduire ' + (m.role === 'ia' ? 'ia' : 'moi') }, m.texte);
       if (m.role === 'ia' && (m.actions || []).length) {
         const zone = h('div', { class: 'actions-ia' });
         m.actions.forEach((a, j) => {
@@ -356,8 +413,8 @@
     main.appendChild(h('section', { class: 'hero' },
       h('div', { class: 'etoiles', 'aria-hidden': 'true' }, Array.from({ length: 14 }, (_, i) => h('i', { style: 'left:' + ((i * 37) % 100) + '%;top:' + ((i * 53) % 90 + 5) + '%;animation-delay:' + ((i * 0.37) % 3).toFixed(2) + 's' }))),
       h('div', { class: 'hero-texte' },
-        h('div', { class: 'hero-sur' }, new Date().toLocaleDateString('fr-FR', { weekday: 'long', day: 'numeric', month: 'long' })),
-        h('h1', { class: 'bonjour' }, 'Bonjour' + (p.identite.prenom ? ' ' + p.identite.prenom : '') + ' 👋'),
+        h('div', { class: 'hero-sur ne-pas-traduire' }, new Date().toLocaleDateString(root.CEI18n ? root.CEI18n.locale() : 'fr-FR', { weekday: 'long', day: 'numeric', month: 'long' })),
+        h('h1', { class: 'bonjour' }, 'Bonjour', p.identite.prenom ? h('span', { class: 'ne-pas-traduire' }, ' ' + p.identite.prenom) : null, ' 👋'),
         h('p', null, pert0 ? pert0 + " nouvelle(s) offre(s) pertinente(s) t'attendent. On s'y met ?" : "Voici où en est ta recherche d'emploi."),
         h('div', { class: 'ligne' },
           bouton('Voir les nouvelles offres', () => aller('veille'), { classe: 'principal' }),
@@ -377,7 +434,7 @@
       tuile(relances ? 'orange' : '', 'suivi', 'Relances à faire', String(relances), h('span', { class: 'petit' }, relances ? "aujourd'hui" : 'rien à relancer'), 'suivi', 'tuile-relances')));
     const etapes = [
       [p.experiences.length > 0, 'Importer mon CV (PDF, Word ou photo)', 'profil'],
-      [c.pourcent >= 80, 'Vérifier et compléter mon profil' + (c.manque.length ? ' (manque : ' + c.manque.slice(0, 2).join(', ').toLowerCase() + ')' : ''), 'profil'],
+      [c.pourcent >= 80, 'Vérifier et compléter mon profil' + (c.manque.length ? ' (manque : « ' + c.manque.slice(0, 2).map(m => root.CEI18n ? root.CEI18n.t(m) : m).join(', ').toLowerCase() + ' »)' : ''), 'profil'],
       [D.veille.recherches.length > 0, 'Créer ma recherche de nouvelles offres', 'veille'],
       [D.candidatures.some(x => x.resultat), 'Préparer ma première candidature (CV + lettre)', D.veille.offres.length ? 'veille' : 'candidatures'],
       [envoyees > 0, 'Envoyer ma première candidature', 'candidatures']
@@ -605,7 +662,7 @@
 
     // Identité
     main.appendChild(carte('Identité et coordonnées', h('div', { class: 'grille' },
-      champ('Prénom', idt, 'prenom', { id: 'p-prenom', effacable: true }), champ('Nom', idt, 'nom', { id: 'p-nom', effacable: true }),
+      champ('Prénom', idt, 'prenom', { id: 'p-prenom', effacable: true }), champ('Nom', idt, 'nom', { id: 'p-nom', effacable: true, aide: "Ton nom de famille. Il apparaît en haut du CV, dans la lettre et dans le nom des fichiers." }),
       champ('Titre / métier', idt, 'titre', { id: 'p-titre', effacable: true, placeholder: 'ex. Assistante commerciale' }),
       champ('E-mail', idt, 'email', { type: 'email', id: 'p-email', effacable: true }), champ('Téléphone', idt, 'telephone', { type: 'tel', id: 'p-tel', effacable: true }),
       champ('Ville', idt, 'ville', { id: 'p-ville', effacable: true, placeholder: 'ex. Lyon (69)' }), champ('Adresse (facultatif)', idt, 'adresse', { id: 'p-adresse', effacable: true }),
@@ -646,7 +703,7 @@
     main.appendChild(carte(['Expériences professionnelles', "Toutes tes expériences, même anciennes. Pour chaque offre, l'application garde les plus utiles pour que le CV tienne sur une page. Les dates et employeurs ne sont jamais modifiés par l'IA."],
       h('p', { class: 'petit' }, "Mets TOUTES tes expériences, même anciennes ou courtes (stages, intérim, saisonnier). Le CV adapté ne gardera que les plus utiles pour chaque offre."),
       p.experiences.map((x, i) => h('div', { class: 'element' },
-        h('div', { class: 'element-tete' }, h('b', null, (x.poste || 'Nouvelle expérience') + (x.entreprise ? ' – ' + x.entreprise : '')),
+        h('div', { class: 'element-tete' }, x.poste || x.entreprise ? h('b', { class: 'ne-pas-traduire' }, (x.poste || '') + (x.entreprise ? ' – ' + x.entreprise : '')) : h('b', null, 'Nouvelle expérience'),
           h('div', { class: 'outils' }, bouton('↑', () => { deplacer(p.experiences, i, -1); sauver(); rendre(); }, { titre: 'Monter' }), bouton('↓', () => { deplacer(p.experiences, i, 1); sauver(); rendre(); }, { titre: 'Descendre' }), croix(() => supprimer('Expérience « ' + (x.poste || 'sans titre') + ' »', () => p.experiences.splice(i, 1)), 'Supprimer cette expérience', 'exp-x-' + i))),
         h('div', { class: 'grille' },
           champ('Poste', x, 'poste', { id: 'exp-poste-' + i }), champ('Entreprise', x, 'entreprise', { id: 'exp-entreprise-' + i }), champ('Lieu', x, 'lieu'),
@@ -658,7 +715,7 @@
     // Formations
     main.appendChild(carte('Diplômes et formations',
       p.formations.map((x, i) => h('div', { class: 'element' },
-        h('div', { class: 'element-tete' }, h('b', null, x.diplome || 'Nouvelle formation'),
+        h('div', { class: 'element-tete' }, x.diplome ? h('b', { class: 'ne-pas-traduire' }, x.diplome) : h('b', null, 'Nouvelle formation'),
           h('div', { class: 'outils' }, bouton('↑', () => { deplacer(p.formations, i, -1); sauver(); rendre(); }), croix(() => supprimer('Formation « ' + (x.diplome || 'sans titre') + ' »', () => p.formations.splice(i, 1)), 'Supprimer cette formation', 'for-x-' + i))),
         h('div', { class: 'grille' },
           champ('Diplôme / formation', x, 'diplome', { id: 'for-diplome-' + i }), champ('Établissement', x, 'etablissement', { id: 'for-etab-' + i }), champ('Lieu', x, 'lieu'),
@@ -686,10 +743,10 @@
 
     // Certifications, projets, intérêts
     main.appendChild(carte('Certifications et habilitations',
-      p.certifications.map((x, i) => h('div', { class: 'ligne' }, champ('Nom', x, 'nom'), champ('Organisme', x, 'organisme'), champ('Date', x, 'date'), croix(() => supprimer('Certification « ' + (x.nom || '') + ' »', () => p.certifications.splice(i, 1)), 'Supprimer', 'cert-x-' + i))),
+      p.certifications.map((x, i) => h('div', { class: 'ligne' }, champ('Nom', x, 'nom', { aide: "Le nom exact du certificat ou de l'habilitation (ex. « CACES R489 cat. 3 », « SST »)." }), champ('Organisme', x, 'organisme'), champ('Date', x, 'date'), croix(() => supprimer('Certification « ' + (x.nom || '') + ' »', () => p.certifications.splice(i, 1)), 'Supprimer', 'cert-x-' + i))),
       bouton('+ Ajouter (CACES, SST, TOEIC…)', () => { p.certifications.push({ id: Core.uid('cert'), nom: '', organisme: '', date: '' }); sauver(); rendre(); })));
     main.appendChild(carte('Projets, bénévolat, engagements',
-      p.projets.map((x, i) => h('div', { class: 'element' }, h('div', { class: 'element-tete' }, h('b', null, x.titre || 'Nouveau projet'), croix(() => supprimer('Projet « ' + (x.titre || '') + ' »', () => p.projets.splice(i, 1)), 'Supprimer ce projet', 'proj-x-' + i)), h('div', { class: 'grille' }, champ('Titre', x, 'titre'), champ('Date', x, 'date'), champ('Description', x, 'description', { large: true })))),
+      p.projets.map((x, i) => h('div', { class: 'element' }, h('div', { class: 'element-tete' }, x.titre ? h('b', { class: 'ne-pas-traduire' }, x.titre) : h('b', null, 'Nouveau projet'), croix(() => supprimer('Projet « ' + (x.titre || '') + ' »', () => p.projets.splice(i, 1)), 'Supprimer ce projet', 'proj-x-' + i)), h('div', { class: 'grille' }, champ('Titre', x, 'titre'), champ('Date', x, 'date'), champ('Description', x, 'description', { large: true })))),
       bouton('+ Ajouter', () => { p.projets.push({ id: Core.uid('proj'), titre: '', description: '', date: '' }); sauver(); rendre(); })));
     main.appendChild(carte("Centres d'intérêt", listeTextes("Centres d'intérêt", p, 'interets', { id: 'p-interets', placeholder: 'Ajouter (ex. Course à pied, Photographie)' })));
     main.appendChild(h('div', { class: 'suite' }, bouton('Mon profil est prêt → Créer des candidatures', () => aller('candidatures'), { classe: 'principal', id: 'vers-candidatures' })));
@@ -847,7 +904,7 @@
         c.erreur = (res.erreurOffre || "L'offre n'a pas pu être lue.") + " Ouvre l'offre, copie son texte (ou fais une capture d'écran) et ajoute-le à la candidature, puis relance.";
         c.statut = 'brouillon';
       } else {
-        if (!res.cv.experiences.length && D.profil.experiences.length) res.cv = Object.assign(Core.cvComplet(D.profil), { titre: res.cv.titre, accroche: res.cv.accroche, modele: res.cv.modele, couleur: res.cv.couleur });
+        if (!res.cv.experiences.length && D.profil.experiences.length) res.cv = Object.assign(Core.cvComplet(D.profil), { titre: res.cv.titre, accroche: res.cv.accroche, modele: res.cv.modele, couleur: res.cv.couleur, langue: res.cv.langue });
         // Régénération : la mise en page choisie (modèle, couleur, police, réglages) est gardée.
         const ancien = c.resultat && c.resultat.cv;
         if (ancien && (!res.cv.modele || res.cv.modele === ancien.modele)) {
@@ -998,15 +1055,15 @@
     return h('div', { class: 'cand', 'data-id': c.id },
       pastilleNom(c.entreprise || c.poste || 'Offre'),
       h('div', { class: 'cand-info' },
-        h('b', null, titre),
+        h('b', { class: 'ne-pas-traduire' }, titre),
         h('div', { class: 'petit' }, h('span', { class: 'statut s-' + c.statut }, Core.nomStatut(c.statut)), ' Créée le ' + Core.dateCourte(c.creeLe), c.lieu ? ' · ' + c.lieu : '', ' · ', infoReference(c)),
         occupe ? h('div', { class: 'petit occupe', 'data-etape': c.id }, c.etape || 'Génération en cours… (1 à 2 minutes)') : null,
         c.erreur ? h('div', { class: 'petit erreur-texte' }, c.erreur) : null),
       h('div', { class: 'outils' },
-        c.resultat ? bouton('Ouvrir', () => { etat.onglet = 'cv'; aller('detail', c.id); }, { classe: 'principal' }) : null,
+        c.resultat ? bouton('Ouvrir', () => { etat.onglet = 'cv'; aller('detail', c.id); }, { classe: 'principal ouvrir-cand' }) : null,
         c.resultat ? bouton('Postuler', () => { etat.candId = c.id; etat.onglet = 'envoi'; aller('detail', c.id); }, { titre: "Comment postuler, mail à l'employeur, téléchargement du CV et de la lettre" }) : null,
         !occupe ? bouton(c.resultat ? 'Régénérer' : 'Générer', () => generer(c), { confirmer: c.resultat ? 'Écraser mes modifications ?' : null }) : null,
-        !c.resultat ? bouton('Modifier', () => aller('detail', c.id)) : null,
+        !c.resultat ? bouton('Modifier', () => aller('detail', c.id), { classe: 'ouvrir-cand' }) : null,
         croix(() => supprimer('Candidature « ' + ([c.poste, c.entreprise].filter(Boolean).join(' — ') || 'offre') + ' »', () => { D.candidatures = D.candidatures.filter(x => x.id !== c.id); }), 'Supprimer cette candidature')));
   }
 
@@ -1052,7 +1109,7 @@
         h('div', { class: 'ligne' },
           etat.occupe[c.id] ? h('span', { class: 'occupe' }, 'Génération en cours…') : bouton('Générer le CV et la lettre', () => generer(c), { classe: 'principal', id: 'd-generer' }),
           bouton('Partir de mon CV complet, sans IA', () => {
-            c.resultat = { offreLue: true, erreurOffre: '', entreprise: c.entreprise, poste: c.poste, lieu: c.lieu, cv: Core.cvComplet(D.profil), lettre: { objet: '', corps: '' }, motsCles: [], competencesManquantes: [], suggestions: [], genereLe: Core.todayISO() };
+            c.resultat = { offreLue: true, erreurOffre: '', langue: Core.langueDocs(), entreprise: c.entreprise, poste: c.poste, lieu: c.lieu, cv: Object.assign(Core.cvComplet(D.profil), { langue: Core.langueDocs() }), lettre: { objet: '', corps: '' }, motsCles: [], competencesManquantes: [], suggestions: [], genereLe: Core.todayISO() };
             c.statut = 'prete'; sauver(true); rendre();
           }))));
       return;
@@ -1260,7 +1317,7 @@
         z.value = x.missions.join('\n');
         z.oninput = () => { x.missions = z.value.split('\n').map(s => s.trim()).filter(Boolean); changer(); };
         blocExp.appendChild(h('div', { class: 'element' + (x.inclus === false ? ' eteint' : '') },
-          h('div', { class: 'element-tete' }, caseACocher(e.poste + (e.entreprise ? ' – ' + e.entreprise : ''), x, 'inclus', () => { dessinerExp(); changer(); }),
+          h('div', { class: 'element-tete' }, (() => { const cc = caseACocher(e.poste + (e.entreprise ? ' – ' + e.entreprise : ''), x, 'inclus', () => { dessinerExp(); changer(); }); cc.classList.add('ne-pas-traduire'); return cc; })(),
             h('div', { class: 'outils' }, bouton('↑', () => { deplacer(cv.experiences, i, -1); dessinerExp(); changer(); }), bouton('↓', () => { deplacer(cv.experiences, i, 1); dessinerExp(); changer(); }))),
           x.inclus !== false ? h('label', { class: 'champ large' }, h('span', null, 'Missions affichées (une par ligne)'), z) : null));
       });
@@ -1370,6 +1427,51 @@
       notifier('Fichier Word téléchargé : ' + nom + '.docx (dossier Téléchargements).', 'ok');
     }
   }
+  // Dossier de candidature : CV + lettre (PDF et Word) + annonce, rangés ensemble.
+  function nomDossierCandidature(c) {
+    const r = c.resultat || {};
+    const poste = c.poste || r.poste || '', ent = c.entreprise || r.entreprise || '';
+    const base = c.type === 'spontanee' ? ['Candidature spontanée', poste, ent] : [ent, poste];
+    return base.filter(Boolean).join(' - ').replace(/[\\/:*?"<>|]+/g, '-').slice(0, 80) + ' - ' + Core.todayISO();
+  }
+  function texteAnnonce(c) {
+    const r = c.resultat || {}, o = c.objectif || {};
+    if (c.type === 'spontanee') return ['Candidature spontanée', 'Poste visé : ' + (o.poste || ''), o.contrat ? 'Contrat : ' + o.contrat : '', o.entreprise ? 'Entreprise : ' + o.entreprise : '', o.adresse ? 'Adresse : ' + o.adresse : '', o.destinataire ? 'À l\'attention de : ' + o.destinataire : '', o.motivation ? 'Mes raisons : ' + o.motivation : '', '', 'Préparée le ' + Core.dateCourte(c.creeLe)].filter(x => x !== '').join('\n');
+    return [[r.poste || c.poste, r.entreprise || c.entreprise].filter(Boolean).join(' — '), r.reference ? 'Offre n° ' + r.reference : '', c.url ? 'Adresse : ' + c.url : '', r.contact && r.contact.email ? 'Contact : ' + r.contact.email : '', '', c.texteOffre || ''].filter((x, i) => x !== '' || i === 4).join('\n');
+  }
+  async function enregistrerDossier(c) {
+    const r = c.resultat;
+    if (!r) return;
+    const nom = nomDossierCandidature(c);
+    const aLettre = !!String((r.lettre && r.lettre.corps) || '').trim();
+    const enc = new TextEncoder();
+    try {
+      if (root.CEDesktop && root.CEDesktop.pdfEnvoi && root.CEDesktop.ouvrirDossier) {
+        notifier('Création du dossier « ' + nom + ' »…', '');
+        const racine = D.reglages.dossierCandidatures || 'candidatures';
+        const chemins = [];
+        chemins.push(await Docs.pdfPourEnvoi(Docs.pageCV(Core.resolveCV(D.profil, r.cv), D.reglages.couleur), nomDoc(c, 'CV'), nom, racine));
+        if (aLettre) chemins.push(await Docs.pdfPourEnvoi(Docs.pageLettre(D.profil, c, D.reglages.couleur), nomDoc(c, 'Lettre'), nom, racine));
+        chemins.push(await root.CEDesktop.fichierEnvoi(nomDoc(c, 'CV') + '.docx', new Uint8Array(await (await Docs.wordCV(Core.resolveCV(D.profil, r.cv), D.reglages.couleur)).arrayBuffer()), nom, racine));
+        if (aLettre) chemins.push(await root.CEDesktop.fichierEnvoi(nomDoc(c, 'Lettre') + '.docx', new Uint8Array(await (await Docs.wordLettre(D.profil, c)).arrayBuffer()), nom, racine));
+        chemins.push(await root.CEDesktop.fichierEnvoi(c.type === 'spontanee' ? 'Objectif.txt' : 'Annonce.txt', enc.encode(texteAnnonce(c)), nom, racine));
+        const dossier = chemins[0].replace(/[\\/][^\\/]+$/, '');
+        c.dossier = dossier; sauver(true);
+        await root.CEDesktop.ouvrirDossier(dossier);
+        notifier('Dossier enregistré (' + chemins.length + ' fichiers) : ' + dossier, 'ok');
+        return chemins;
+      }
+      // Version en ligne : un seul fichier .zip qui contient le dossier.
+      const fichiers = [
+        { nom: nomDoc(c, 'CV') + '.docx', octets: new Uint8Array(await (await Docs.wordCV(Core.resolveCV(D.profil, r.cv), D.reglages.couleur)).arrayBuffer()) },
+        aLettre ? { nom: nomDoc(c, 'Lettre') + '.docx', octets: new Uint8Array(await (await Docs.wordLettre(D.profil, c)).arrayBuffer()) } : null,
+        { nom: c.type === 'spontanee' ? 'Objectif.txt' : 'Annonce.txt', octets: enc.encode(texteAnnonce(c)) }
+      ].filter(Boolean);
+      Docs.telecharger(Docs.creerZip(fichiers, nom), nom + '.zip');
+      notifier('Dossier téléchargé : « ' + nom + '.zip » (dans Téléchargements). Ouvre-le pour retrouver le CV et la lettre en Word. Pour les PDF, utilise « CV en PDF » et « Lettre en PDF ».', 'ok');
+      return fichiers.map(f => f.nom);
+    } catch (e) { notifier("Le dossier n'a pas pu être créé : " + (e.message || e), 'erreur'); }
+  }
   function blocTelechargements(c, prefixe) {
     const p = prefixe || 'tel';
     return h('div', { class: 'ligne telechargements' },
@@ -1379,7 +1481,11 @@
       bouton('CV en PDF', () => telechargerDoc(c, 'cv', 'pdf'), { classe: 'petit-btn', id: p + '-cv-pdf' }),
       bouton('CV en Word', () => telechargerDoc(c, 'cv', 'word'), { classe: 'petit-btn', id: p + '-cv-word' }),
       bouton('Lettre en PDF', () => telechargerDoc(c, 'lettre', 'pdf'), { classe: 'petit-btn', id: p + '-l-pdf' }),
-      bouton('Lettre en Word', () => telechargerDoc(c, 'lettre', 'word'), { classe: 'petit-btn', id: p + '-l-word' }));
+      bouton('Lettre en Word', () => telechargerDoc(c, 'lettre', 'word'), { classe: 'petit-btn', id: p + '-l-word' }),
+      bouton('📁 Tout dans un dossier', () => enregistrerDossier(c), { classe: 'principal petit-btn', id: p + '-dossier', titre: root.CEDesktop ? 'CV et lettre (PDF et Word) + annonce, rangés dans un dossier au nom de la candidature' : 'Un fichier .zip avec le CV, la lettre et l’annonce' }),
+      aide(root.CEDesktop
+        ? "« Tout dans un dossier » crée un dossier au nom de la candidature (entreprise, poste, date) avec ton CV et ta lettre en PDF et en Word, et le texte de l'annonce. Le dossier s'ouvre ensuite. Tu choisis où sont rangés ces dossiers dans Réglages."
+        : "« Tout dans un dossier » télécharge un fichier .zip au nom de la candidature, avec ton CV et ta lettre en Word et le texte de l'annonce."));
   }
 
   // ---------- Contacter par mail ----------
@@ -1703,12 +1809,16 @@
           try { ajouter(await root.CESources.chercherFranceTravail(r, D.reglages), r, 'France Travail (API)'); } catch (e) { journal.push(e.message); rapport.push({ nom: 'France Travail (API)', statut: 'erreur', detail: e.message }); }
         }
         if (m.desktop) {
-          for (const a of V.adressesRecherche(r)) {
-            if (arretee()) break;
-            const avant = rapport.length;
-            await lireToutesPages(a, r, nomR);
-            if (rapport.length > avant && !a.perso) rapport[rapport.length - 1].aConfirmer = !a.sure;
-          }
+          // Jusqu'à 3 sites lus en même temps (les pages d'un même site restent dans l'ordre).
+          const file = V.adressesRecherche(r).slice();
+          const travailleur = async () => {
+            while (file.length && !arretee()) {
+              const a = file.shift();
+              await lireToutesPages(a, r, nomR);
+              if (!a.perso) rapport.filter(x => x.url === a.url).forEach(x => { x.aConfirmer = !a.sure; });
+            }
+          };
+          await Promise.all([travailleur(), travailleur(), travailleur()]);
         }
         if (m.ia && !arretee()) {
           progression('« ' + nomR + " » : recherche avec l'IA… (1 à 2 minutes)");
@@ -1826,7 +1936,7 @@
   function carteOffre(o) {
     const veille = D.veille;
     const note = V.noteAffichee(o);
-    const lienOffre = /^https?:\/\//.test(o.url) ? h('a', { href: o.url, target: '_blank', rel: 'noopener' }, o.titre) : h('span', null, o.titre);
+    const lienOffre = /^https?:\/\//.test(o.url) ? h('a', { href: o.url, target: '_blank', rel: 'noopener', class: 'ne-pas-traduire' }, o.titre) : h('span', { class: 'ne-pas-traduire' }, o.titre);
     const zoneRaison = h('div', { class: 'raisons-ignore', hidden: true });
     zoneRaison.appendChild(h('span', { class: 'petit' }, 'Pourquoi ? '));
     V.RAISONS_IGNORE.forEach(x => zoneRaison.appendChild(bouton(x.nom, () => { V.ignorerOffres(veille, [o.id], x.id); etat.selection.delete(o.id); sauver(true); rendre(); }, { classe: 'petit-btn' })));
@@ -2052,7 +2162,7 @@
     zSite.addEventListener('keydown', (e) => { if (e.key === 'Enter') { e.preventDefault(); ajouterSite(); } });
     main.appendChild(carte(['Mes sites à surveiller', "N'importe quel site d'offres (agence d'intérim, site d'une entreprise…) : colle l'adresse de la page de résultats. Le logiciel la relit à chaque recherche, toutes les pages, et ne garde que les offres nouvelles."],
       h('p', { class: 'petit' }, (root.CEDesktop ? 'Ajoute n\'importe quel site : ' : 'Ajoute n\'importe quel site (lu automatiquement par le logiciel pour ordinateur ; ici, liens à ouvrir) : ') + "fais une recherche sur le site (poste, ville, filtres), copie l'adresse de la page de résultats et colle-la ici. Chaque site est visité à chaque recherche, avec les filtres de ta première recherche active."),
-      h('div', { class: 'ligne ajout-site' }, h('label', { class: 'champ large', for: 'site-perso-url' }, h('span', { class: 'titre-champ' }, 'Lien du site', boutonColler(zSite)), zSite), h('label', { class: 'champ', for: 'site-perso-nom' }, h('span', null, 'Nom'), zNom), bouton('Ajouter ce site', ajouterSite, { classe: 'principal', id: 'site-perso-ajouter' })),
+      h('div', { class: 'ligne ajout-site' }, h('label', { class: 'champ large', for: 'site-perso-url' }, h('span', { class: 'titre-champ' }, 'Lien du site', boutonColler(zSite)), zSite), h('label', { class: 'champ', for: 'site-perso-nom' }, etiquette('Nom', "Un nom court pour reconnaître ce site dans la liste (facultatif)."), zNom), bouton('Ajouter ce site', ajouterSite, { classe: 'principal', id: 'site-perso-ajouter' })),
       veille.sitesPerso.length ? h('ul', { class: 'liste-sites', id: 'liste-sites' }, veille.sitesPerso.map((x, i) => h('li', null,
         h('div', { class: 'cand-info' }, h('b', null, x.nom), h('div', { class: 'petit' }, h('a', { href: x.url, target: '_blank', rel: 'noopener' }, x.url))),
         croix(() => supprimer('Site « ' + x.nom + ' »', () => veille.sitesPerso.splice(i, 1)), 'Retirer ce site')))) : h('p', { class: 'vide' }, 'Aucun site ajouté pour le moment.')));
@@ -2212,13 +2322,28 @@
   function veilleAutomatique() {
     try { if (V.rechercheDue(D.veille) && moyensVeille().possible) lancerVeille(false); } catch (e) { /* on réessaiera */ }
   }
-  setTimeout(veilleAutomatique, 4000);
+  setTimeout(veilleAutomatique, 15000); // après le démarrage, pour que l'écran s'affiche tout de suite
+  if (root.CELibs) root.CELibs.precharger();
   setInterval(veilleAutomatique, 30 * 60 * 1000);
 
   // ---------- Vue : réglages ----------
   function vueReglages(main) {
     const R = D.reglages;
     main.appendChild(h('div', { class: 'titre-vue' }, h('h1', null, 'Réglages')));
+    if (root.CEI18n) {
+      const options = () => root.CEI18n.LANGUES.map(([v, n]) => h('option', { value: v, class: 'ne-pas-traduire' }, n));
+      const selApp = h('select', { id: 'langue-appli' }, options());
+      selApp.value = R.langue || 'fr';
+      selApp.onchange = async () => { await root.CEApp.changerLangue(selApp.value); notifier('Langue changée. Tes données sont intactes.', 'ok'); };
+      const selDocs = h('select', { id: 'langue-docs' }, options());
+      selDocs.value = R.langueDocs || 'fr';
+      selDocs.onchange = () => { R.langueDocs = selDocs.value; Core.reglerLangueDocs(R.langueDocs); sauver(true); rendre(); notifier('Les prochains CV et lettres seront écrits dans cette langue. Pour une candidature déjà prête, clique « Régénérer ».', 'ok'); };
+      main.appendChild(carte(['Langue', "La langue de l'application (menus, boutons, explications) et, à part, la langue dans laquelle l'IA écrit tes CV et lettres. Changer de langue ne modifie aucune donnée."],
+        h('div', { class: 'grille' },
+          h('label', { class: 'champ', for: 'langue-appli' }, h('span', null, "Langue de l'application"), selApp),
+          h('label', { class: 'champ', for: 'langue-docs' }, h('span', null, 'Langue du CV et de la lettre'), selDocs)),
+        h('p', { class: 'petit' }, "Pour un CV en anglais ou en espagnol, l'IA traduit l'accroche, les missions et la lettre ; les intitulés de postes, d'entreprises et de diplômes restent tels qu'écrits dans ton profil (traduis-les dans ton profil si tu le souhaites).")));
+    }
     const radio = (val, texte, detail) => {
       const el = h('input', { type: 'radio', name: 'mode', id: 'mode-' + val, value: val });
       el.checked = R.mode === val;
@@ -2337,6 +2462,16 @@
       sauver(true); rendre(); notifier('Adresse ajoutée : ' + l[0].adresse, 'ok');
     };
     zAdresse.addEventListener('keydown', (e) => { if (e.key === 'Enter') { e.preventDefault(); ajouterMail(); } });
+    // Dossier où sont rangés les dossiers de candidature (logiciel)
+    if (root.CEDesktop && root.CEDesktop.choisirDossier) {
+      const cheminAff = h('code', { id: 'dossier-candidatures', class: 'chemin' }, R.dossierCandidatures || '…');
+      if (!R.dossierCandidatures && root.CEDesktop.dossierDefaut) root.CEDesktop.dossierDefaut().then(c => { cheminAff.textContent = c + ' (par défaut)'; }).catch(() => {});
+      main.appendChild(carte(['Mes dossiers de candidature', "Quand tu cliques « 📁 Tout dans un dossier » sur une candidature, un dossier à son nom (entreprise, poste, date) est créé ici, avec le CV et la lettre en PDF et en Word et le texte de l'annonce."],
+        h('p', null, 'Dossiers rangés dans : ', cheminAff),
+        h('div', { class: 'ligne' },
+          bouton('Choisir un autre dossier…', async () => { const c = await root.CEDesktop.choisirDossier(); if (c) { R.dossierCandidatures = c; sauver(true); rendre(); notifier('Les dossiers de candidature seront rangés dans : ' + c, 'ok'); } }, { id: 'dossier-choisir' }),
+          R.dossierCandidatures ? bouton('Revenir au dossier par défaut', () => { R.dossierCandidatures = ''; sauver(true); rendre(); }, { classe: 'petit-btn' }) : null)));
+    }
     main.appendChild(carte(['Mes adresses mail', "Les adresses avec lesquelles tu écris aux employeurs. Pour chacune, choisis où le mail s'ouvre : l'application Mail ou Outlook du Mac (le CV et la lettre sont alors joints automatiquement), Gmail / Outlook.com / Yahoo dans le navigateur, ou l'application mail par défaut. L'application ne se connecte pas à ta boîte mail et ne connaît pas ton mot de passe : elle prépare le message, c'est toi qui l'envoies."],
       R.mails.length ? h('ul', { class: 'liste-sites', id: 'liste-mails' }, R.mails.map((m, i) => {
         const sel = h('select', { 'aria-label': 'Messagerie pour ' + m.adresse, id: 'mail-client-' + i });
@@ -2406,5 +2541,23 @@
 
   if (root.matchMedia) { try { root.matchMedia('(prefers-color-scheme: dark)').addEventListener('change', () => { if ((D.reglages.theme || 'clair') === 'auto') rendre(); }); } catch (e) { /* ancien Safari */ } }
   root.CEApp = { rendre, donnees: () => D };
-  document.addEventListener('DOMContentLoaded', rendre);
+  // Langue : chargée avant le premier affichage. Changer de langue ne touche à aucune donnée.
+  async function appliquerLangue(l) {
+    if (!root.CEI18n) return;
+    if (l && l !== 'fr') { try { await root.CELibs.charger('langue-' + l); } catch (e) { l = 'fr'; setTimeout(() => notifier('Langue indisponible pour le moment (connexion ?). Affichage en français ; réessaie plus tard dans Réglages.', 'erreur'), 300); } }
+    root.CEI18n.choisir(l || 'fr');
+  }
+  async function demarrer() {
+    // Français par défaut (offres d'emploi en France) ; l'anglais et l'espagnol se choisissent dans Réglages.
+    try { await appliquerLangue(D.reglages.langue); } catch (e) { /* reste en français */ }
+    rendre();
+  }
+  root.CEApp.changerLangue = async (l) => {
+    D.reglages.langue = l; sauver(true);
+    ['btn-assistant', 'panneau-assistant'].forEach(id => { const el = document.getElementById(id); if (el) el.remove(); });
+    const zn = document.getElementById('notifs'); if (zn) zn.textContent = '';
+    await appliquerLangue(l); rendre();
+    if (root.CEI18n) root.CEI18n.manquants.clear(); // textes de l'ancien écran, déjà remplacés
+  };
+  if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', demarrer); else demarrer();
 })(this);

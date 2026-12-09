@@ -283,6 +283,30 @@ const SITE = 'http://127.0.0.1:' + PORT + '/tests/fixtures/';
   await assert.rejects(page.evaluate(() => window.CEDesktop.fichierEnvoi('virus.sh', new Uint8Array([1, 2]), 'x')), /Type de fichier refusé/);
   assert.equal((await page.evaluate(() => window.CEDesktop.ouvrirMail({ client: 'defaut', a: 'pas une adresse', lien: 'mailto:' }))).ok, false);
   etape('Contacter par mail : CV et lettre en PDF (1 page) + Word préparés, messagerie ouverte ; fichiers étrangers refusés');
+  // Tout dans un dossier (logiciel) : dossier au nom de la candidature avec PDF, Word et annonce
+  await page.click('#onglet-cv');
+  await page.click('#haut-dossier');
+  const racineDossiers = path.join(dossier, 'candidatures');
+  for (let i = 0; i < 60 && !(fs.existsSync(racineDossiers) && fs.readdirSync(racineDossiers).length && fs.readdirSync(path.join(racineDossiers, fs.readdirSync(racineDossiers)[0])).length >= 5); i++) await new Promise(r => setTimeout(r, 200));
+  const nomDossier = fs.readdirSync(racineDossiers)[0];
+  assert.match(nomDossier, /^ACME Services - .* - \d{4}-\d\d-\d\d$/);
+  const fichiersDossier = fs.readdirSync(path.join(racineDossiers, nomDossier)).sort();
+  assert.deepEqual(fichiersDossier, ['Annonce.txt', 'CV-Camille-Martin-ACME-Services.docx', 'CV-Camille-Martin-ACME-Services.pdf', 'Lettre-Camille-Martin-ACME-Services.docx', 'Lettre-Camille-Martin-ACME-Services.pdf']);
+  assert.equal((fs.readFileSync(path.join(racineDossiers, nomDossier, 'CV-Camille-Martin-ACME-Services.pdf'), 'latin1').match(/\/Type\s*\/Page[^s]/g) || []).length, 1);
+  // Sécurité : la page ne peut ni imposer un emplacement non choisi, ni ouvrir un fichier ou un dossier quelconque.
+  const intrus = path.join(dossier, 'intrus');
+  await page.evaluate((r) => window.CEDesktop.fichierEnvoi('x.txt', new Uint8Array([65]), 'piege', r), intrus);
+  assert.ok(!fs.existsSync(intrus), 'emplacement non choisi refusé');
+  assert.ok(fs.existsSync(path.join(racineDossiers, 'piege', 'x.txt')), 'fichier rangé dans le dossier par défaut');
+  assert.equal(await page.evaluate((c) => window.CEDesktop.ouvrirDossier(c), path.join(racineDossiers, 'piege', 'x.txt')), false, 'un fichier ne s\'ouvre pas');
+  assert.equal(await page.evaluate((c) => window.CEDesktop.ouvrirDossier(c), dossier), false, 'dossier hors des candidatures refusé');
+  assert.equal(await page.evaluate((c) => window.CEDesktop.ouvrirDossier(c), path.join(racineDossiers, nomDossier)), true);
+  // Dossier choisi par la personne (fenêtre « Choisir un dossier ») : accepté ensuite
+  const choisi = await page.evaluate(() => window.CEDesktop.choisirDossier());
+  await page.evaluate((r) => window.CEDesktop.fichierEnvoi('y.txt', new Uint8Array([66]), 'cand', r), choisi);
+  assert.ok(fs.existsSync(path.join(choisi, 'cand', 'y.txt')), 'dossier choisi utilisé');
+  await page.evaluate(() => { CEApp.donnees().reglages.dossierCandidatures = ''; });
+  etape('« 📁 Tout dans un dossier » (logiciel) : dossier au nom de la candidature avec CV et lettre en PDF et Word + annonce');
 
   // Annonce en capture d'écran, sans clé : texte reconnu dans le logiciel (fichiers locaux, sans Internet)
   await page.evaluate(() => { CEApp.donnees().reglages.mode = 'manuel'; CEApp.rendre(); });
@@ -298,6 +322,22 @@ const SITE = 'http://127.0.0.1:' + PORT + '/tests/fixtures/';
   etape("Annonce en capture d'écran : texte reconnu dans le logiciel (sans clé, sans Internet)");
 
   assert.deepEqual(erreurs, [], 'aucune erreur JavaScript');
+
+  // Réouverture (Mac) : fenêtre fermée pendant qu'une fenêtre invisible de lecture existe, puis clic sur
+  // l'icône du Dock (« activate ») ou nouveau lancement (« second-instance ») : la fenêtre revient.
+  await appli.evaluate(({ BrowserWindow }) => { global.__cachee = new BrowserWindow({ show: false }); });
+  const nouvelle = appli.waitForEvent('window');
+  await appli.evaluate(({ BrowserWindow }) => { BrowserWindow.getAllWindows().find(w => w.isVisible()).close(); });
+  await new Promise(r => setTimeout(r, 500));
+  await appli.evaluate(({ app }) => { app.emit('activate'); });
+  const page2 = await nouvelle;
+  await page2.waitForSelector('#nav-profil', { timeout: 20000 });
+  assert.ok(await appli.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows().some(w => w.isVisible())), 'fenêtre principale revenue');
+  assert.match(await page2.textContent('#tuile-profil, .hero'), /Camille|profil/i, 'données conservées');
+  await appli.evaluate(({ app }) => { app.emit('second-instance'); });
+  assert.equal(await appli.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows().filter(w => w.isVisible()).length), 1, 'pas de deuxième fenêtre');
+  await appli.evaluate(() => { global.__cachee.destroy(); });
+  etape('Réouverture après fermeture (Dock / nouveau lancement) : la fenêtre revient avec les données, sans doublon');
   await appli.close();
   serveur.kill();
   console.log('\nTOUS LES TESTS DU LOGICIEL SONT PASSÉS');

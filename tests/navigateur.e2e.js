@@ -109,7 +109,9 @@ function reponseApi(obj) {
   await page.goto(URL_APP);
   await page.waitForSelector('#nav-profil');
   etape('Page chargée (comme en ligne)');
-  assert.ok(await page.evaluate(() => !!(window.Anthropic && window.pdfjsLib && window.mammoth && window.docx)), 'bibliothèques chargées');
+  assert.ok(await page.evaluate(() => !window.pdfjsLib && !window.Tesseract), 'démarrage léger : bibliothèques lourdes pas encore chargées');
+  await page.evaluate(() => Promise.all(['pdf', 'word', 'docx', 'claude', 'ocr'].map(n => CELibs.charger(n))));
+  assert.ok(await page.evaluate(() => !!(window.Anthropic && window.pdfjsLib && window.mammoth && window.docx && window.Tesseract)), 'bibliothèques chargées à la demande');
 
   // Réglages : clé API
   await page.click('#nav-reglages');

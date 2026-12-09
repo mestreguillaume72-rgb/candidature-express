@@ -13,17 +13,14 @@
 <link rel="stylesheet" href="app/style.css">
 </head>
 <body>
-<div id="app"><p style="padding:24px">Chargement… Si ce message reste affiché, recharge la page.</p></div>
+<div id="app"><div style="min-height:100vh;display:grid;place-items:center;font:600 16px -apple-system,BlinkMacSystemFont,'Segoe UI',sans-serif;color:#4f46e5;background:#eef1f8"><div style="text-align:center"><div style="width:54px;height:54px;margin:0 auto 14px;border-radius:16px;background:linear-gradient(120deg,#4f46e5,#8b5cf6,#06b6d4);box-shadow:0 10px 30px -8px rgba(99,102,241,.7)"></div>Candidature Express<div style="margin-top:8px;font-weight:400;font-size:13px;color:#64748b">Chargement… (si rien ne s'affiche, recharge la page)</div></div></div></div>
 <div id="notifs" aria-live="polite"></div>
 <div id="zone-impression"></div>
-<script src="app/vendor/pdf.min.js"></script>
-<script src="app/vendor/pdf.worker.min.js"></script>
-<script src="app/vendor/mammoth.browser.min.js"></script>
-<script src="app/vendor/ocr/tesseract.min.js"></script>
-<script src="app/vendor/docx.min.js"></script>
-<script src="app/vendor/anthropic-sdk.min.js"></script>
+<script src="app/libs.js"></script>
+<script src="app/i18n.js"></script>
+<script src="app/aide.js"></script>
 <script src="app/core.js"></script>
-<script src="app/vendor/communes.js"></script>
+<script src="app/vendor/communes.js" defer></script>
 <script src="app/geo.js"></script>
 <script src="app/veille.js"></script>
 <script src="app/sources.js"></script>

@@ -76,9 +76,10 @@ async function lireOffre(url, options) {
     await Promise.race([chargement, pause(options.delaiChargement || 25000)]);
     // Laisse le temps aux sites « JavaScript » d'afficher l'offre ; on relit jusqu'à 3 fois.
     // Relit jusqu'à ce que le texte ne bouge plus (sites qui affichent l'offre en JavaScript), ~12 s maximum.
+    // Vérifie toutes les 0,6 s (au lieu de 1,2 s) : même délai maximum, mais on repart dès que c'est prêt.
     let res = { texte: '' }, avant = -1, stable = 0;
-    for (let essai = 0; essai < 10 && stable < 2; essai++) {
-      await pause(essai === 0 ? 1200 : 1200);
+    for (let essai = 0; essai < 20 && stable < 2; essai++) {
+      await pause(essai === 0 ? 400 : 600);
       try { res = await wc.executeJavaScript(EXTRAIRE, true); } catch (e) { res = { texte: '' }; }
       if (res && res.source === 'jobposting') break;
       const n = (res && res.texte || '').length;
@@ -148,9 +149,10 @@ async function chercherOffres(url, options) {
     await Promise.race([chargement, pause(options.delaiChargement || 25000)]);
     // Attend que la page ait fini d'afficher ses résultats (sites « JavaScript » : jusqu'à ~15 s),
     // en faisant défiler pour charger les résultats affichés au fur et à mesure.
+    // Vérifie toutes les 0,5 s : on repart dès que la liste ne bouge plus (même délai maximum qu'avant).
     let avant = -1, stable = 0;
-    for (let i = 0; i < 15 && stable < 2; i++) {
-      await pause(1000);
+    for (let i = 0; i < 30 && stable < 2; i++) {
+      await pause(i === 0 ? 300 : 500);
       try { await wc.executeJavaScript('window.scrollTo(0, document.body ? document.body.scrollHeight : 0); true', true); } catch (e) {}
       let n = 0;
       try { n = await wc.executeJavaScript(COMPTER_LIENS, true); } catch (e) {}
