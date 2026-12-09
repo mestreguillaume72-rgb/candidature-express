@@ -11,6 +11,8 @@
   var langue = 'fr';
   var dico = null;
   var manquants = new Set();
+  var deja = new Set();
+  var dejaPar = {}; // textes déjà traduits (valeurs du dictionnaire et phrases remplies)
   var observateur = null;
   var EXCLUS = '.page, .ne-pas-traduire, [data-brut], textarea, script, style, [contenteditable="true"]';
   var ATTRS = ['placeholder', 'title', 'aria-label', 'alt'];
@@ -45,7 +47,7 @@
     if (!dico || texte == null) return texte;
     var s = String(texte);
     var coeur = s.trim();
-    if (!coeur || !/[A-Za-zÀ-ÿ]/.test(coeur)) return s;
+    if (!coeur || !/[A-Za-zÀ-ÿ]/.test(coeur) || deja.has(coeur)) return s;
     var debut = s.slice(0, s.indexOf(coeur)), fin = s.slice(s.indexOf(coeur) + coeur.length);
     var r = chercher(coeur);
     if (r == null) {
@@ -64,7 +66,9 @@
         if (change) absents.forEach(noterManquant); else { r = null; noterManquant(coeur); }
       } else noterManquant(coeur);
     }
-    return r == null ? s : debut + r + fin;
+    if (r == null) return s;
+    if (deja.size < 20000) deja.add(r.trim());
+    return debut + r + fin;
   }
   // Textes affichés sans traduction (sert aux tests ; limité pour ne pas grossir sans fin).
   function noterManquant(c) { if (manquants.size < 5000 && /[A-Za-zÀ-ÿ]{2}/.test(c)) manquants.add(c); }
@@ -111,6 +115,9 @@
   function choisir(l) {
     langue = (LANGUES.some(function (x) { return x[0] === l; }) ? l : 'fr');
     dico = dictionnaire(langue);
+    manquants.clear();
+    if (!dejaPar[langue]) dejaPar[langue] = new Set(dico ? Object.keys(dico).map(function (k) { return dico[k]; }) : []);
+    deja = dejaPar[langue];
     if (typeof document !== 'undefined') {
       document.documentElement.lang = langue;
       if (document.body) { surveiller(); if (dico) traduireNoeud(document.body); }

@@ -413,8 +413,8 @@
     main.appendChild(h('section', { class: 'hero' },
       h('div', { class: 'etoiles', 'aria-hidden': 'true' }, Array.from({ length: 14 }, (_, i) => h('i', { style: 'left:' + ((i * 37) % 100) + '%;top:' + ((i * 53) % 90 + 5) + '%;animation-delay:' + ((i * 0.37) % 3).toFixed(2) + 's' }))),
       h('div', { class: 'hero-texte' },
-        h('div', { class: 'hero-sur' }, new Date().toLocaleDateString(root.CEI18n ? root.CEI18n.locale() : 'fr-FR', { weekday: 'long', day: 'numeric', month: 'long' })),
-        h('h1', { class: 'bonjour' }, 'Bonjour' + (p.identite.prenom ? ' ' + p.identite.prenom : '') + ' 👋'),
+        h('div', { class: 'hero-sur ne-pas-traduire' }, new Date().toLocaleDateString(root.CEI18n ? root.CEI18n.locale() : 'fr-FR', { weekday: 'long', day: 'numeric', month: 'long' })),
+        h('h1', { class: 'bonjour' }, 'Bonjour', p.identite.prenom ? h('span', { class: 'ne-pas-traduire' }, ' ' + p.identite.prenom) : null, ' 👋'),
         h('p', null, pert0 ? pert0 + " nouvelle(s) offre(s) pertinente(s) t'attendent. On s'y met ?" : "Voici où en est ta recherche d'emploi."),
         h('div', { class: 'ligne' },
           bouton('Voir les nouvelles offres', () => aller('veille'), { classe: 'principal' }),
@@ -434,7 +434,7 @@
       tuile(relances ? 'orange' : '', 'suivi', 'Relances à faire', String(relances), h('span', { class: 'petit' }, relances ? "aujourd'hui" : 'rien à relancer'), 'suivi', 'tuile-relances')));
     const etapes = [
       [p.experiences.length > 0, 'Importer mon CV (PDF, Word ou photo)', 'profil'],
-      [c.pourcent >= 80, 'Vérifier et compléter mon profil' + (c.manque.length ? ' (manque : ' + c.manque.slice(0, 2).join(', ').toLowerCase() + ')' : ''), 'profil'],
+      [c.pourcent >= 80, 'Vérifier et compléter mon profil' + (c.manque.length ? ' (manque : « ' + c.manque.slice(0, 2).map(m => root.CEI18n ? root.CEI18n.t(m) : m).join(', ').toLowerCase() + ' »)' : ''), 'profil'],
       [D.veille.recherches.length > 0, 'Créer ma recherche de nouvelles offres', 'veille'],
       [D.candidatures.some(x => x.resultat), 'Préparer ma première candidature (CV + lettre)', D.veille.offres.length ? 'veille' : 'candidatures'],
       [envoyees > 0, 'Envoyer ma première candidature', 'candidatures']
@@ -2548,10 +2548,15 @@
     root.CEI18n.choisir(l || 'fr');
   }
   async function demarrer() {
-    if (!D.reglages.langue && root.CEI18n) { D.reglages.langue = root.CEI18n.langueNavigateur(); sauver(); }
+    // Français par défaut (offres d'emploi en France) ; l'anglais et l'espagnol se choisissent dans Réglages.
     try { await appliquerLangue(D.reglages.langue); } catch (e) { /* reste en français */ }
     rendre();
   }
-  root.CEApp.changerLangue = async (l) => { D.reglages.langue = l; sauver(true); await appliquerLangue(l); rendre(); };
+  root.CEApp.changerLangue = async (l) => {
+    D.reglages.langue = l; sauver(true);
+    ['btn-assistant', 'panneau-assistant'].forEach(id => { const el = document.getElementById(id); if (el) el.remove(); });
+    const zn = document.getElementById('notifs'); if (zn) zn.textContent = '';
+    await appliquerLangue(l); rendre();
+  };
   if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', demarrer); else demarrer();
 })(this);

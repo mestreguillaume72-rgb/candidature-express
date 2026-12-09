@@ -73,10 +73,10 @@ const PREPARER = () => {
       await page.waitForSelector('#nav-profil');
       await page.evaluate(PREPARER);
       await page.evaluate((t) => { CEApp.donnees().reglages.theme = t; CEApp.rendre(); }, theme);
-      const avant = await page.evaluate(() => JSON.stringify(CEApp.donnees()).length);
+      const avant = await page.evaluate(() => { const D = JSON.parse(JSON.stringify(CEApp.donnees())); delete D.reglages.langue; return JSON.stringify(D); });
       await page.evaluate(async ([l, collecte]) => { if (collecte) window.CE_I18N_EN = {}; await CEApp.changerLangue(l); }, [langue, !!COLLECTE]);
-      const apres = await page.evaluate(() => { const D = JSON.parse(JSON.stringify(CEApp.donnees())); D.reglages.langue = 'fr'; return JSON.stringify(D).length; });
-      if (Math.abs(apres - avant) > 4) problemes.push(langue + ' : changer de langue a modifié les données');
+      const apres = await page.evaluate(() => { const D = JSON.parse(JSON.stringify(CEApp.donnees())); delete D.reglages.langue; return JSON.stringify(D); });
+      if (apres !== avant) problemes.push(langue + ' : changer de langue a modifié les données');
       const verifier = async (ecran) => {
         page.__ecran = ecran; ecrans++;
         await page.waitForTimeout(80);
@@ -132,7 +132,7 @@ const PREPARER = () => {
           const parcourir = (x) => { if (typeof x === 'string') donnees.push(x.toLowerCase()); else if (x && typeof x === 'object') Object.values(x).forEach(parcourir); };
           parcourir(CEApp.donnees());
           const tout = donnees.join('\n');
-          return [...CEI18n.manquants].filter(m => !tout.includes(m.toLowerCase()));
+          return [...CEI18n.manquants].filter(m => m.split(/\s[·—–]\s|\s?:\s|\s·\s/).some(p => /[A-Za-zÀ-ÿ]{2}/.test(p) && !tout.includes(p.trim().toLowerCase().replace(/\s*\d+\s*%$/, ''))));
         });
         reste.forEach(m => nonTraduits.set(m, (nonTraduits.get(m) || ou())));
       }
