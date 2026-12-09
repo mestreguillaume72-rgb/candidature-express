@@ -283,6 +283,19 @@ const SITE = 'http://127.0.0.1:' + PORT + '/tests/fixtures/';
   await assert.rejects(page.evaluate(() => window.CEDesktop.fichierEnvoi('virus.sh', new Uint8Array([1, 2]), 'x')), /Type de fichier refusé/);
   assert.equal((await page.evaluate(() => window.CEDesktop.ouvrirMail({ client: 'defaut', a: 'pas une adresse', lien: 'mailto:' }))).ok, false);
   etape('Contacter par mail : CV et lettre en PDF (1 page) + Word préparés, messagerie ouverte ; fichiers étrangers refusés');
+  // Tout dans un dossier (logiciel) : dossier au nom de la candidature avec PDF, Word et annonce
+  await page.click('#onglet-cv');
+  await page.click('#haut-dossier');
+  const racineDossiers = path.join(dossier, 'candidatures');
+  for (let i = 0; i < 60 && !(fs.existsSync(racineDossiers) && fs.readdirSync(racineDossiers).length && fs.readdirSync(path.join(racineDossiers, fs.readdirSync(racineDossiers)[0])).length >= 5); i++) await new Promise(r => setTimeout(r, 200));
+  const nomDossier = fs.readdirSync(racineDossiers)[0];
+  assert.match(nomDossier, /^ACME Services - .* - \d{4}-\d\d-\d\d$/);
+  const fichiersDossier = fs.readdirSync(path.join(racineDossiers, nomDossier)).sort();
+  assert.deepEqual(fichiersDossier, ['Annonce.txt', 'CV-Camille-Martin-ACME-Services.docx', 'CV-Camille-Martin-ACME-Services.pdf', 'Lettre-Camille-Martin-ACME-Services.docx', 'Lettre-Camille-Martin-ACME-Services.pdf']);
+  assert.equal((fs.readFileSync(path.join(racineDossiers, nomDossier, 'CV-Camille-Martin-ACME-Services.pdf'), 'latin1').match(/\/Type\s*\/Page[^s]/g) || []).length, 1);
+  // Dossier choisi par la personne
+  await page.evaluate(() => { CEApp.donnees().reglages.dossierCandidatures = ''; });
+  etape('« 📁 Tout dans un dossier » (logiciel) : dossier au nom de la candidature avec CV et lettre en PDF et Word + annonce');
 
   // Annonce en capture d'écran, sans clé : texte reconnu dans le logiciel (fichiers locaux, sans Internet)
   await page.evaluate(() => { CEApp.donnees().reglages.mode = 'manuel'; CEApp.rendre(); });

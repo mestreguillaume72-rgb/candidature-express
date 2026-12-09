@@ -259,6 +259,21 @@ const FAUX_LOGICIEL = () => {
     assert.deepEqual(telechargements.sort(), ['CV-Camille-Martin-GAMMA-Logistique.docx', 'Lettre-Camille-Martin-GAMMA-Logistique.docx']);
     assert.ok(await page.isVisible('#haut-cv-pdf') && await page.isVisible('#haut-l-pdf'));
     etape('Télécharger CV et lettre (PDF ou Word) depuis chaque onglet');
+    // Tout dans un dossier (version en ligne) : un .zip au nom de la candidature
+    const zipAttendu = page.waitForEvent('download');
+    await page.click('#haut-dossier');
+    const zip = await zipAttendu;
+    assert.match(zip.suggestedFilename(), /^GAMMA Logistique - Magasinier cariste - \d{4}-\d\d-\d\d\.zip$/);
+    const octetsZip = require('fs').readFileSync(await zip.path());
+    assert.equal(octetsZip.slice(0, 4).toString('hex'), '504b0304', 'fichier zip valide');
+    const contenuZip = octetsZip.toString('latin1');
+    for (const f of ['CV-Camille-Martin-GAMMA-Logistique.docx', 'Lettre-Camille-Martin-GAMMA-Logistique.docx', 'Annonce.txt']) assert.ok(contenuZip.includes('/' + f), 'zip : ' + f);
+    assert.ok(contenuZip.includes('recrutement@gamma-logistique.fr'), "texte de l'annonce dans le dossier");
+    // Le zip est lisible : on vérifie les sommes de contrôle avec Python
+    const tmpZip = require('path').join(require('os').tmpdir(), 'ce-test.zip'); require('fs').writeFileSync(tmpZip, octetsZip);
+    const verif = require('child_process').execFileSync('python3', ['-I', '-c', 'import zipfile,sys;z=zipfile.ZipFile(sys.argv[1]);print(z.testzip() or "ok", len(z.namelist()))', tmpZip]).toString().trim();
+    assert.equal(verif, 'ok 3', 'zip ouvert et vérifié : ' + verif);
+    etape('« 📁 Tout dans un dossier » (en ligne) : un .zip au nom de la candidature, CV + lettre + annonce, archive valide');
 
     // Sans adresse dans l'annonce : explication + lien vers l'annonce
     await page.evaluate(() => { const c = CEApp.donnees().candidatures[0]; c.resultat.contact = CECore.fusionnerContact({}, 'Pas de contact.'); delete c.mail; CEApp.rendre(); });

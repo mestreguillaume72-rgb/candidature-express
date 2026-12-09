@@ -1370,6 +1370,51 @@
       notifier('Fichier Word téléchargé : ' + nom + '.docx (dossier Téléchargements).', 'ok');
     }
   }
+  // Dossier de candidature : CV + lettre (PDF et Word) + annonce, rangés ensemble.
+  function nomDossierCandidature(c) {
+    const r = c.resultat || {};
+    const poste = c.poste || r.poste || '', ent = c.entreprise || r.entreprise || '';
+    const base = c.type === 'spontanee' ? ['Candidature spontanée', poste, ent] : [ent, poste];
+    return base.filter(Boolean).join(' - ').replace(/[\\/:*?"<>|]+/g, '-').slice(0, 80) + ' - ' + Core.todayISO();
+  }
+  function texteAnnonce(c) {
+    const r = c.resultat || {}, o = c.objectif || {};
+    if (c.type === 'spontanee') return ['Candidature spontanée', 'Poste visé : ' + (o.poste || ''), o.contrat ? 'Contrat : ' + o.contrat : '', o.entreprise ? 'Entreprise : ' + o.entreprise : '', o.adresse ? 'Adresse : ' + o.adresse : '', o.destinataire ? 'À l\'attention de : ' + o.destinataire : '', o.motivation ? 'Mes raisons : ' + o.motivation : '', '', 'Préparée le ' + Core.dateCourte(c.creeLe)].filter(x => x !== '').join('\n');
+    return [[r.poste || c.poste, r.entreprise || c.entreprise].filter(Boolean).join(' — '), r.reference ? 'Offre n° ' + r.reference : '', c.url ? 'Adresse : ' + c.url : '', r.contact && r.contact.email ? 'Contact : ' + r.contact.email : '', '', c.texteOffre || ''].filter((x, i) => x !== '' || i === 4).join('\n');
+  }
+  async function enregistrerDossier(c) {
+    const r = c.resultat;
+    if (!r) return;
+    const nom = nomDossierCandidature(c);
+    const aLettre = !!String((r.lettre && r.lettre.corps) || '').trim();
+    const enc = new TextEncoder();
+    try {
+      if (root.CEDesktop && root.CEDesktop.pdfEnvoi && root.CEDesktop.ouvrirDossier) {
+        notifier('Création du dossier « ' + nom + ' »…', '');
+        const racine = D.reglages.dossierCandidatures || 'candidatures';
+        const chemins = [];
+        chemins.push(await Docs.pdfPourEnvoi(Docs.pageCV(Core.resolveCV(D.profil, r.cv), D.reglages.couleur), nomDoc(c, 'CV'), nom, racine));
+        if (aLettre) chemins.push(await Docs.pdfPourEnvoi(Docs.pageLettre(D.profil, c, D.reglages.couleur), nomDoc(c, 'Lettre'), nom, racine));
+        chemins.push(await root.CEDesktop.fichierEnvoi(nomDoc(c, 'CV') + '.docx', new Uint8Array(await (await Docs.wordCV(Core.resolveCV(D.profil, r.cv), D.reglages.couleur)).arrayBuffer()), nom, racine));
+        if (aLettre) chemins.push(await root.CEDesktop.fichierEnvoi(nomDoc(c, 'Lettre') + '.docx', new Uint8Array(await (await Docs.wordLettre(D.profil, c)).arrayBuffer()), nom, racine));
+        chemins.push(await root.CEDesktop.fichierEnvoi(c.type === 'spontanee' ? 'Objectif.txt' : 'Annonce.txt', enc.encode(texteAnnonce(c)), nom, racine));
+        const dossier = chemins[0].replace(/[\\/][^\\/]+$/, '');
+        c.dossier = dossier; sauver(true);
+        await root.CEDesktop.ouvrirDossier(dossier);
+        notifier('Dossier enregistré (' + chemins.length + ' fichiers) : ' + dossier, 'ok');
+        return chemins;
+      }
+      // Version en ligne : un seul fichier .zip qui contient le dossier.
+      const fichiers = [
+        { nom: nomDoc(c, 'CV') + '.docx', octets: new Uint8Array(await (await Docs.wordCV(Core.resolveCV(D.profil, r.cv), D.reglages.couleur)).arrayBuffer()) },
+        aLettre ? { nom: nomDoc(c, 'Lettre') + '.docx', octets: new Uint8Array(await (await Docs.wordLettre(D.profil, c)).arrayBuffer()) } : null,
+        { nom: c.type === 'spontanee' ? 'Objectif.txt' : 'Annonce.txt', octets: enc.encode(texteAnnonce(c)) }
+      ].filter(Boolean);
+      Docs.telecharger(Docs.creerZip(fichiers, nom), nom + '.zip');
+      notifier('Dossier téléchargé : « ' + nom + '.zip » (dans Téléchargements). Ouvre-le pour retrouver le CV et la lettre en Word. Pour les PDF, utilise « CV en PDF » et « Lettre en PDF ».', 'ok');
+      return fichiers.map(f => f.nom);
+    } catch (e) { notifier("Le dossier n'a pas pu être créé : " + (e.message || e), 'erreur'); }
+  }
   function blocTelechargements(c, prefixe) {
     const p = prefixe || 'tel';
     return h('div', { class: 'ligne telechargements' },
@@ -1379,7 +1424,11 @@
       bouton('CV en PDF', () => telechargerDoc(c, 'cv', 'pdf'), { classe: 'petit-btn', id: p + '-cv-pdf' }),
       bouton('CV en Word', () => telechargerDoc(c, 'cv', 'word'), { classe: 'petit-btn', id: p + '-cv-word' }),
       bouton('Lettre en PDF', () => telechargerDoc(c, 'lettre', 'pdf'), { classe: 'petit-btn', id: p + '-l-pdf' }),
-      bouton('Lettre en Word', () => telechargerDoc(c, 'lettre', 'word'), { classe: 'petit-btn', id: p + '-l-word' }));
+      bouton('Lettre en Word', () => telechargerDoc(c, 'lettre', 'word'), { classe: 'petit-btn', id: p + '-l-word' }),
+      bouton('📁 Tout dans un dossier', () => enregistrerDossier(c), { classe: 'principal petit-btn', id: p + '-dossier', titre: root.CEDesktop ? 'CV et lettre (PDF et Word) + annonce, rangés dans un dossier au nom de la candidature' : 'Un fichier .zip avec le CV, la lettre et l’annonce' }),
+      aide(root.CEDesktop
+        ? "« Tout dans un dossier » crée un dossier au nom de la candidature (entreprise, poste, date) avec ton CV et ta lettre en PDF et en Word, et le texte de l'annonce. Le dossier s'ouvre ensuite. Tu choisis où sont rangés ces dossiers dans Réglages."
+        : "« Tout dans un dossier » télécharge un fichier .zip au nom de la candidature, avec ton CV et ta lettre en Word et le texte de l'annonce."));
   }
 
   // ---------- Contacter par mail ----------
@@ -2342,6 +2391,16 @@
       sauver(true); rendre(); notifier('Adresse ajoutée : ' + l[0].adresse, 'ok');
     };
     zAdresse.addEventListener('keydown', (e) => { if (e.key === 'Enter') { e.preventDefault(); ajouterMail(); } });
+    // Dossier où sont rangés les dossiers de candidature (logiciel)
+    if (root.CEDesktop && root.CEDesktop.choisirDossier) {
+      const cheminAff = h('code', { id: 'dossier-candidatures', class: 'chemin' }, R.dossierCandidatures || '…');
+      if (!R.dossierCandidatures && root.CEDesktop.dossierDefaut) root.CEDesktop.dossierDefaut().then(c => { cheminAff.textContent = c + ' (par défaut)'; }).catch(() => {});
+      main.appendChild(carte(['Mes dossiers de candidature', "Quand tu cliques « 📁 Tout dans un dossier » sur une candidature, un dossier à son nom (entreprise, poste, date) est créé ici, avec le CV et la lettre en PDF et en Word et le texte de l'annonce."],
+        h('p', null, 'Dossiers rangés dans : ', cheminAff),
+        h('div', { class: 'ligne' },
+          bouton('Choisir un autre dossier…', async () => { const c = await root.CEDesktop.choisirDossier(); if (c) { R.dossierCandidatures = c; sauver(true); rendre(); notifier('Les dossiers de candidature seront rangés dans : ' + c, 'ok'); } }, { id: 'dossier-choisir' }),
+          R.dossierCandidatures ? bouton('Revenir au dossier par défaut', () => { R.dossierCandidatures = ''; sauver(true); rendre(); }, { classe: 'petit-btn' }) : null)));
+    }
     main.appendChild(carte(['Mes adresses mail', "Les adresses avec lesquelles tu écris aux employeurs. Pour chacune, choisis où le mail s'ouvre : l'application Mail ou Outlook du Mac (le CV et la lettre sont alors joints automatiquement), Gmail / Outlook.com / Yahoo dans le navigateur, ou l'application mail par défaut. L'application ne se connecte pas à ta boîte mail et ne connaît pas ton mot de passe : elle prépare le message, c'est toi qui l'envoies."],
       R.mails.length ? h('ul', { class: 'liste-sites', id: 'liste-mails' }, R.mails.map((m, i) => {
         const sel = h('select', { 'aria-label': 'Messagerie pour ' + m.adresse, id: 'mail-client-' + i });
